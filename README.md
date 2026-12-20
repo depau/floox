@@ -1,0 +1,16 @@
+# Floox
+
+A small, self-hosted server that BOOX tablets sync to instead of the Onyx cloud: notes, books and
+reading progress. It is meant to plug into what a homelab already runs (an OIDC provider, an
+OPDS library such as Grimmory, a CalDAV server) rather than reimplementing them.
+
+Status: design. Nothing is built yet.
+
+- [Decisions and plan](docs/decisions.md)
+- [BOOX cloud API feature matrix](docs/boox-cloud-api-matrix-20261220.md): what the tablet's
+  apps ask the cloud for, and what Alexandria Server answers today.
+
+Floox is a reduced rebuild of
+[Aragonite Alexandria Server](https://github.com/jdkruzr/AragoniteAlexandriaServer) (Apache-2.0),
+and uses [PowerSync](https://github.com/jdkruzr/AragonitePowerSync) (Apache-2.0) to point the
+tablet at the server.
