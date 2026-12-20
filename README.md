@@ -6,7 +6,8 @@ OPDS library such as Grimmory, a CalDAV server) rather than reimplementing them.
 
 Status: design. Nothing is built yet.
 
-- [Decisions and plan](docs/decisions.md)
+- [Decisions](docs/decisions.md)
+- [Implementation plan](docs/plan.md)
 - [BOOX cloud API feature matrix](docs/boox-cloud-api-matrix-20261220.md): what the tablet's
   apps ask the cloud for, and what Alexandria Server answers today.
 
