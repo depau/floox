@@ -1,0 +1,16 @@
+token com.onyx.android.sdk.sync.ksync.service.ISyncService
+int 1
+string device-0123@floox.invalid
+string s3cret-code
+string null
+int 1
+string null
+string Floox Companion
+string null
+string null
+int 0
+long 0
+int 2
+int 0
+string null
+binder callback

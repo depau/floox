@@ -1,0 +1,5 @@
+token com.onyx.android.sdk.sync.ksync.service.ISyncService
+int 1
+string null
+int 2
+binder callback
