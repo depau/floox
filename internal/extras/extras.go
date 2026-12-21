@@ -45,6 +45,7 @@ func Register(srv *web.Server, devices *device.Service, blobs blob.Store, sealer
 		devices = &device.Service{DB: srv.DB, Objects: blobs}
 	}
 	s := &Service{db: srv.DB, server: srv, devices: devices, sealer: sealer, ai: srv.Config.AIBaseURL != ""}
+	devices.Backups = s.listBackups
 	if j != nil {
 		s.publish = j.Publish
 	}
@@ -69,6 +70,8 @@ func Register(srv *web.Server, devices *device.Service, blobs blob.Store, sealer
 		web.Route{Pattern: "GET /settings/screensavers", Handler: page(s.screensaversPage)},
 		web.Route{Pattern: "POST /settings/screensavers", Handler: page(s.saveScreensavers)},
 		web.Route{Pattern: "GET /settings/assets/{id}", Handler: page(s.assetFile)},
+		web.Route{Pattern: "GET /settings/devices/backups/{id}", Handler: page(s.downloadBackup)},
+		web.Route{Pattern: "POST /settings/devices/backups/{id}", Handler: page(s.deleteBackup)},
 
 		web.Route{Pattern: "POST /api/1/userPowers/{op}", Handler: tablet(s.userPowers)},
 		web.Route{Pattern: "GET /api/dictionary/query", Handler: tablet(s.dictionary)},

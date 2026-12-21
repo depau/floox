@@ -19,6 +19,9 @@ func TestDevicesPageInBrowserZone(t *testing.T) {
 	s := &Service{DB: dbtest.Open(t)}
 	srv := &web.Server{DB: s.DB, Config: config.Config{PublicURL: "https://floox.test"}, Mux: http.NewServeMux()}
 	s.Register(srv)
+	s.Backups = func(_ context.Context, _ string, loc *time.Location) ([]Backup, error) {
+		return []Backup{{ID: "b1", Tablet: "Old Air", Taken: "backup in " + loc.String(), Size: "2.0 MB"}}, nil
+	}
 	user, err := auth.AddUser(ctx, s.DB, "reader@floox.test", "Reader", false)
 	if err != nil {
 		t.Fatal(err)
@@ -46,6 +49,9 @@ func TestDevicesPageInBrowserZone(t *testing.T) {
 		srv.Sessions(srv.Mux).ServeHTTP(w, r)
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("floox_tz=%s: %d, want %q in %s", tz, w.Code, want, w.Body)
+		}
+		if tz == "Europe/Rome" && (!strings.Contains(w.Body.String(), "backup in Europe/Rome") || !strings.Contains(w.Body.String(), "Old Air · no longer paired · 2.0 MB")) {
+			t.Fatalf("backups missing in %s", w.Body)
 		}
 	}
 }

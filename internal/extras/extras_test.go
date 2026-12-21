@@ -554,6 +554,70 @@ func TestBackup(t *testing.T) {
 	}
 }
 
+func TestBackupRetentionAndWeb(t *testing.T) {
+	h := setup(t)
+	ctx := context.Background()
+	put := func(name, tablet string) {
+		t.Helper()
+		if err := h.s.devices.PutObject(ctx, "alice", "uidalice/backup/"+name, "", []byte("zip "+name)); err != nil {
+			t.Fatal(err)
+		}
+		add := url.Values{"filename": {name}, "size": {"2097152"}, "md5": {"x"}, "key": {"uidalice/backup/" + name}, "version": {"4"}, "deviceMAC": {tablet}, "deviceName": {"Old Air"}, "name": {"Knote"}, "package": {"com.onyx.android.note"}}
+		if w := h.do("POST", "/api/1/appDatas/add", strings.NewReader(add.Encode()), "application/x-www-form-urlencoded", -1, "mac-alice"); w.Code != 200 {
+			t.Fatalf("add %s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	stored := func(name string) bool {
+		body, err := h.s.devices.Open(ctx, "alice", "uidalice/backup/"+name)
+		if err == nil {
+			body.Close()
+		}
+		return err == nil
+	}
+	put("shared.zip", "gone")
+	for _, name := range []string{"1.zip", "shared.zip", "3.zip", "4.zip", "5.zip"} {
+		put(name, "mac-alice")
+	}
+	list, err := h.s.listBackups(ctx, "alice", time.UTC)
+	if err != nil || len(list) != 4 {
+		t.Fatalf("each tablet keeps three: %+v %v", list, err)
+	}
+	if a, b := list[0], list[3]; a.Tablet != "Note alice" || !a.Paired || a.Size != "2.0 MB" || b.Tablet != "Old Air" || b.Paired {
+		t.Fatalf("list %+v", list)
+	}
+	if stored("1.zip") || !stored("3.zip") || !stored("shared.zip") {
+		t.Fatal("pruning must delete the dropped backup's file, and only when no other backup uses it")
+	}
+	// A note is not a backup: pruning one would delete it.
+	note := url.Values{"filename": {"n"}, "size": {"1"}, "key": {"uidalice/note/n/point/p"}, "deviceMAC": {"mac-alice"}, "package": {"com.onyx.android.note"}}
+	if w := h.do("POST", "/api/1/appDatas/add", strings.NewReader(note.Encode()), "application/x-www-form-urlencoded", -1, "mac-alice"); w.Code != 400 {
+		t.Fatalf("note registered as a backup: %d", w.Code)
+	}
+
+	target := "/settings/devices/backups/" + list[0].ID
+	if w := h.do("GET", target, nil, "", 0, ""); w.Code != 200 || w.Body.String() != "zip 5.zip" || w.Header().Get("Content-Disposition") != "attachment; filename=5.zip" {
+		t.Fatalf("download: %d %q %v", w.Code, w.Body, w.Header())
+	}
+	if w := h.do("GET", target, nil, "", 1, ""); w.Code != 404 {
+		t.Fatalf("bob downloads: %d", w.Code)
+	}
+	if w := h.do("GET", target, nil, "", -1, ""); w.Code == 200 {
+		t.Fatal("anonymous download")
+	}
+	if w := h.form(target, 1, url.Values{}); w.Code != 404 {
+		t.Fatalf("bob deletes: %d", w.Code)
+	}
+	if w := h.form(target, 0, url.Values{"csrf": {"wrong"}}); w.Code != 403 {
+		t.Fatalf("delete without CSRF: %d", w.Code)
+	}
+	if w := h.form(target, 0, url.Values{}); w.Code != 303 || stored("5.zip") {
+		t.Fatalf("delete: %d", w.Code)
+	}
+	if w := h.do("GET", target, nil, "", 0, ""); w.Code != 404 {
+		t.Fatalf("deleted backup: %d", w.Code)
+	}
+}
+
 func TestFixedEndpoints(t *testing.T) {
 	h := setup(t)
 	for _, tc := range []struct{ path, want string }{

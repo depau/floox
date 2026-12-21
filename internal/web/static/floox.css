@@ -313,7 +313,7 @@ textarea.input { min-height: 120px; resize: vertical; }
 .entries .list-row { min-height: 72px; }
 .entries .list-row > .icon { width: 24px; height: 24px; }
 .entries .list-row > .icon + div { flex: 1; }
-.entries h2 { font: 600 var(--text-base)/1.4 var(--font-body); letter-spacing: 0; }
+.entries :is(h2, h3) { font: 600 var(--text-base)/1.4 var(--font-body); letter-spacing: 0; }
 .entries .meta { margin-top: 2px; text-transform: none; letter-spacing: 0; color: var(--color-ink-muted); }
 .entries .actions { gap: 12px; }
 .button-danger { border-color: transparent; padding-inline: 12px; }

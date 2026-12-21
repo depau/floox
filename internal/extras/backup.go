@@ -7,15 +7,21 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/depau/floox/internal/device"
+	"github.com/depau/floox/internal/web"
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 )
+
+// keptBackups is how many backups each tablet keeps.
+const keptBackups = 3
 
 type backup struct {
 	bun.BaseModel `bun:"table:extras_backups"`
@@ -56,6 +62,37 @@ func (s *Service) deviceName(ctx context.Context, deviceID string) string {
 	var name string
 	s.db.NewSelect().Table("devices").Column("name").Where("id = ?", deviceID).Scan(ctx, &name)
 	return name
+}
+
+// keepBackup records a new backup file and drops its tablet's oldest ones: the
+// backup screen says the server retains the last three.
+func (s *Service) keepBackup(ctx context.Context, userID string, f backupFile) error {
+	if _, err := s.db.NewInsert().Model(&f).Exec(ctx); err != nil {
+		return err
+	}
+	var files []backupFile
+	if err := s.db.NewSelect().Model(&files).Where("backup_id = ?", f.BackupID).Order("created_at DESC", "id DESC").Scan(ctx); err != nil {
+		return err
+	}
+	for _, old := range files[min(keptBackups, len(files)):] {
+		if err := s.dropBackup(ctx, userID, old); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dropBackup deletes a backup and its file, unless another backup was stored
+// under the same name.
+func (s *Service) dropBackup(ctx context.Context, userID string, f backupFile) error {
+	if _, err := s.db.NewDelete().Model(&f).WherePK().Exec(ctx); err != nil {
+		return err
+	}
+	shared, err := s.db.NewSelect().Model((*backupFile)(nil)).Where("oss_key = ?", f.OSSKey).Exists(ctx)
+	if err != nil || shared {
+		return err
+	}
+	return s.devices.Delete(ctx, userID, f.OSSKey)
 }
 
 func backupFields(form func(string) string) (pkg, mac string, ok bool) {
@@ -114,7 +151,7 @@ func (s *Service) backupUpload(w http.ResponseWriter, r *http.Request) {
 		failure(w, 503)
 		return
 	}
-	if _, err = s.db.NewInsert().Model(&f).Exec(r.Context()); err != nil {
+	if err = s.keepBackup(r.Context(), userID, f); err != nil {
 		failure(w, 503)
 		return
 	}
@@ -136,7 +173,8 @@ func (s *Service) backupAdd(w http.ResponseWriter, r *http.Request) {
 	uid, err := device.EnsureUID(r.Context(), s.db, userID)
 	key := r.PostForm.Get("key")
 	size, sizeErr := strconv.ParseInt(r.PostForm.Get("size"), 10, 64)
-	if !ok || err != nil || sizeErr != nil || !strings.HasPrefix(key, uid+"/") || len(key) > 2048 {
+	// Deleting a backup deletes its file, so nothing outside the backup folder counts as one.
+	if !ok || err != nil || sizeErr != nil || !strings.HasPrefix(key, uid+"/backup/") || len(key) > 2048 {
 		failure(w, 400)
 		return
 	}
@@ -151,7 +189,7 @@ func (s *Service) backupAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	f := backupFile{ID: uuid.Must(uuid.NewV7()).String(), BackupID: b.ID, Filename: r.PostForm.Get("filename"), OSSKey: key, URL: r.PostForm.Get("url"),
 		MD5: r.PostForm.Get("md5"), Bytes: size, Version: r.PostForm.Get("version"), DeviceName: name, CreatedAt: now()}
-	if _, err = s.db.NewInsert().Model(&f).Exec(r.Context()); err != nil {
+	if err = s.keepBackup(r.Context(), userID, f); err != nil {
 		failure(w, 503)
 		return
 	}
@@ -204,14 +242,81 @@ func (s *Service) backupDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil {
-		err = s.devices.Delete(r.Context(), userID, f.OSSKey)
-	}
-	if err == nil {
-		_, err = s.db.NewDelete().Model(&f).WherePK().Exec(r.Context())
+		err = s.dropBackup(r.Context(), userID, f)
 	}
 	if err != nil {
 		failure(w, 503)
 		return
 	}
 	reply(w, 200, map[string]any{"code": 0, "result_code": 0})
+}
+
+// userBackup finds one of the user's backups by id.
+func (s *Service) userBackup(ctx context.Context, userID, id string) (f backupFile, err error) {
+	err = s.db.NewSelect().Model(&f).Where("id = ? AND backup_id IN (SELECT id FROM extras_backups WHERE user_id = ?)", id, userID).Scan(ctx)
+	return f, err
+}
+
+// listBackups is the Devices page's backup list, newest first. Tablets only ask
+// for their own backups, so a lost tablet's can only be reached from there.
+func (s *Service) listBackups(ctx context.Context, userID string, loc *time.Location) (list []device.Backup, err error) {
+	var rows []struct {
+		backupFile
+		Tablet string // the paired tablet's current name
+	}
+	err = s.db.NewSelect().Model((*backupFile)(nil)).ColumnExpr("backup_file.*").
+		ColumnExpr("coalesce((SELECT max(d.name) FROM devices AS d WHERE d.user_id = b.user_id AND d.mac = b.device_mac), '') AS tablet").
+		Join("JOIN extras_backups AS b ON b.id = backup_file.backup_id").
+		Where("b.user_id = ?", userID).OrderExpr("backup_file.created_at DESC, backup_file.id DESC").Scan(ctx, &rows)
+	for _, r := range rows {
+		b := device.Backup{ID: r.ID, Tablet: r.Tablet, Paired: r.Tablet != "", Size: sizeLabel(r.Bytes),
+			Taken: time.UnixMilli(r.CreatedAt).In(loc).Format("2 Jan 2006, 15:04")}
+		if !b.Paired {
+			b.Tablet = r.DeviceName
+		}
+		if b.Tablet == "" {
+			b.Tablet = "Tablet"
+		}
+		list = append(list, b)
+	}
+	return list, err
+}
+
+func (s *Service) downloadBackup(w http.ResponseWriter, r *http.Request) {
+	userID := web.UserFrom(r.Context()).ID
+	f, err := s.userBackup(r.Context(), userID, r.PathValue("id"))
+	var body io.ReadCloser
+	if err == nil {
+		body, err = s.devices.Open(r.Context(), userID, f.OSSKey)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Could not open the backup.", 503)
+		return
+	}
+	defer body.Close()
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(f.OSSKey)}))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	io.Copy(w, body)
+}
+
+func (s *Service) deleteBackup(w http.ResponseWriter, r *http.Request) {
+	userID := web.UserFrom(r.Context()).ID
+	f, err := s.userBackup(r.Context(), userID, r.PathValue("id"))
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	if err == nil {
+		err = s.dropBackup(r.Context(), userID, f)
+	}
+	if err != nil {
+		http.Error(w, "Could not delete the backup.", 503)
+		return
+	}
+	http.Redirect(w, r, "/settings/devices", 303)
 }

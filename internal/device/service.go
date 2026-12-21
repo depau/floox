@@ -26,6 +26,8 @@ type Service struct {
 	// Replicator serves the tablet's /boox-neocloud/_blipsync WebSocket for
 	// the authenticated user.
 	Replicator func(w http.ResponseWriter, r *http.Request, userID string)
+	// Backups lists the user's note backups for the Devices page; nil hides them.
+	Backups func(ctx context.Context, userID string, loc *time.Location) ([]Backup, error)
 	// AttachmentGC sweeps the replicator's per-user attachment blobs
 	// ("replicator/<user>/<digest>"); nil when no replicator runs, so the
 	// sweep skips that prefix.

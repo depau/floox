@@ -19,6 +19,13 @@ type SettingsData struct {
 	Edit    *Device
 	Error   string
 	Loc     *time.Location // the browser's zone, for Paired and LastSync
+	Backups []Backup
+}
+
+// Backup is a notes backup a tablet stored, as listed on the Devices page.
+type Backup struct {
+	ID, Tablet, Taken, Size string
+	Paired                  bool // the tablet is still paired
 }
 
 // Register wires the devices settings page and the tablet-facing API onto the
@@ -112,6 +119,12 @@ func (s *Service) render(w http.ResponseWriter, r *http.Request, status int, mes
 	if data.Devices, err = s.devices(r.Context(), user.ID); err != nil {
 		http.Error(w, "Could not load devices.", 500)
 		return
+	}
+	if s.Backups != nil {
+		if data.Backups, err = s.Backups(r.Context(), user.ID, data.Loc); err != nil {
+			http.Error(w, "Could not load backups.", 500)
+			return
+		}
 	}
 	if edit := r.URL.Query().Get("edit"); edit != "" {
 		for i := range data.Devices {
