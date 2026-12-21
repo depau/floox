@@ -1,159 +1,215 @@
 package eu.depau.floox.companion;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.text.InputType;
 import android.util.Log;
-import android.util.TypedValue;
-import android.view.View;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 
+import java.text.DateFormat;
+import java.util.Date;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * Functional placeholder screen: status, warnings, pairing fields and actions.
- * The e-ink UI from the design mockups replaces it later.
- */
+/** Native, static e-ink screens over the existing pairing state machine. */
 public final class MainActivity extends Activity {
     private static final String TAG = "FlooxCompanion";
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    // One queue across activity recreation: native operations must never overlap.
+    private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final CompanionScreen.Data data = new CompanionScreen.Data();
     private PairingMachine machine;
-    private TextView status, warnings, message;
-    private EditText server, code;
-    private Button pair, resume, unpair, storage;
     private PairingMachine.Status last;
-    private boolean busy;
+    private CompanionScreen screen;
+    private PairingRequest pending;
+    private boolean busy, refreshing, preview, launchWaiting, statusKnown;
+    private volatile boolean stopping;
 
-    @Override
-    protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        machine = new PairingMachine(new AndroidNativeBridge(this), new StateStore.FileStore(getFilesDir()), new FlooxApi.Http());
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        getWindow().setStatusBarColor(android.graphics.Color.WHITE);
+        getWindow().setNavigationBarColor(android.graphics.Color.WHITE);
+        getWindow().getDecorView();
+        getWindow().getInsetsController().hide(WindowInsets.Type.systemBars());
+        getWindow().getInsetsController().setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        machine = new PairingMachine(new AndroidNativeBridge(this),
+                new StateStore.FileStore(getFilesDir(), StateStore.KeystoreCipher.create()), new FlooxApi.Http());
         machine.setListener(new PairingMachine.Listener() {
-            @Override public void step(String operation, String step) { main.post(() -> message.setText(getString(R.string.progress_connecting) + " " + step)); }
+            @Override public void step(String operation, String step) {
+                if (stopping && PairingMachine.PAIR.equals(operation)) throw new Stopped();
+                main.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    data.progress = progress(operation, step);
+                    render();
+                });
+            }
             @Override public void warning(String text, Exception cause) { Log.w(TAG, text, cause); }
         });
-        setContentView(layout());
-        prefill(getIntent());
-    }
-
-    @Override
-    protected void onNewIntent(Intent intent) {
-        super.onNewIntent(intent);
-        setIntent(intent);
-        prefill(intent);
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        refresh();
-    }
-
-    @Override
-    protected void onDestroy() {
-        worker.shutdown();
-        super.onDestroy();
-    }
-
-    /** Fills the fields from a flooxcompanion://pair link or from server/code extras. */
-    private void prefill(Intent intent) {
-        if (intent == null) return;
-        Uri data = intent.getData();
-        String s = intent.getStringExtra(PairingRequest.EXTRA_SERVER), c = intent.getStringExtra(PairingRequest.EXTRA_CODE);
-        if (data == null && s == null && c == null) return;
-        try {
-            PairingRequest req = data != null ? PairingRequest.fromUri(data.toString()) : PairingRequest.of(s, c);
-            server.setText(req.server);
-            code.setText(req.code);
-            message.setText("");
-        } catch (Exception e) {
-            message.setText(getString(R.string.error_title) + ": " + e.getMessage());
+        if (saved != null) {
+            data.server = saved.getString("server", "");
+            data.code = saved.getString("code", "");
+            data.page = CompanionScreen.Page.valueOf(saved.getString("page", "PAIR"));
+            data.error = saved.getString("error");
+            if (data.page == CompanionScreen.Page.ONYX) {
+                try { pending = PairingRequest.of(data.server, data.code); }
+                catch (Exception e) { data.page = CompanionScreen.Page.PAIR; }
+            }
+        } else {
+            readLaunch(getIntent());
+        }
+        if (!forcePreview(getIntent())) {
+            data.storageAccess = Environment.isExternalStorageManager();
+            render();
         }
     }
 
-    private View layout() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 24, getResources().getDisplayMetrics());
-        root.setPadding(pad, pad, pad, pad);
-        TextView title = text(getString(R.string.app_name), 28);
-        status = text(getString(R.string.status_loading), 18);
-        warnings = text("", 16);
-        server = new EditText(this);
-        server.setHint("https://floox.example");
-        server.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        code = new EditText(this);
-        code.setHint("ABCD2345");
-        code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-        pair = button(getString(R.string.action_pair), v -> confirmPair());
-        resume = button(getString(R.string.action_continue), v -> run(() -> machine.resume()));
-        unpair = button(getString(R.string.action_unpair), v -> run(() -> machine.unpair()));
-        storage = button(getString(R.string.action_open_settings), v -> startActivity(
-                new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))));
-        message = text("", 16);
-        for (View v : new View[]{title, status, warnings, text(getString(R.string.hint_pair_code), 14), server, code, pair, resume, unpair, storage, message})
-            root.addView(v);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(root);
-        return scroll;
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (busy) return;
+        if (forcePreview(intent)) return;
+        preview = false;
+        readLaunch(intent);
+        render();
+        refresh();
     }
 
-    private TextView text(String s, int sp) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
-        t.setPadding(0, 8, 0, 8);
-        return t;
+    @Override protected void onResume() {
+        super.onResume();
+        if (!preview) refresh();
     }
 
-    private Button button(String label, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setOnClickListener(l);
-        return b;
+    @Override protected void onSaveInstanceState(Bundle out) {
+        rememberFields();
+        out.putString("server", data.server);
+        out.putString("code", data.code);
+        out.putString("page", data.page.name());
+        out.putString("error", data.error);
+        super.onSaveInstanceState(out);
     }
 
-    private void confirmPair() {
-        PairingRequest req;
-        try { req = PairingRequest.of(server.getText().toString(), code.getText().toString()); }
-        catch (Exception e) { message.setText(getString(R.string.error_title) + ": " + e.getMessage()); return; }
-        StringBuilder note = new StringBuilder();
-        if (req.insecure) note.append(getString(R.string.warning_cleartext)).append("\n\n");
-        if (last != null && last.onyxSignedIn)
-            note.append("This tablet leaves the BOOX cloud. Notes and files stay on the tablet.");
-        if (note.length() == 0) { run(() -> machine.pair(req.server, req.code)); return; }
-        new AlertDialog.Builder(this).setMessage(note.toString().trim())
-                .setPositiveButton(R.string.action_pair, (d, w) -> run(() -> machine.pair(req.server, req.code)))
-                .setNegativeButton(android.R.string.cancel, null).show();
+
+    @Override public void onBackPressed() {
+        if (busy) return;
+        if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.UNPAIR) cancel();
+        else super.onBackPressed();
+    }
+
+    private void readLaunch(Intent intent) {
+        if (intent == null) return;
+        try {
+            PairingRequest request = PairingRequest.fromLaunch(
+                    intent.getComponent() == null ? null : intent.getComponent().getClassName(),
+                    intent.getDataString(), intent.getStringExtra(PairingRequest.EXTRA_SERVER), intent.getStringExtra(PairingRequest.EXTRA_CODE));
+            if (request == null) return;
+            data.server = request.server;
+            data.code = request.isAutomatic() ? "" : request.code;
+            data.error = null;
+            pending = request;
+            launchWaiting = request.isAutomatic();
+            // Never put an ADB setup code on screen, even during the first status check.
+            data.page = launchWaiting ? CompanionScreen.Page.PROGRESS : CompanionScreen.Page.PAIR;
+        } catch (Exception e) {
+            data.error = e.getMessage();
+            data.page = CompanionScreen.Page.PAIR;
+        }
+    }
+
+    private void connect(String server, String code, boolean acceptedHttp) {
+        if (busy || preview) return;
+        data.server = server;
+        data.code = code;
+        try {
+            pending = PairingRequest.of(server, code);
+            data.error = null;
+            if (pending.insecure && !acceptedHttp) {
+                data.page = CompanionScreen.Page.HTTP;
+                render();
+            } else if (statusKnown) {
+                confirmOnyx();
+            } else {
+                // Do not switch an account before the native account check has finished.
+                launchWaiting = true;
+                refresh();
+            }
+        } catch (Exception e) {
+            data.error = e.getMessage();
+            render();
+        }
+    }
+
+    private void confirmOnyx() {
+        if (last == null || pending == null) return;
+        if (!data.storageAccess) {
+            data.error = "Allow file access before connecting.";
+            data.page = CompanionScreen.Page.ERROR;
+            render();
+            return;
+        }
+        launchWaiting = false;
+        if (last.onyxSignedIn) {
+            data.page = CompanionScreen.Page.ONYX;
+            render();
+        } else startPair();
+    }
+
+    private void startPair() {
+        if (pending == null || busy || preview) return;
+        PairingRequest request = pending;
+        pending = null;
+        data.server = request.server;
+        data.code = "";
+        run(false, () -> machine.pair(request.server, request.code));
     }
 
     interface Job { void run() throws Exception; }
+    private static final class Stopped extends RuntimeException { }
 
-    private void run(Job job) {
-        if (busy) return;
+    private void run(boolean unpairing, Job job) {
+        if (busy || preview) return;
         busy = true;
+        stopping = false;
+        data.stopping = false;
+        data.unpairing = unpairing;
+        data.progress = 0;
+        data.error = null;
+        data.page = CompanionScreen.Page.PROGRESS;
         render();
         worker.execute(() -> {
-            String error = null;
-            try { job.run(); }
-            catch (Exception e) { Log.w(TAG, "operation failed", e); error = describe(e); }
-            String result = error;
+            Exception failure = null;
+            try {
+                job.run();
+            } catch (Exception e) {
+                if (!(e instanceof Stopped)) { Log.w(TAG, "operation failed", e); failure = e; }
+            }
+            if (stopping && !unpairing) {
+                main.post(() -> { data.unpairing = true; data.progress = 0; render(); });
+                try { machine.unpair(); failure = null; }
+                catch (Exception e) { Log.w(TAG, "unpair failed", e); failure = e; }
+            }
+            Exception result = failure;
             main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 busy = false;
-                message.setText(result == null ? "" : getString(R.string.error_title) + ": " + result);
+                stopping = false;
+                data.stopping = false;
+                data.page = CompanionScreen.Page.PAIR;
+                if (result != null) {
+                    data.error = describe(result);
+                    data.page = result instanceof PairingMachine.FreshCodeRequired
+                            || result instanceof FlooxApi.HttpStatus h && h.status == 401
+                            ? CompanionScreen.Page.CODE
+                            : result instanceof java.net.ConnectException || result instanceof java.net.UnknownHostException
+                            || result instanceof java.net.SocketTimeoutException || result instanceof javax.net.ssl.SSLException
+                            ? CompanionScreen.Page.UNREACHABLE : CompanionScreen.Page.ERROR;
+                }
                 refresh();
             });
         });
@@ -164,43 +220,132 @@ public final class MainActivity extends Activity {
             if (h.status == 401) return "This pairing code is wrong, expired or already used. Get a new code in Floox.";
             if (h.status == 409) return "This Floox account is linked to a different BOOX account.";
         }
-        return e.getMessage();
+        return e.getMessage() == null ? "Could not finish. Check again." : e.getMessage();
     }
 
     private void refresh() {
+        if (busy || refreshing || preview || isDestroyed()) return;
+        refreshing = true;
+        data.storageAccess = Environment.isExternalStorageManager();
         worker.execute(() -> {
             Boolean frozen = FreezeCheck.frozen(getPackageName());
-            PairingMachine.Status st = null;
-            String error = null;
-            try { st = machine.status(); }
-            catch (Exception e) { Log.w(TAG, "status failed", e); error = e.getMessage(); }
-            PairingMachine.Status result = st;
-            String failure = error;
+            PairingMachine.Status status = null;
+            Exception failure = null;
+            try { status = machine.status(); }
+            catch (Exception e) { Log.w(TAG, "status failed", e); failure = e; }
+            PairingMachine.Status result = status;
+            Exception error = failure;
             main.post(() -> {
+                refreshing = false;
+                if (busy || isFinishing() || isDestroyed()) return;
                 last = result;
-                StringBuilder w = new StringBuilder();
-                if (Boolean.TRUE.equals(frozen)) w.append(getString(R.string.warning_frozen)).append('\n');
-                if (!Environment.isExternalStorageManager()) w.append(getString(R.string.warning_storage)).append('\n');
-                if (result != null && result.insecure) w.append(getString(R.string.warning_cleartext)).append('\n');
-                warnings.setText(w.toString().trim());
-                if (result == null) status.setText(failure);
-                else if (result.removed) status.setText(R.string.status_removed);
-                else if (result.paired) status.setText(getString(R.string.status_paired, result.server));
-                else if (result.operation != null) status.setText("The last " + result.operation + " did not finish.");
-                else status.setText(getString(R.string.status_unpaired)
-                        + (result.onyxSignedIn ? "" : "\n" + getString(R.string.hint_onyx_signin)));
+                statusKnown = result != null;
+                rememberFields();
+                if (result == null) {
+                    data.error = describe(error);
+                    // The form stays usable on a non-BOOX device; never misreport a server error.
+                    if (launchWaiting) { launchWaiting = false; data.page = CompanionScreen.Page.ERROR; }
+                    render();
+                    return;
+                }
+                data.canUnpair = result.canUnpair;
+                data.interrupted = result.operation != null;
+                data.accountName = result.accountName;
+                data.accountEmail = result.accountEmail;
+                data.tablet = result.tabletName != null ? result.tabletName : result.model == null ? "" : result.model;
+                if (result.server != null && pending == null) data.server = result.server;
+                long checked = getPreferences(MODE_PRIVATE).getLong("lastCheck", 0);
+                if (result.paired && !result.serverUnreachable && !result.removed) {
+                    checked = System.currentTimeMillis();
+                    getPreferences(MODE_PRIVATE).edit().putLong("lastCheck", checked).apply();
+                }
+                data.checked = checked == 0 ? "Not checked yet" : DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(checked));
+                if (launchWaiting) { confirmOnyx(); return; }
+                if (pending != null && !pending.isAutomatic()) { render(); return; }
+                if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.UNPAIR
+                        || data.page == CompanionScreen.Page.CODE || data.page == CompanionScreen.Page.ERROR
+                        || data.page == CompanionScreen.Page.UNREACHABLE && data.error != null) { render(); return; }
+                if (result.removed) {
+                    data.page = CompanionScreen.Page.CODE;
+                    data.error = "This tablet was removed from Floox. Get a new pairing code.";
+                } else if (Boolean.TRUE.equals(frozen)) data.page = CompanionScreen.Page.FROZEN;
+                else if (result.serverUnreachable) data.page = CompanionScreen.Page.UNREACHABLE;
+                else if (result.paired) data.page = CompanionScreen.Page.PAIRED;
+                else if (result.operation != null) {
+                    data.page = CompanionScreen.Page.ERROR;
+                    data.error = "The last " + result.operation + " did not finish. Continue, or unpair this tablet.";
+                } else data.page = CompanionScreen.Page.PAIR;
                 render();
             });
         });
     }
 
+    private void rememberFields() {
+        if (screen != null) { data.server = screen.serverText(); data.code = screen.codeText(); }
+    }
+
+    private void cancel() {
+        pending = null;
+        launchWaiting = false;
+        data.page = last != null && last.paired ? CompanionScreen.Page.PAIRED : CompanionScreen.Page.PAIR;
+        render();
+    }
+
     private void render() {
-        boolean access = Environment.isExternalStorageManager();
-        storage.setVisibility(access ? View.GONE : View.VISIBLE);
-        pair.setEnabled(!busy && access);
-        resume.setVisibility(last != null && last.operation != null ? View.VISIBLE : View.GONE);
-        resume.setEnabled(!busy && access);
-        unpair.setVisibility(last != null && last.canUnpair ? View.VISIBLE : View.GONE);
-        unpair.setEnabled(!busy && access);
+        screen = new CompanionScreen(this, data, new CompanionScreen.Actions() {
+            public void connect(String server, String code, boolean acceptedHttp) { MainActivity.this.connect(server, code, acceptedHttp); }
+            public void continuePair() { startPair(); }
+            public void cancel() { MainActivity.this.cancel(); }
+            public void check() {
+                if (last != null && last.operation != null) run(PairingMachine.UNPAIR.equals(last.operation), machine::resume);
+                else { data.error = null; data.page = CompanionScreen.Page.PAIR; refresh(); }
+            }
+            public void confirmUnpair() { data.page = CompanionScreen.Page.UNPAIR; render(); }
+            public void unpair() { run(true, machine::unpair); }
+            public void stop() {
+                if (busy) { stopping = true; data.stopping = true; render(); }
+                else if (launchWaiting) cancel();
+            }
+            public void storage() { startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); }
+        });
+        setContentView(screen);
+    }
+
+    private static int progress(String operation, String step) {
+        if (PairingMachine.UNPAIR.equals(operation)) return switch (step) {
+            case "FLAGS_OFF" -> 0;
+            case "SIGN_OUT" -> 1;
+            case "FLAGS_RESTORE" -> 3;
+            default -> 2;
+        };
+        return switch (step) {
+            case "SIGN_IN" -> 2;
+            case "FLAGS_ON", "LIBRARY_RESTART" -> 3;
+            default -> 1;
+        };
+    }
+
+    /** Screenshot fixture gate: ignored completely by non-debuggable APKs, never changes native state. */
+    private boolean forcePreview(Intent intent) {
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0 || intent == null) return false;
+        String page = intent.getStringExtra("preview");
+        if (page == null) return false;
+        try { data.page = CompanionScreen.Page.valueOf(page); }
+        catch (IllegalArgumentException e) { return false; }
+        preview = true;
+        data.server = data.page == CompanionScreen.Page.HTTP ? "http://floox.example.org" : "https://floox.example.org";
+        data.code = data.page == CompanionScreen.Page.CODE ? "" : "K7QM4X2P";
+        data.tablet = "Note Air 2 Plus";
+        data.accountName = "Avery Reed";
+        data.accountEmail = "avery@example.org";
+        data.checked = "Today, 14:32";
+        data.canUnpair = true;
+        data.progress = Math.max(0, Math.min(3, intent.getIntExtra("previewProgress", 1)));
+        data.unpairing = intent.getBooleanExtra("previewUnpairing", false);
+        data.storageAccess = intent.getBooleanExtra("previewStorage", true);
+        data.interrupted = intent.getBooleanExtra("previewInterrupted", data.page == CompanionScreen.Page.ERROR);
+        data.error = data.page == CompanionScreen.Page.ERROR ? "The last pairing did not finish. Continue, or unpair this tablet." : null;
+        render();
+        return true;
     }
 }

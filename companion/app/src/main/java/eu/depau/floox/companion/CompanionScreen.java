@@ -1,0 +1,465 @@
+package eu.depau.floox.companion;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.Locale;
+
+/** The Companion mockups, in native Views. All sizes are dp; text still follows font scaling. */
+final class CompanionScreen extends LinearLayout {
+    enum Page { PAIR, HTTP, PROGRESS, PAIRED, FROZEN, UNREACHABLE, CODE, ONYX, UNPAIR, ERROR }
+
+    static final class Data {
+        Page page = Page.PAIR;
+        String server = "", code = "", accountName, accountEmail, tablet = "", checked = "Not checked yet", error;
+        boolean canUnpair, storageAccess = true, interrupted, unpairing, stopping;
+        int progress;
+    }
+
+    interface Actions {
+        void connect(String server, String code, boolean acceptedHttp);
+        void continuePair();
+        void cancel();
+        void check();
+        void confirmUnpair();
+        void unpair();
+        void stop();
+        void storage();
+    }
+
+    private final Typeface heading, body, mono;
+    private final Data data;
+    private final Actions actions;
+    private LinearLayout content;
+    private EditText server, code;
+    private TextView footer;
+
+    CompanionScreen(Context context, Data data, Actions actions) {
+        super(context);
+        this.data = data;
+        this.actions = actions;
+        heading = Typeface.create(getResources().getFont(R.font.archivo), 800, false);
+        body = getResources().getFont(R.font.inter);
+        mono = getResources().getFont(R.font.geist_mono);
+        setOrientation(VERTICAL);
+        setBackgroundColor(Color.WHITE);
+        setLayoutTransition(null);
+        setFocusableInTouchMode(true);
+        header();
+        ScrollView scroll = new ScrollView(context);
+        scroll.setFillViewport(true);
+        scroll.setOverScrollMode(OVER_SCROLL_NEVER);
+        content = column();
+        int padding = getResources().getConfiguration().screenWidthDp < 600 ? 24 : 64;
+        content.setPadding(dp(padding), dp(64), dp(padding), dp(64));
+        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
+        addView(scroll, new LayoutParams(-1, 0, 1));
+        footer = label(footerText(), 14);
+        footer.setPadding(dp(padding), dp(24), dp(padding), dp(24));
+        LinearLayout foot = column();
+        line(foot, 2);
+        foot.addView(footer);
+        addView(foot);
+        build();
+    }
+
+    String serverText() { return server == null ? data.server : server.getText().toString(); }
+    String codeText() { return code == null ? data.code : code.getText().toString(); }
+
+    private void header() {
+        LinearLayout row = row();
+        row.setPadding(dp(32), 0, dp(32), 0);
+        row.setMinimumHeight(dp(71));
+        LayoutParams logo = new LayoutParams(dp(32), dp(32));
+        logo.rightMargin = dp(12);
+        row.addView(image(R.drawable.ic_floox, 32), logo);
+        TextView title = text("Floox Companion", 28, heading);
+        title.setLetterSpacing(-0.03f);
+        row.addView(title, new LayoutParams(0, -2, 1));
+        TextView tag = label(switch (data.page) {
+            case PROGRESS -> data.unpairing ? "Unpairing" : "Pairing";
+            case PAIRED, UNPAIR -> "Paired";
+            case FROZEN, UNREACHABLE, CODE, ERROR -> "Needs attention";
+            case ONYX -> "Before you connect";
+            default -> "Not paired";
+        }, 11);
+        tag.setPadding(dp(6), dp(4), dp(6), dp(4));
+        tag.setBackground(outline(1, false));
+        row.addView(tag);
+        addView(row);
+        line(this, 1);
+    }
+
+    private void build() {
+        if (data.page == Page.UNPAIR) { dialog(); return; }
+        switch (data.page) {
+            case PAIR, HTTP -> hero("Pair this tablet.", "Sync your books and notes with your Floox server.", R.drawable.art_pair);
+            case PROGRESS -> hero(data.unpairing ? "Unpairing your tablet." : "Pairing your tablet.", "Keep Floox Companion open.", R.drawable.art_progress);
+            case PAIRED -> hero("You’re paired.", "Books and notes sync with your Floox server.", R.drawable.art_paired);
+            case FROZEN -> hero("BOOX froze the\napp.", "Remove Floox Companion from the freeze list.", R.drawable.art_frozen);
+            case UNREACHABLE -> hero("Can’t reach your server.", data.server, R.drawable.art_server);
+            case CODE -> hero("Use a new code.", "This code has expired, was used, or is not valid.", R.drawable.art_code);
+            case ONYX -> hero("Switch from Onyx?", "This tablet is signed in to an Onyx account.", R.drawable.art_onyx);
+            case ERROR -> hero("Let’s fix this.", "Check the message below, then try again.", R.drawable.art_server);
+            default -> { }
+        }
+        if (data.page == Page.PAIR || data.page == Page.HTTP || data.page == Page.CODE) {
+            form();
+            return;
+        }
+        if (data.page == Page.PROGRESS) {
+            progress();
+            if (!data.unpairing) {
+                gap(content, 48);
+                Button stop = button(data.stopping ? "Stopping…" : "Stop and unpair", false, 0, actions::stop);
+                stop.setEnabled(!data.stopping);
+                content.addView(stop);
+            }
+            return;
+        }
+        if (data.page == Page.ONYX) {
+            gap(content, 48);
+            content.addView(notice("You will be signed out", "Pairing signs this tablet out of Onyx and stops BOOX cloud sync. Files and notes on this tablet stay here."));
+            gap(content, 48);
+            content.addView(text("Download any cloud-only books you want to keep before you continue.", 22, body));
+            gap(content, 48);
+            actions("Continue", R.drawable.ic_right, actions::continuePair, "Cancel", actions::cancel);
+            return;
+        }
+        gap(content, 48);
+        if (data.page == Page.PAIRED) {
+            line(content, 2);
+            detail(data.server, "Server address", R.drawable.ic_link);
+            if (data.accountName != null || data.accountEmail != null)
+                detail(data.accountName == null ? data.accountEmail : data.accountName, data.accountName == null ? "Account" : data.accountEmail, R.drawable.ic_user);
+            detail(data.tablet, "Tablet name", R.drawable.ic_tablet);
+            detail(data.checked, "Last check · Connected", 0);
+        } else if (data.page == Page.FROZEN) {
+            content.addView(notice("Change this app only", getResources().getString(R.string.freeze_steps)));
+        } else if (data.page == Page.UNREACHABLE) {
+            content.addView(notice("Check your connection", "Check Wi-Fi and make sure your Floox server is running. Then check again."));
+            gap(content, 48);
+            detail(data.checked, "Last successful check", 0);
+        } else {
+            content.addView(notice("Needs attention", data.error == null ? "Check again." : data.error));
+        }
+        if (!data.storageAccess) {
+            gap(content, 32);
+            content.addView(notice("Allow file access", "Allow Floox Companion to access files before connecting."));
+            gap(content, 24);
+            content.addView(button("Open settings", false, 0, actions::storage));
+        }
+        gap(content, 48);
+        actions(data.interrupted ? "Continue" : "Check again", R.drawable.ic_check, actions::check,
+                data.canUnpair ? "Unpair" : data.page == Page.UNREACHABLE ? "Back" : null,
+                data.canUnpair ? actions::confirmUnpair : actions::cancel);
+    }
+
+    private void form() {
+        gap(content, 48);
+        if (data.page == Page.CODE) {
+            content.addView(notice("Get a new pairing code", "In Floox, open Settings / Devices and choose Pair a tablet."));
+            gap(content, 48);
+        } else {
+            line(content, 2);
+            gap(content, 32);
+        }
+        server = input("Server address", "https://floox.example.org", data.server, false);
+        gap(content, 32);
+        code = input(data.page == Page.CODE ? "New pairing code" : "Pairing code", "8-character code", data.code, true);
+        gap(content, 48);
+        LinearLayout http = notice("Unencrypted connection", getResources().getString(R.string.warning_cleartext));
+        LinearLayout httpGroup = column();
+        httpGroup.addView(http);
+        gap(httpGroup, 48);
+        content.addView(httpGroup);
+        Button connect = button("Connect", true, R.drawable.ic_right, () -> actions.connect(serverText(), codeText(), serverText().trim().startsWith("http://")));
+        Runnable updateHttp = () -> {
+            boolean insecure = serverText().trim().startsWith("http://");
+            httpGroup.setVisibility(insecure ? VISIBLE : GONE);
+            connect.setText(insecure ? "CONNECT ANYWAY" : "CONNECT");
+            footer.setText(insecure ? "GET A CODE IN FLOOX · SETTINGS / DEVICES" : footerText());
+        };
+        server.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            public void onTextChanged(CharSequence s, int start, int before, int count) { updateHttp.run(); }
+            public void afterTextChanged(Editable s) { }
+        });
+        updateHttp.run();
+        if (data.error != null) {
+            content.addView(notice("Check these details", data.error));
+            gap(content, 24);
+        }
+        if (!data.storageAccess) {
+            content.addView(notice("Allow file access", "Allow Floox Companion to access files before connecting."));
+            gap(content, 24);
+            content.addView(button("Open settings", false, 0, actions::storage));
+            gap(content, 24);
+        }
+        connect.setEnabled(data.storageAccess);
+        content.addView(connect);
+        if (data.page == Page.PAIR && !serverText().startsWith("http://")) {
+            gap(content, 48);
+            content.addView(text("Get a pairing code in Floox, under Settings / Devices.", 18, body));
+        }
+    }
+
+    private void hero(String title, String subtitle, int art) {
+        LinearLayout row = row();
+        LinearLayout words = column();
+        TextView h = text(title, 64, heading);
+        h.setLetterSpacing(-0.03f);
+        h.setLineSpacing(0, 1.05f);
+        h.setAccessibilityHeading(true);
+        words.addView(h);
+        gap(words, 24);
+        words.addView(text(subtitle, 22, body));
+        row.addView(words, new LayoutParams(0, -2, 1));
+        ImageView image = image(art, 180);
+        LayoutParams p = new LayoutParams(dp(180), dp(180));
+        p.leftMargin = dp(32);
+        row.addView(image, p);
+        content.addView(row);
+    }
+
+    private EditText input(String name, String hint, String value, boolean pairingCode) {
+        LinearLayout group = column();
+        TextView label = label(name, 12);
+        group.addView(label);
+        gap(group, 8);
+        EditText field = new EditText(getContext());
+        field.setId(View.generateViewId());
+        label.setLabelFor(field.getId());
+        field.setSingleLine(true);
+        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        field.setTypeface(body);
+        field.setTextColor(Color.BLACK);
+        field.setHintTextColor(Color.BLACK);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | (pairingCode ? InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS : InputType.TYPE_TEXT_VARIATION_URI));
+        if (pairingCode) field.setFilters(new InputFilter[]{new InputFilter.AllCaps(), new InputFilter.LengthFilter(8)});
+        field.setPadding(dp(24), 0, dp(24), 0);
+        field.setBackground(outline(1, false));
+        field.setHint(hint);
+        field.setText(value);
+        field.setSelectAllOnFocus(true);
+        group.addView(field, new LayoutParams(-1, dp(64)));
+        content.addView(group);
+        return field;
+    }
+
+    private void progress() {
+        gap(content, 48);
+        line(content, 2);
+        String[] steps = data.unpairing ? new String[]{"Stopping sync", "Signing out", "Switching back", "Restoring sync"}
+                : new String[]{"Connecting to server", "Switching sync", "Signing in", "Starting library sync"};
+        for (int i = 0; i < steps.length; i++) {
+            LinearLayout row = row();
+            row.setPadding(0, dp(24), 0, dp(24));
+            LinearLayout mark = row();
+            mark.setGravity(Gravity.CENTER);
+            mark.setBackground(outline(2, i < data.progress));
+            if (i < data.progress) {
+                ImageView check = image(R.drawable.ic_check, 32);
+                check.setColorFilter(Color.WHITE);
+                mark.addView(check);
+            } else if (i == data.progress) {
+                View dot = new View(getContext());
+                dot.setBackgroundColor(Color.BLACK);
+                mark.addView(dot, new LayoutParams(dp(16), dp(16)));
+            }
+            row.addView(mark, new LayoutParams(dp(48), dp(48)));
+            TextView word = text(steps[i], 22, i == data.progress ? Typeface.create(body, 600, false) : body);
+            LayoutParams p = new LayoutParams(0, -2, 1);
+            p.leftMargin = dp(24);
+            row.addView(word, p);
+            if (i == data.progress) row.addView(label("Now", 14));
+            content.addView(row);
+            line(content, 2);
+        }
+    }
+
+    private void detail(String value, String caption, int icon) {
+        LinearLayout row = row();
+        row.setPadding(0, dp(16), 0, dp(16));
+        if (icon != 0) {
+            LayoutParams p = new LayoutParams(dp(24), dp(24));
+            p.rightMargin = dp(16);
+            row.addView(image(icon, 24), p);
+        }
+        LinearLayout words = column();
+        words.addView(text(value == null ? "" : value, 16, Typeface.create(body, 600, false)));
+        if (caption != null && !caption.isEmpty()) {
+            gap(words, 4);
+            words.addView(text(caption, 12, mono));
+        }
+        row.addView(words, new LayoutParams(0, -2, 1));
+        content.addView(row);
+        line(content, 1);
+    }
+
+    private LinearLayout notice(String title, String message) {
+        LinearLayout box = row();
+        box.setGravity(Gravity.TOP);
+        box.setPadding(dp(24), dp(24), dp(24), dp(24));
+        box.setBackground(outline(2, false));
+        LayoutParams p = new LayoutParams(dp(32), dp(32));
+        p.rightMargin = dp(16);
+        box.addView(image(R.drawable.ic_warning, 32), p);
+        LinearLayout words = column();
+        TextView heading = label(title, 16);
+        heading.setTypeface(Typeface.create(mono, 600, false));
+        words.addView(heading);
+        gap(words, 8);
+        TextView text = text(message, 18, body);
+        text.setLineSpacing(data.page == Page.FROZEN ? dp(16) : 0, 1.5f);
+        words.addView(text);
+        box.addView(words, new LayoutParams(0, -2, 1));
+        return box;
+    }
+
+    private void dialog() {
+        content.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout dialog = column();
+        dialog.setBackground(outline(3, false));
+        dialog.setPadding(dp(48), dp(48), dp(48), dp(48));
+        dialog.addView(label("Confirm", 12));
+        gap(dialog, 24);
+        TextView title = text("Unpair this tablet?", 40, heading);
+        title.setLetterSpacing(-0.03f);
+        title.setAccessibilityHeading(true);
+        dialog.addView(title);
+        gap(dialog, 24);
+        dialog.addView(text(data.server, 16, mono));
+        gap(dialog, 24);
+        dialog.addView(text("This tablet will stop syncing with Floox. Books and notes already on the tablet stay here.", 22, body));
+        gap(dialog, 24);
+        dialog.addView(text("To use BOOX cloud again, sign in to your Onyx account in Settings.", 22, body));
+        gap(dialog, 36);
+        line(dialog, 2);
+        gap(dialog, 32);
+        LinearLayout buttons = row();
+        buttons.addView(button("Cancel", false, 0, actions::cancel));
+        buttons.addView(new View(getContext()), new LayoutParams(0, 1, 1));
+        buttons.addView(button("Unpair", true, 0, actions::unpair));
+        dialog.addView(buttons);
+        content.addView(dialog);
+    }
+
+    private void actions(String primary, int icon, Runnable first, String secondary, Runnable second) {
+        LinearLayout row = row();
+        Button action = button(primary, true, icon, first);
+        action.setEnabled(!data.interrupted || data.storageAccess);
+        row.addView(action);
+        row.addView(new View(getContext()), new LayoutParams(0, 1, 1));
+        if (secondary != null) row.addView(button(secondary, false, 0, second));
+        content.addView(row);
+    }
+
+    private Button button(String title, boolean primary, int icon, Runnable click) {
+        Button button = new Button(getContext());
+        button.setText(title.toUpperCase(Locale.ROOT));
+        button.setTypeface(mono);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        button.setLetterSpacing(0.08f);
+        button.setTextColor(primary ? Color.WHITE : Color.BLACK);
+        button.setBackground(outline(1, primary));
+        button.setStateListAnimator(null);
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setPadding(dp(32), 0, dp(32), 0);
+        button.setLayoutParams(new LayoutParams(-2, dp(64)));
+        if (icon != 0) {
+            android.graphics.drawable.Drawable drawable = getResources().getDrawable(icon, null).mutate();
+            drawable.setTint(primary ? Color.WHITE : Color.BLACK);
+            drawable.setBounds(0, 0, dp(22), dp(22));
+            button.setCompoundDrawablePadding(dp(12));
+            button.setCompoundDrawables(icon == R.drawable.ic_right ? null : drawable, null, icon == R.drawable.ic_right ? drawable : null, null);
+        }
+        button.setOnClickListener(v -> click.run());
+        return button;
+    }
+
+    private String footerText() {
+        return switch (data.page) {
+            case PAIR -> "BOOKS & NOTES · YOUR SERVER";
+            case HTTP -> "GET A CODE IN FLOOX · SETTINGS / DEVICES";
+            case CODE -> "GET A NEW CODE IN FLOOX · SETTINGS / DEVICES";
+            case UNREACHABLE -> data.canUnpair ? "YOUR PAIRING IS STILL SAVED" : "CHECK SERVER ADDRESS AND WI-FI";
+            case ONYX, PROGRESS -> data.server.toUpperCase(Locale.ROOT);
+            default -> data.tablet.toUpperCase(Locale.ROOT);
+        };
+    }
+
+    private TextView label(String value, int size) {
+        TextView t = text(value.toUpperCase(Locale.ROOT), size, mono);
+        t.setLetterSpacing(0.08f);
+        return t;
+    }
+
+    private TextView text(String value, int size, Typeface font) {
+        TextView t = new TextView(getContext());
+        t.setText(value);
+        t.setTextColor(Color.BLACK);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, size);
+        t.setTypeface(font);
+        t.setIncludeFontPadding(false);
+        t.setLineSpacing(0, 1.5f);
+        return t;
+    }
+
+    private ImageView image(int resource, int size) {
+        ImageView image = new ImageView(getContext());
+        image.setImageResource(resource);
+        image.setLayoutParams(new LayoutParams(dp(size), dp(size)));
+        image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return image;
+    }
+
+    private GradientDrawable outline(int width, boolean fill) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill ? Color.BLACK : Color.WHITE);
+        d.setStroke(dp(width), Color.BLACK);
+        return d;
+    }
+
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(getContext());
+        l.setOrientation(VERTICAL);
+        l.setLayoutParams(new LayoutParams(-1, -2));
+        return l;
+    }
+
+    private LinearLayout row() {
+        LinearLayout l = new LinearLayout(getContext());
+        l.setOrientation(HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setLayoutParams(new LayoutParams(-1, -2));
+        return l;
+    }
+
+    private void line(LinearLayout parent, int height) {
+        View line = new View(getContext());
+        line.setBackgroundColor(Color.BLACK);
+        parent.addView(line, new LayoutParams(-1, dp(height)));
+    }
+
+    private void gap(LinearLayout parent, int size) { parent.addView(new View(getContext()), new LayoutParams(1, dp(size))); }
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+}

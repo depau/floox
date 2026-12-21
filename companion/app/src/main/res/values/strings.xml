@@ -1,19 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Floox Companion</string>
-    <string name="status_loading">Checking this tablet…</string>
-    <string name="status_unpaired">This tablet is not paired with a Floox server.</string>
-    <string name="status_paired">Paired with %1$s.</string>
-    <string name="status_removed">This tablet was removed from Floox.</string>
-    <string name="action_pair">Pair with a Floox server</string>
-    <string name="action_unpair">Unpair</string>
-    <string name="action_continue">Continue</string>
-    <string name="action_open_settings">Open settings</string>
-    <string name="error_title">Pairing failed</string>
-    <string name="progress_connecting">Connecting…</string>
-    <string name="warning_cleartext">This server address uses HTTP. Traffic to it is not encrypted.</string>
-    <string name="warning_frozen">Floox Companion appears to be frozen by BOOX Freeze settings. Pairing and unpairing still work while the app is open. Exempt it in the launcher\'s Freeze settings so it can run in the background.</string>
-    <string name="warning_storage">Floox Companion needs All files access.</string>
-    <string name="hint_onyx_signin">Sign in to your BOOX account in Settings to use the BOOX cloud again.</string>
-    <string name="hint_pair_code">The server address and pairing code come from Floox\'s Devices page, or from a flooxcompanion:// link.</string>
+    <string name="warning_cleartext">This address uses HTTP. Others on the network may be able to read your account details and synced data. Use HTTPS if you can.</string>
+    <string name="freeze_steps">1. On the Home screen, open the Apps tab.\n2. Tap the snowflake at the top right.\n3. Take Floox Companion off the freeze list.\n4. Come back here and check again.</string>
 </resources>
