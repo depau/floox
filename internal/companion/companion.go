@@ -1,7 +1,5 @@
-// Package companion serves the download of the companion Android app from
-// its GitHub release assets: a public redirect for the tablet browser and an
-// authenticated byte proxy for the WebADB page, which cannot fetch GitHub
-// assets cross-origin.
+// Package companion proxies the companion Android app's GitHub release asset
+// for tablet browsers and WebADB.
 package companion
 
 import (
@@ -72,9 +70,11 @@ type Service struct {
 	ttl     time.Duration
 	maxSize int64
 
-	mu    sync.Mutex
-	cache cached
-	group singleflight.Group
+	mu           sync.Mutex
+	cache        cached
+	missingURL   string
+	missingUntil time.Time
+	group        singleflight.Group
 }
 
 // New returns a service fetching from github.com.
@@ -88,20 +88,13 @@ func New() *Service {
 	}
 }
 
-// Register wires the public download redirect (the tablet browser follows it
-// itself) and the authenticated proxy used by the WebADB page.
+// Register wires the public APK proxy used by tablet browsers and WebADB.
 func Register(srv *web.Server) *Service {
 	s := New()
 	srv.Register(web.RailItem{},
-		web.Route{Pattern: "GET /companion.apk", Handler: http.HandlerFunc(s.redirect)},
-		web.Route{Pattern: "GET /companion/app.apk", Handler: srv.Require(http.HandlerFunc(s.serve))},
+		web.Route{Pattern: "GET /companion.apk", Handler: http.HandlerFunc(s.serve)},
 	)
 	return s
-}
-
-// redirect points the tablet browser straight at the release asset.
-func (s *Service) redirect(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, s.url(), http.StatusFound)
 }
 
 // serve streams the APK bytes through the server.
@@ -113,6 +106,7 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", apkType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.Header().Set("Content-Disposition", `attachment; filename="`+AssetName+`"`)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Write(data)
 }
@@ -127,10 +121,19 @@ func (s *Service) cached(u string) ([]byte, bool) {
 	return s.cache.data, s.cache.url == u && time.Since(s.cache.at) < s.ttl
 }
 
-// apk returns the APK bytes from the cache or, on a miss, a single
-// shared upstream fetch. Fetch errors are not cached.
+func (s *Service) fetch(ctx context.Context, u string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	return s.client.Do(req)
+}
+
+// apk returns cached APK bytes or shares an upstream fetch. A missing release
+// falls back to latest; that decision is cached even if the fallback fails.
 func (s *Service) apk() ([]byte, error) {
 	u := s.url()
+	latest := resolve(s.base, Repo, "release", "")
 	if data, ok := s.cached(u); ok {
 		return data, nil
 	}
@@ -145,13 +148,25 @@ func (s *Service) apk() ([]byte, error) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), s.timeout)
 		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		target := u
+		s.mu.Lock()
+		if s.missingURL == u && time.Now().Before(s.missingUntil) {
+			target = latest
+		}
+		s.mu.Unlock()
+		resp, err := s.fetch(ctx, target)
 		if err != nil {
 			return nil, err
 		}
-		resp, err := s.client.Do(req)
-		if err != nil {
-			return nil, err
+		if resp.StatusCode == http.StatusNotFound && target != latest {
+			resp.Body.Close()
+			s.mu.Lock()
+			s.missingURL, s.missingUntil = u, time.Now().Add(s.ttl)
+			s.mu.Unlock()
+			resp, err = s.fetch(ctx, latest)
+			if err != nil {
+				return nil, err
+			}
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {

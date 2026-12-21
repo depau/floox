@@ -23,8 +23,10 @@ The APK is `app/build/outputs/apk/debug/app-debug.apk`. `FLOOX_VERSION` and
 
 CI publishes the APK as `floox-companion.apk` on GitHub: every push to `main` replaces the
 `nightly` prerelease, and each `vYY.M.N` tag (on the commit of a nightly that passed CI)
-gets its own release. Floox links to the matching one: nightly images to the nightly,
-release images to their version.
+gets its own release. Floox serves the APK publicly at `/companion.apk`: nightly images
+fetch the nightly asset, release images fetch their version, and unversioned builds fetch
+the latest release. If a nightly or versioned asset is missing (404), Floox falls back to
+the latest release. Downloads and fallback decisions are cached for ten minutes.
 
 Published APKs are signed with the release key, which CI takes from the repository secrets
 `COMPANION_KEYSTORE` (the keystore, base64), `COMPANION_KEYSTORE_PASSWORD`,

@@ -1,7 +1,6 @@
 package companion
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,11 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/depau/floox/internal/auth"
-	"github.com/depau/floox/internal/config"
-	"github.com/depau/floox/internal/dbtest"
 	"github.com/depau/floox/internal/web"
 )
+
+const latestPath = "/depau/floox/releases/latest/download/floox-companion.apk"
 
 func withVars(t *testing.T, channel, version, repo string) {
 	t.Helper()
@@ -23,37 +21,25 @@ func withVars(t *testing.T, channel, version, repo string) {
 	t.Cleanup(func() { Channel, Version, Repo = oldC, oldV, oldR })
 }
 
-func setup(t *testing.T, upstream http.Handler) (http.Handler, *Service, *http.Cookie) {
+func setup(t *testing.T, upstream http.Handler) (http.Handler, *Service) {
 	t.Helper()
 	withVars(t, "release", "", "depau/floox")
 	github := httptest.NewServer(upstream)
 	t.Cleanup(github.Close)
-	db := dbtest.Open(t)
-	srv := &web.Server{DB: db, Config: config.Config{PublicURL: "https://floox.test"}, Mux: http.NewServeMux()}
+	srv := &web.Server{Mux: http.NewServeMux()}
 	s := Register(srv)
 	s.base, s.client = github.URL, github.Client()
-	user, err := auth.AddUser(context.Background(), db, "alice@floox.test", "Alice", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec := httptest.NewRecorder()
-	if err = srv.CreateSession(context.Background(), rec, user); err != nil {
-		t.Fatal(err)
-	}
-	return srv.Sessions(srv.Mux), s, rec.Result().Cookies()[0]
+	return srv.Sessions(srv.Mux), s
 }
 
-func get(h http.Handler, target string, cookie *http.Cookie) *httptest.ResponseRecorder {
+func get(h http.Handler, target string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodGet, target, nil)
-	if cookie != nil {
-		r.AddCookie(cookie)
-	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
 }
 
-func TestDownloadRedirects(t *testing.T) {
+func TestDownloadURL(t *testing.T) {
 	for _, c := range []struct{ channel, version, path string }{
 		{"nightly", "", "/releases/download/nightly/floox-companion.apk"},
 		{"nightly", "1.2.3", "/releases/download/nightly/floox-companion.apk"},
@@ -69,22 +55,16 @@ func TestDownloadRedirects(t *testing.T) {
 			if got := KnownVersion(); got != c.version {
 				t.Errorf("KnownVersion() = %q, want %q", got, c.version)
 			}
-			srv := &web.Server{Mux: http.NewServeMux()}
-			Register(srv)
-			w := get(srv.Mux, "/companion.apk", nil)
-			if w.Code != http.StatusFound || w.Header().Get("Location") != want {
-				t.Fatalf("redirect: status %d, Location %q; want 302, %q", w.Code, w.Header().Get("Location"), want)
-			}
 		})
 	}
 }
 
-func TestProxy(t *testing.T) {
+func TestPublicProxy(t *testing.T) {
 	const apk = "PK\x03\x04 fake apk bytes"
 	var hits atomic.Int32
-	h, _, cookie := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h, _ := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/depau/floox/releases/latest/download/floox-companion.apk":
+		case latestPath:
 			hits.Add(1)
 			http.Redirect(w, r, "/asset.apk", http.StatusFound)
 		case "/asset.apk":
@@ -94,18 +74,21 @@ func TestProxy(t *testing.T) {
 		}
 	}))
 	for range 2 {
-		w := get(h, "/companion/app.apk", cookie)
+		// Tablet browsers need neither a web session nor a GitHub redirect.
+		w := get(h, "/companion.apk")
 		if w.Code != http.StatusOK || w.Body.String() != apk {
 			t.Fatalf("status %d, body %q; want 200, %q", w.Code, w.Body.String(), apk)
 		}
-		if got := w.Header().Get("Content-Type"); got != apkType {
-			t.Errorf("Content-Type = %q, want %q", got, apkType)
-		}
-		if got := w.Header().Get("Content-Length"); got != fmt.Sprint(len(apk)) {
-			t.Errorf("Content-Length = %q, want %d", got, len(apk))
-		}
-		if got := w.Header().Get("Cache-Control"); got != "no-store" {
-			t.Errorf("Cache-Control = %q, want no-store", got)
+		for header, want := range map[string]string{
+			"Content-Type":        apkType,
+			"Content-Length":      fmt.Sprint(len(apk)),
+			"Content-Disposition": `attachment; filename="floox-companion.apk"`,
+			"Cache-Control":       "no-store",
+			"Location":            "",
+		} {
+			if got := w.Header().Get(header); got != want {
+				t.Errorf("%s = %q, want %q", header, got, want)
+			}
 		}
 	}
 	if hits.Load() != 1 {
@@ -113,28 +96,29 @@ func TestProxy(t *testing.T) {
 	}
 }
 
-func TestProxyAuthRequired(t *testing.T) {
+func TestOldRouteGone(t *testing.T) {
 	var hits atomic.Int32
-	h, _, cookie := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h, _ := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 	}))
-	for _, cookie := range []*http.Cookie{nil, {Name: cookie.Name, Value: "invalid"}} {
-		w := get(h, "/companion/app.apk", cookie)
-		if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/login?next=%2Fcompanion%2Fapp.apk" {
-			t.Fatalf("status %d, Location %q; want login redirect", w.Code, w.Header().Get("Location"))
-		}
+	if w := get(h, "/companion/app.apk"); w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", w.Code)
 	}
 	if hits.Load() != 0 {
-		t.Errorf("unauthenticated upstream hits = %d, want 0", hits.Load())
+		t.Errorf("obsolete route fetched upstream %d times", hits.Load())
 	}
 }
 
 func TestProxyFailures(t *testing.T) {
-	for _, name := range []string{"upstream error", "oversized header", "oversized stream", "timeout"} {
+	for _, name := range []string{"upstream error", "latest missing", "oversized header", "oversized stream", "timeout"} {
 		t.Run(name, func(t *testing.T) {
-			h, s, cookie := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var hits atomic.Int32
+			h, s := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
 				switch name {
 				case "upstream error":
+					w.WriteHeader(http.StatusInternalServerError)
+				case "latest missing":
 					w.WriteHeader(http.StatusNotFound)
 				case "oversized header":
 					w.Header().Set("Content-Length", "9")
@@ -146,30 +130,106 @@ func TestProxyFailures(t *testing.T) {
 					<-r.Context().Done()
 				}
 			}))
+			if name == "upstream error" {
+				Version = "1.2.3" // Only 404 may trigger the latest fallback.
+			}
 			s.maxSize = 8
 			s.timeout = 100 * time.Millisecond
-			w := get(h, "/companion/app.apk", cookie)
-			if w.Code != http.StatusBadGateway {
+			if w := get(h, "/companion.apk"); w.Code != http.StatusBadGateway {
 				t.Fatalf("status = %d, want 502", w.Code)
+			}
+			if hits.Load() != 1 {
+				t.Errorf("upstream hits = %d, want 1", hits.Load())
 			}
 		})
 	}
 }
 
+func TestFallbackAndDecisionExpiry(t *testing.T) {
+	for _, channel := range []string{"release", "nightly"} {
+		t.Run(channel, func(t *testing.T) {
+			var primary, latest atomic.Int32
+			h, s := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == latestPath {
+					latest.Add(1)
+					fmt.Fprint(w, "latest apk")
+				} else {
+					primary.Add(1)
+					http.NotFound(w, r)
+				}
+			}))
+			Channel, Version = channel, "1.2.3"
+			check := func() {
+				t.Helper()
+				w := get(h, "/companion.apk")
+				if w.Code != http.StatusOK || w.Body.String() != "latest apk" {
+					t.Fatalf("status %d, body %q; want 200, latest apk", w.Code, w.Body.String())
+				}
+			}
+			check()
+			check()
+			if primary.Load() != 1 || latest.Load() != 1 {
+				t.Fatalf("cached fallback hits: primary=%d latest=%d; want 1 each", primary.Load(), latest.Load())
+			}
+			// An expired byte cache still remembers the fallback decision.
+			s.mu.Lock()
+			s.cache.at = time.Now().Add(-s.ttl)
+			s.mu.Unlock()
+			check()
+			if primary.Load() != 1 || latest.Load() != 2 {
+				t.Fatalf("cached decision hits: primary=%d latest=%d; want 1, 2", primary.Load(), latest.Load())
+			}
+			// Once both expire, try the preferred release again.
+			s.mu.Lock()
+			s.cache.at, s.missingUntil = time.Now().Add(-s.ttl), time.Now().Add(-time.Second)
+			s.mu.Unlock()
+			check()
+			if primary.Load() != 2 || latest.Load() != 3 {
+				t.Errorf("expired decision hits: primary=%d latest=%d; want 2, 3", primary.Load(), latest.Load())
+			}
+		})
+	}
+}
+
+func TestFallbackFailureRecovery(t *testing.T) {
+	var primary, latest atomic.Int32
+	h, _ := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != latestPath {
+			primary.Add(1)
+			http.NotFound(w, r)
+		} else if latest.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		} else {
+			fmt.Fprint(w, "recovered apk")
+		}
+	}))
+	Version = "unpublished"
+	if w := get(h, "/companion.apk"); w.Code != http.StatusBadGateway {
+		t.Fatalf("first status = %d, want 502", w.Code)
+	}
+	w := get(h, "/companion.apk")
+	if w.Code != http.StatusOK || w.Body.String() != "recovered apk" {
+		t.Fatalf("retry status %d, body %q", w.Code, w.Body.String())
+	}
+	if primary.Load() != 1 || latest.Load() != 2 {
+		t.Errorf("hits: primary=%d latest=%d; want 1, 2", primary.Load(), latest.Load())
+	}
+}
+
 func TestCacheExpiryAndURLKey(t *testing.T) {
 	var hits atomic.Int32
-	h, s, cookie := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h, s := setup(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
 		fmt.Fprint(w, r.URL.Path)
 	}))
 	check := func(path string) {
 		t.Helper()
-		w := get(h, "/companion/app.apk", cookie)
+		w := get(h, "/companion.apk")
 		if w.Code != http.StatusOK || w.Body.String() != path {
 			t.Fatalf("status %d, body %q; want 200, %q", w.Code, w.Body.String(), path)
 		}
 	}
-	check("/depau/floox/releases/latest/download/floox-companion.apk")
+	check(latestPath)
 	Version = "1.2.3"
 	check("/depau/floox/releases/download/v1.2.3/floox-companion.apk")
 	s.mu.Lock()
@@ -181,8 +241,8 @@ func TestCacheExpiryAndURLKey(t *testing.T) {
 	}
 }
 
-func TestProxySingleFlight(t *testing.T) {
-	withVars(t, "release", "", "depau/floox")
+func TestFallbackSingleFlight(t *testing.T) {
+	withVars(t, "release", "unpublished", "depau/floox")
 	const n = 8
 	started, release := make(chan struct{}), make(chan struct{})
 	var once, releaseOnce sync.Once
@@ -190,6 +250,10 @@ func TestProxySingleFlight(t *testing.T) {
 	var hits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
+		if r.URL.Path != latestPath {
+			http.NotFound(w, r)
+			return
+		}
 		once.Do(func() { close(started) })
 		select {
 		case <-release:
@@ -212,15 +276,13 @@ func TestProxySingleFlight(t *testing.T) {
 		}()
 	}
 	<-started
-	// Closing the gate releases every upstream handler, including any
-	// erroneous duplicate fetch, so a failed assertion cannot deadlock.
 	unblock()
 	for range n {
 		if err := <-results; err != nil {
 			t.Error(err)
 		}
 	}
-	if hits.Load() != 1 {
-		t.Errorf("upstream hits = %d, want 1", hits.Load())
+	if hits.Load() != 2 {
+		t.Errorf("upstream hits = %d, want one primary and one fallback", hits.Load())
 	}
 }
