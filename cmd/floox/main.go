@@ -105,6 +105,7 @@ func run(args []string) error {
 		defer noteService.Close()
 		bookService := books.Register(webServer, journalLoop, deviceService)
 		mcp.Register(webServer, bookService, noteService)
+		stats.Register(webServer, deviceService)
 		defer store.Register(webServer, bookService, journalLoop, deviceService, sealer).Close()
 		extras.Register(webServer, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), sealer, journalLoop)
 		ai.Register(webServer, deviceService)
