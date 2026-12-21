@@ -37,6 +37,8 @@ func (s *Service) Register(srv *web.Server) {
 // between the device API and a 404 for unknown subpaths.
 func (s *Service) route(w http.ResponseWriter, r *http.Request) {
 	if !s.Owns(r) {
+		// A native request Floox doesn't serve; logged so missing endpoints show up.
+		s.logger().Warn("unknown tablet endpoint", "method", r.Method, "path", r.URL.Path)
 		http.NotFound(w, r)
 		return
 	}

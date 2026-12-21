@@ -53,7 +53,7 @@ func request(t *testing.T, s *Service, method, path string, input any, headers m
 		r.Header.Set(k, v)
 	}
 	w := httptest.NewRecorder()
-	s.ServeHTTP(w, r)
+	s.route(w, r)
 	return w
 }
 
@@ -230,7 +230,8 @@ func TestAccountEndpoints(t *testing.T) {
 	}
 
 	account := profile["account"].(map[string]any)
-	w = request(t, s, "POST", "/api/1/users/checkRegistrationStatus", []byte("account="+account["account"].(string)), map[string]string{"DeviceUniqueId": "x", "Content-Type": "application/x-www-form-urlencoded"})
+	// ksync asks the v2 account API (ClusterInfo.getApiV2: <host>/api/v2/).
+	w = request(t, s, "POST", "/api/v2/users/checkRegistrationStatus", []byte("account="+account["account"].(string)), map[string]string{"DeviceUniqueId": "x", "Content-Type": "application/x-www-form-urlencoded"})
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"isRegistered":true`) {
 		t.Fatalf("checkRegistrationStatus %d: %s", w.Code, w.Body.String())
 	}

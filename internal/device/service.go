@@ -74,7 +74,7 @@ func (s *Service) Owns(r *http.Request) bool {
 		strings.HasPrefix(p, "/boox-neocloud") ||
 		p == "/api/v2/service/core/feature" ||
 		strings.HasPrefix(p, "/api/1/") ||
-		strings.HasPrefix(p, "/api/2/") ||
+		strings.HasPrefix(p, "/api/v2/") ||
 		strings.HasPrefix(p, "/api/users/") ||
 		strings.HasPrefix(p, "/api/token/") ||
 		strings.HasPrefix(p, "/api/config/") ||
@@ -183,7 +183,7 @@ type directReply struct{ body map[string]any }
 // account serves the native CloudAccountService and OnyxSyncService surface.
 func (s *Service) account(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
-	for _, prefix := range []string{"/api/2", "/api/1", "/api"} {
+	for _, prefix := range []string{"/api/v2", "/api/1", "/api"} {
 		p = strings.TrimPrefix(p, prefix)
 	}
 	f, err := fingerprint(r)
