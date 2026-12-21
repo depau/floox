@@ -16,6 +16,7 @@ func (s *Service) blipsync(w http.ResponseWriter, r *http.Request) {
 	}
 	cookie, err := r.Cookie("SyncGatewaySession")
 	if err != nil {
+		s.logger().Debug("blipsync without session cookie", "cookies", len(r.Cookies()), "authorization", r.Header.Get("Authorization") != "")
 		s.failure(w, "blipsync", ErrAuth)
 		return
 	}
@@ -24,6 +25,7 @@ func (s *Service) blipsync(w http.ResponseWriter, r *http.Request) {
 		ColumnExpr("d.user_id").Where("g.id = ? AND g.kind = ? AND g.expires_at > ?", cookie.Value, "session", nowMillis()).
 		Limit(1).Scan(r.Context(), &userID)
 	if err != nil {
+		s.logger().Debug("blipsync with unknown or expired session", "error", err)
 		s.failure(w, "blipsync", ErrAuth)
 		return
 	}
