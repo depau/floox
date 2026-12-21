@@ -488,6 +488,12 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
     account when one is signed in. Other apps must not be able to trigger that path;
   - the app keeps its saved pairing encrypted with the Android Keystore;
   - unfreezing on BOOX: Apps tab of the Home screen, snowflake icon at the top right.
+- **2026-12-21, ADB setup and serving the app:**
+  - ADB setup grants every permission the app needs and unfreezes it when the tablet allows it;
+    otherwise it shows the snowflake steps;
+  - Floox does not host the APK: the download link redirects to the GitHub release matching the
+    server's version, or the latest release when the version is unknown. The browser can't fetch
+    release files from another site, so the ADB page gets the same file through Floox.
 
 ### Optional, small, later
 
