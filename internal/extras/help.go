@@ -14,6 +14,7 @@ import (
 
 	"github.com/depau/floox/internal/web"
 	"github.com/yuin/goldmark"
+	gmhtml "github.com/yuin/goldmark/renderer/html"
 )
 
 //go:embed all:help
@@ -58,6 +59,7 @@ func frontMatter(raw []byte) (map[string]string, []byte) {
 }
 
 func loadHelp() ([]*category, map[string]*article) {
+	md := goldmark.New(goldmark.WithRendererOptions(gmhtml.WithXHTML()))
 	byID := map[string]*article{}
 	var cats []*category
 	dirs, err := fs.ReadDir(helpFS, "help")
@@ -81,9 +83,10 @@ func loadHelp() ([]*category, map[string]*article) {
 				c.Title, c.Order = meta["title"], order
 				continue
 			}
-			// goldmark's default renderer drops raw HTML, leaving basic tags only.
+			// goldmark's default renderer drops raw HTML, leaving basic tags
+			// only; XHTML output also serves the EPUB manual.
 			var out bytes.Buffer
-			if err = goldmark.Convert(body, &out); err != nil {
+			if err = md.Convert(body, &out); err != nil {
 				panic(err)
 			}
 			a := &article{ID: strings.TrimSuffix(path.Base(name), ".md"), Category: c.ID, Title: meta["title"], Order: order, HTML: template.HTML(out.String())}

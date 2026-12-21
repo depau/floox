@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/depau/floox/internal/blob"
@@ -97,8 +98,30 @@ func Register(srv *web.Server, devices *device.Service, blobs blob.Store, sealer
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.Write([]byte(statementUpdatedAt))
 		})},
+		web.Route{Pattern: "GET /privacy.html", Handler: http.HandlerFunc(s.statement)},
+		web.Route{Pattern: "GET /agreement.html", Handler: http.HandlerFunc(s.statement)},
+		web.Route{Pattern: "GET /api/1/cloudFiles/download/list", Handler: tablet(s.manualList)},
+		web.Route{Pattern: "GET " + manualPath, Handler: http.HandlerFunc(s.manualDownload)},
 	)
 	return s
+}
+
+type statementData struct {
+	Privacy, AI bool
+	Server      string
+}
+
+// statement renders the privacy policy or user agreement the tablet opens in
+// a WebView from its send2boox host.
+func (s *Service) statement(w http.ResponseWriter, r *http.Request) {
+	d := statementData{Privacy: r.URL.Path == "/privacy.html", AI: s.ai, Server: strings.TrimRight(s.server.Config.PublicURL, "/")}
+	title := "User agreement"
+	if d.Privacy {
+		title = "Privacy policy"
+	}
+	p := s.server.Page(r, title, "", d)
+	p.User, p.Bare, p.Theme = nil, true, "eink"
+	web.Render(w, 200, "statement", p)
 }
 
 // limit caps request bodies before any form parsing.

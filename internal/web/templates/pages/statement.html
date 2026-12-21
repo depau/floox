@@ -1,0 +1,19 @@
+{{define "content"}}{{$d := .Data}}<article class="page article measure">
+<h1 class="article-title">{{.Title}}</h1>
+{{if $d.Privacy}}<p>This tablet syncs with a private Floox server at {{$d.Server}}, run by its administrator, not by Onyx.</p>
+<h2>What the server keeps</h2>
+<p>Your books, notes, notebook backups, reading progress and statistics, highlights and bookmarks, templates and screensavers, and the names of your tablets.</p>
+<h2>What goes elsewhere</h2>
+<ul>
+<li>Floox sends nothing to Onyx unless you turn on an Onyx pass-through in Settings (the Onyx Template Hub, or the online dictionary).</li>
+<li>Bing and Google translation lookups go from the tablet straight to that provider.</li>
+<li>When you turn on progress sync for a library source, reading progress for its books goes to the kosync server you set.</li>
+{{if $d.AI}}<li>Questions to the AI assistant, with the text they are about, go from Floox to the AI service your administrator chose.</li>{{end}}
+<li>The tablet itself still asks Onyx for firmware updates and device settings.</li>
+</ul>
+<h2>Your account</h2>
+<p>You can delete your account and everything in it from Account on the web. Your administrator can delete it too.</p>
+{{else}}<p>The Floox server at {{$d.Server}} is run by its administrator, not by Onyx. Ask them how long they keep your data and what they expect of you.</p>
+<p>Floox is free software under the Apache License 2.0 and comes with no warranty.</p>
+{{end}}</article>
+{{end}}

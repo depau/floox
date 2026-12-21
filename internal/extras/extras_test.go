@@ -1,11 +1,14 @@
 package extras
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
+	"html/template"
 	"image"
 	"image/png"
 	"io"
@@ -564,5 +567,80 @@ func TestFixedEndpoints(t *testing.T) {
 	}
 	if w := h.do("GET", "/api/1/updateLogs/other/updatedAt", nil, "", -1, ""); w.Code != 404 {
 		t.Fatalf("other: %d", w.Code)
+	}
+}
+
+func TestStatements(t *testing.T) {
+	h := setup(t)
+	for path, want := range map[string]string{"/privacy.html": "private Floox server at https://floox.test", "/agreement.html": "Apache License 2.0"} {
+		w := h.do("GET", path, nil, "", -1, "")
+		body := w.Body.String()
+		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || !strings.Contains(body, want) || !strings.Contains(body, "theme-eink") {
+			t.Errorf("%s: %d %q", path, w.Code, body)
+		}
+	}
+}
+
+func TestManual(t *testing.T) {
+	h := setup(t)
+	m := decode(t, h.do("GET", "/api/1/cloudFiles/download/list?model=NoteAir2P&type=manual&lang=en_US", nil, "", -1, "mac-alice"))
+	var list []struct {
+		Title, Lang, Model, UpdatedAt string
+		File                          struct{ URL, Name string }
+	}
+	if err := json.Unmarshal([]byte(m["data"].(string)), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Title != "Floox Help" || list[0].Lang != "en_US" || list[0].Model != "NoteAir2P" || list[0].UpdatedAt == "" || list[0].File.Name != "Floox Help.epub" || list[0].File.URL != "https://floox.test"+manualPath {
+		t.Fatalf("list %+v", list)
+	}
+	w := h.do("GET", strings.TrimPrefix(list[0].File.URL, "https://floox.test"), nil, "", -1, "")
+	if w.Code != 200 || w.Header().Get("Content-Type") != "application/epub+zip" {
+		t.Fatalf("download: %d %s", w.Code, w.Header().Get("Content-Type"))
+	}
+	raw := w.Body.Bytes()
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := zr.File[0]
+	if first.Name != "mimetype" || first.Method != zip.Store || len(first.Extra) != 0 || !bytes.HasPrefix(raw[30:], []byte("mimetypeapplication/epub+zip")) {
+		t.Fatalf("first entry %q method %d extra %d", first.Name, first.Method, len(first.Extra))
+	}
+	var all strings.Builder
+	names := map[string]bool{}
+	for _, f := range zr.File {
+		names[f.Name] = true
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatalf("%s: %v", f.Name, err)
+		}
+		if strings.HasSuffix(f.Name, ".xhtml") || strings.HasSuffix(f.Name, ".opf") || strings.HasSuffix(f.Name, ".xml") {
+			d := xml.NewDecoder(bytes.NewReader(b))
+			for {
+				if _, err := d.Token(); err == io.EOF {
+					break
+				} else if err != nil {
+					t.Fatalf("%s is not well-formed: %v", f.Name, err)
+				}
+			}
+		}
+		all.Write(b)
+	}
+	for _, n := range []string{"META-INF/container.xml", "OEBPS/content.opf", "OEBPS/nav.xhtml"} {
+		if !names[n] {
+			t.Errorf("missing %s", n)
+		}
+	}
+	text := all.String()
+	for _, a := range helpArticles {
+		if !strings.Contains(text, template.HTMLEscapeString(a.Title)) {
+			t.Errorf("EPUB lacks %q", a.Title)
+		}
 	}
 }
