@@ -4,9 +4,15 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/json"
 	"github.com/depau/floox/internal/auth"
 	"github.com/depau/floox/internal/config"
 	"github.com/depau/floox/internal/dbtest"
+	jose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+	"html"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -305,7 +311,7 @@ func TestRenderingModes(t *testing.T) {
 		data any
 		bare bool
 	}{
-		{"login", "Sign in", true}, {"login_error", "This email is not allowed.", true},
+		{"login", loginData{Label: "Sign in"}, true}, {"login_error", "This email is not allowed.", true},
 		{"account", accountData{Dex: true}, false}, {"account", accountData{}, false},
 		{"users", usersData{Dex: true, New: true, Edit: &auth.User{}, Pager: Pager{Page: 1, Pages: 1}}, false},
 		{"users", usersData{Dex: true, Edit: &auth.User{ID: "other", Email: "bob@example.test"}, Pager: Pager{Page: 1, Pages: 1}}, false},
@@ -320,6 +326,95 @@ func TestRenderingModes(t *testing.T) {
 		}
 	}
 }
+func TestSignInReturnsToRequestedPage(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "fixture"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var issuer, nonce string
+	idp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			json.NewEncoder(w).Encode(map[string]any{"issuer": issuer, "authorization_endpoint": issuer + "/authorize", "token_endpoint": issuer + "/token", "jwks_uri": issuer + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
+		case "/keys":
+			json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "fixture", Algorithm: "RS256", Use: "sig"}}})
+		case "/token":
+			signed, err := jwt.Signed(signer).Claims(map[string]any{"iss": issuer, "sub": "subject", "aud": "floox", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "nonce": nonce, "email": "alice@example.test", "email_verified": true}).Serialize()
+			if err != nil {
+				t.Error(err)
+			}
+			json.NewEncoder(w).Encode(map[string]any{"access_token": "synthetic-access", "token_type": "Bearer", "id_token": signed})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer idp.Close()
+	issuer = idp.URL
+	ctx := context.Background()
+	database := dbtest.Open(t)
+	if _, err = auth.AddUser(ctx, database, "alice@example.test", "Alice", false); err != nil {
+		t.Fatal(err)
+	}
+	sealer, err := config.LoadSealer(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(ctx, config.Config{PublicURL: "https://floox.example", OIDCIssuer: issuer, OIDCClientID: "floox", OIDCClientSecret: "synthetic"}, database, sealer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.Mux.Handle("GET /oauth/authorize", s.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})))
+	signIn := func(start string) string {
+		t.Helper()
+		begin := request(s, "GET", start, nil, nil)
+		redirect, err := url.Parse(begin.Header().Get("Location"))
+		if err != nil || begin.Code != 302 {
+			t.Fatalf("start %s: %d %v", start, begin.Code, err)
+		}
+		nonce = redirect.Query().Get("nonce")
+		r := httptest.NewRequest("GET", "/auth/callback?code=fixture&state="+url.QueryEscape(redirect.Query().Get("state")), nil)
+		for _, cookie := range begin.Result().Cookies() {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != 303 {
+			t.Fatalf("callback: %d %s", w.Code, w.Body.String())
+		}
+		return w.Header().Get("Location")
+	}
+
+	original := "/oauth/authorize?client_id=c1&redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb&state=a%2Fb"
+	w := request(s, "GET", original, nil, nil)
+	login := w.Header().Get("Location")
+	if w.Code != 303 || !strings.HasPrefix(login, "/login?next=") {
+		t.Fatalf("signed-out redirect: %d %s", w.Code, login)
+	}
+	page := request(s, "GET", login, nil, nil)
+	start := regexp.MustCompile(`href="(/auth/start[^"]*)"`).FindStringSubmatch(page.Body.String())
+	if start == nil {
+		t.Fatal("sign-in link missing")
+	}
+	if got := signIn(html.UnescapeString(start[1])); got != original {
+		t.Fatalf("returned to %q, want %q", got, original)
+	}
+	for _, next := range []string{"//evil.example/x", "https://evil.example/x", "/\\evil.example", "evil.example", "/\n/evil.example"} {
+		page := request(s, "GET", "/login?next="+url.QueryEscape(next), nil, nil)
+		if strings.Contains(page.Body.String(), "next=") {
+			t.Fatalf("login page kept unsafe next %q", next)
+		}
+		if got := signIn("/auth/start?next=" + url.QueryEscape(next)); got != s.landing {
+			t.Fatalf("next %q redirected to %q", next, got)
+		}
+	}
+}
+
 func TestStaticAndGzip(t *testing.T) {
 	prefix, static, err := Static()
 	if err != nil {

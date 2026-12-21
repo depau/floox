@@ -69,12 +69,26 @@ func NewOIDC(ctx context.Context, cfg config.Config, database *bun.DB, sealer *c
 }
 
 type loginState struct {
-	State, Nonce, Verifier string
-	Expires                int64
+	State, Nonce, Verifier, Next string
+	Expires                      int64
 }
 
+// LocalPath returns p when it is a path on this server, else "", so a
+// return-to address cannot send the browser to another site.
+func LocalPath(p string) string {
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/\\") {
+		return ""
+	}
+	if u, err := url.Parse(p); err != nil || u.Scheme != "" || u.Host != "" {
+		return ""
+	}
+	return p
+}
+
+// Start begins sign-in; the "next" query, when a local path, is where Callback
+// sends the browser afterwards.
 func (o *OIDC) Start(w http.ResponseWriter, r *http.Request) {
-	state := loginState{State: RandomToken(), Nonce: RandomToken(), Verifier: oauth2.GenerateVerifier(), Expires: time.Now().Add(10 * time.Minute).Unix()}
+	state := loginState{State: RandomToken(), Nonce: RandomToken(), Verifier: oauth2.GenerateVerifier(), Next: LocalPath(r.URL.Query().Get("next")), Expires: time.Now().Add(10 * time.Minute).Unix()}
 	raw, _ := json.Marshal(state)
 	sealed, err := o.sealer.Seal(raw)
 	if err != nil {
@@ -85,20 +99,29 @@ func (o *OIDC) Start(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, o.oauth.AuthCodeURL(state.State, oidc.Nonce(state.Nonce), oauth2.S256ChallengeOption(state.Verifier)), http.StatusFound)
 }
 
-func (o *OIDC) Callback(w http.ResponseWriter, r *http.Request) (*User, error) {
+// Callback finishes sign-in, returning the user and the local path to return to ("" for none).
+func (o *OIDC) Callback(w http.ResponseWriter, r *http.Request) (*User, string, error) {
 	cookie, err := r.Cookie("floox_oidc")
 	http.SetCookie(w, &http.Cookie{Name: "floox_oidc", Path: "/auth/", Value: "", HttpOnly: true, Secure: o.cfg.SecureCookies(), SameSite: http.SameSiteLaxMode, MaxAge: -1})
 	if err != nil {
-		return nil, errors.New("Sign-in expired. Try again.")
+		return nil, "", errors.New("Sign-in expired. Try again.")
 	}
 	raw, err := o.sealer.Open(cookie.Value)
 	if err != nil {
-		return nil, errors.New("Invalid sign-in session.")
+		return nil, "", errors.New("Invalid sign-in session.")
 	}
 	var state loginState
 	if json.Unmarshal(raw, &state) != nil || state.Expires < time.Now().Unix() || state.State == "" || subtle.ConstantTimeCompare([]byte(state.State), []byte(r.URL.Query().Get("state"))) != 1 {
-		return nil, errors.New("Invalid or expired sign-in session.")
+		return nil, "", errors.New("Invalid or expired sign-in session.")
 	}
+	user, err := o.identify(r, state)
+	if err != nil {
+		return nil, "", err
+	}
+	return user, state.Next, nil
+}
+
+func (o *OIDC) identify(r *http.Request, state loginState) (*User, error) {
 	ctx := oidc.ClientContext(r.Context(), o.client)
 	token, err := o.oauth.Exchange(ctx, r.URL.Query().Get("code"), oauth2.VerifierOption(state.Verifier))
 	if err != nil {

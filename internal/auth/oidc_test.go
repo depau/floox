@@ -126,7 +126,7 @@ func TestOIDCCallback(t *testing.T) {
 				}
 				request.AddCookie(cookie)
 			}
-			user, err := provider.Callback(httptest.NewRecorder(), request)
+			user, _, err := provider.Callback(httptest.NewRecorder(), request)
 			if tc.denied {
 				if err == nil {
 					t.Fatal("callback accepted denied user/session")

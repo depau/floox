@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"github.com/depau/floox/internal/auth"
 	"github.com/depau/floox/internal/config"
@@ -155,20 +156,21 @@ func (s *Server) Page(r *http.Request, title, nav string, data any) *Page {
 	return p
 }
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	next := auth.LocalPath(r.URL.Query().Get("next"))
 	if UserFrom(r.Context()) != nil {
-		http.Redirect(w, r, s.landing, 303)
+		http.Redirect(w, r, cmp.Or(next, s.landing), 303)
 		return
 	}
 	label := "Sign in"
 	if s.Config.OIDCProviderName != "" {
 		label += " with " + s.Config.OIDCProviderName
 	}
-	p := s.Page(r, "Sign in", "", label)
+	p := s.Page(r, "Sign in", "", loginData{label, next})
 	p.Bare = true
 	Render(w, 200, "login", p)
 }
 func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
-	user, err := s.OIDC.Callback(w, r)
+	user, next, err := s.OIDC.Callback(w, r)
 	if err != nil {
 		p := s.Page(r, "Sign-in failed", "", err.Error())
 		p.Bare = true
@@ -179,5 +181,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not create session.", 500)
 		return
 	}
-	http.Redirect(w, r, s.landing, 303)
+	http.Redirect(w, r, cmp.Or(next, s.landing), 303)
 }
+
+type loginData struct{ Label, Next string }

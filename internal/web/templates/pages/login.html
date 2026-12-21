@@ -4,7 +4,7 @@
   <section><h1 class="wordmark">Floox</h1><p>Your tablet's books, notes and reading progress, kept on your own server.</p></section>
   <section class="signin-card">
     <p class="section-label">Sign in</p><h2 class="page-title">Open your library</h2>
-    <a class="button button-lg button-full" href="/auth/start">{{.Data}}</a>
+    <a class="button button-lg button-full" href="/auth/start{{with .Data.Next}}?next={{.}}{{end}}">{{.Data.Label}}</a>
     <p class="hint">No account yet? Ask the person who runs this server to add your email.</p>
   </section>
 </div>

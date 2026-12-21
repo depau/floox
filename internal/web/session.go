@@ -10,6 +10,7 @@ import (
 	"github.com/depau/floox/internal/auth"
 	"github.com/uptrace/bun"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -77,7 +78,11 @@ func (s *Server) Require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session := SessionFrom(r.Context())
 		if session == nil {
-			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			target := "/login"
+			if r.Method == http.MethodGet {
+				target += "?next=" + url.QueryEscape(r.URL.RequestURI())
+			}
+			http.Redirect(w, r, target, http.StatusSeeOther)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
