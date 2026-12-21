@@ -514,7 +514,9 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
   - links use `releases/latest/download/…`, so no GitHub API calls;
   - CI builds the app; the release flow follows the same pattern as the owner's other app
     (nightly from `main`, tagged releases). The nightly Docker image points at the nightly app,
-    chosen at build time.
+    chosen at build time;
+  - tagged releases also publish the Helm chart as an OCI artifact on ghcr.io, versioned like the
+    app.
 
 ### Optional, small, later
 
