@@ -700,6 +700,23 @@ dl.store-book-meta { grid-area: meta; gap: 0; grid-template-columns: 116px minma
   .pair-waiting { padding: 16px; }
   .pair-found { padding: 16px; }
   .pair-done h2 { font-size: var(--text-2xl); }
+}
+@media (min-width: 601px) and (max-width: 760px) {
+  .pair-link { font-size: var(--text-base); }
+  .pair-link > * { margin-inline: 36px; }
+  .pair-link > header { padding: 12px 36px; font-size: var(--text-lg); }
+  .pair-hero { grid-template-columns: minmax(0, 1fr) 136px; gap: 24px; padding-block: 36px 24px; }
+  .pair-hero h1 { font-size: 48px; }
+  .pair-hero p { margin-top: 16px; }
+  .pair-app { width: 120px; height: 120px; font-size: 75px; }
+  .pair-link > ol > li { grid-template-columns: 36px minmax(0, 1fr); gap: 18px; padding-block: 18px; }
+  .pair-link > ol > li::before { height: 36px; }
+  .pair-link .button.button-lg { min-height: 48px; padding: 12px 24px; font-size: 10px; }
+  .pair-link .button .icon { width: 16px; height: 16px; }
+  .pair-link .pair-note { font-size: var(--text-sm); }
+  .pair-link > .meta { padding-block: 24px; font-size: 10px; }
+}
+@media (max-width: 600px) {
   .pair-link { font-size: var(--text-lg); }
   .pair-link > * { margin-inline: 16px; }
   .pair-link > header { padding: 12px 16px; font-size: var(--text-lg); }
@@ -742,7 +759,7 @@ dl.store-book-meta { grid-area: meta; gap: 0; grid-template-columns: 116px minma
 .tablet-figure p:nth-child(4) > span { padding: 4px 8px; }
 .tablet-figure p:nth-child(4) > span:last-child { outline: 3px solid var(--color-ink); font-weight: 600; }
 .cable > .stack { gap: 32px; max-width: 1200px; }
-.cable h2:not(.section-label) { font-size: var(--text-3xl); line-height: var(--leading-tight); }
+.cable h2[tabindex]:not(.section-label) { font-size: var(--text-3xl); line-height: var(--leading-tight); }
 .cable h2:focus { outline: none; } /* focused by the script so screen readers read the new screen */
 .cable h2.rule-below { margin-bottom: 12px; }
 .cable .stack > h2.rule-below { margin-bottom: -12px; }
@@ -757,7 +774,7 @@ dl.store-book-meta { grid-area: meta; gap: 0; grid-template-columns: 116px minma
 .cable-narrow, .cable-copy { max-width: 820px; }
 .cable-lead { margin-top: 8px; }
 .cable-copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
-.cable-copy .input { text-overflow: ellipsis; }
+.cable-copy .input { background: var(--color-page); text-overflow: ellipsis; }
 .cable-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding-top: 24px; border-top: 1px solid var(--color-ink); }
 .cable-detail { margin: 0; padding: 16px; border: 1px solid var(--color-rule-strong); background: var(--color-page); font: var(--text-sm)/var(--leading-normal) var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .cable-progress > :not(.done) .icon { display: none; }
@@ -771,7 +788,7 @@ dl.store-book-meta { grid-area: meta; gap: 0; grid-template-columns: 116px minma
   .stepper > li + li { margin-left: 20px; }
   .stepper > li + li::before { right: calc(100% + 8px); width: 16px; }
   .cable > .stack, .cable-prompt > .stack { gap: 24px; }
-  .cable h2:not(.section-label) { font-size: var(--text-2xl); }
+  .cable h2[tabindex]:not(.section-label) { font-size: var(--text-2xl); }
   .cable-halves, .cable-prompt { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .cable-prepare { font-size: var(--text-base); }
   .cable-prepare .steps { gap: 12px; }
