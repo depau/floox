@@ -24,47 +24,45 @@ const (
 )
 
 // NoteInfo — parsed from {noteId}/note/pb/note_info within the ZIP.
-// Source: NoteInfoProto.java (NoteInfo inner class)
 type NoteInfo struct {
-	state     protoimpl.MessageState `protogen:"open.v1"`
-	UniqueId  string                 `protobuf:"bytes,1,opt,name=uniqueId,proto3" json:"uniqueId,omitempty"`
-	CreatedAt int64                  `protobuf:"varint,2,opt,name=createdAt,proto3" json:"createdAt,omitempty"`
-	// Field 3 not observed in decompiled code
-	ParentUniqueId       string  `protobuf:"bytes,4,opt,name=parentUniqueId,proto3" json:"parentUniqueId,omitempty"`
-	SubPageName          string  `protobuf:"bytes,5,opt,name=subPageName,proto3" json:"subPageName,omitempty"`
-	Title                string  `protobuf:"bytes,6,opt,name=title,proto3" json:"title,omitempty"`
-	ExtraAttributes      string  `protobuf:"bytes,7,opt,name=extraAttributes,proto3" json:"extraAttributes,omitempty"`
-	Type                 int32   `protobuf:"varint,8,opt,name=type,proto3" json:"type,omitempty"`
-	StrokeWidth          float32 `protobuf:"fixed32,9,opt,name=strokeWidth,proto3" json:"strokeWidth,omitempty"`
-	EraserWidth          float32 `protobuf:"fixed32,10,opt,name=eraserWidth,proto3" json:"eraserWidth,omitempty"`
-	NotePenInfo          string  `protobuf:"bytes,11,opt,name=notePenInfo,proto3" json:"notePenInfo,omitempty"`
-	NotePageInfo         string  `protobuf:"bytes,12,opt,name=notePageInfo,proto3" json:"notePageInfo,omitempty"`
-	NoteBackground       string  `protobuf:"bytes,13,opt,name=noteBackground,proto3" json:"noteBackground,omitempty"`
-	DeviceInfo           string  `protobuf:"bytes,14,opt,name=deviceInfo,proto3" json:"deviceInfo,omitempty"`
-	StrokeColor          int32   `protobuf:"varint,15,opt,name=strokeColor,proto3" json:"strokeColor,omitempty"`
-	CurrentShapeType     int32   `protobuf:"varint,16,opt,name=currentShapeType,proto3" json:"currentShapeType,omitempty"`
-	Background           string  `protobuf:"bytes,17,opt,name=background,proto3" json:"background,omitempty"`
-	LineLayoutBackground string  `protobuf:"bytes,18,opt,name=lineLayoutBackground,proto3" json:"lineLayoutBackground,omitempty"`
-	Position             int32   `protobuf:"varint,19,opt,name=position,proto3" json:"position,omitempty"`
-	PageNameList         string  `protobuf:"bytes,20,opt,name=pageNameList,proto3" json:"pageNameList,omitempty"` // JSON array of page ID strings
-	RichTextPageNameList string  `protobuf:"bytes,21,opt,name=richTextPageNameList,proto3" json:"richTextPageNameList,omitempty"`
-	PageOriginWidth      float32 `protobuf:"fixed32,22,opt,name=pageOriginWidth,proto3" json:"pageOriginWidth,omitempty"`
-	PageOriginHeight     float32 `protobuf:"fixed32,23,opt,name=pageOriginHeight,proto3" json:"pageOriginHeight,omitempty"`
-	Source               string  `protobuf:"bytes,24,opt,name=source,proto3" json:"source,omitempty"`
-	AssociateDate        string  `protobuf:"bytes,25,opt,name=associateDate,proto3" json:"associateDate,omitempty"`
-	AsyncStatus          int32   `protobuf:"varint,26,opt,name=asyncStatus,proto3" json:"asyncStatus,omitempty"`
-	EncryptionType       int32   `protobuf:"varint,27,opt,name=encryptionType,proto3" json:"encryptionType,omitempty"`
-	Digest               string  `protobuf:"bytes,28,opt,name=digest,proto3" json:"digest,omitempty"`
-	AssociationId        string  `protobuf:"bytes,29,opt,name=associationId,proto3" json:"associationId,omitempty"`
-	AssociationType      int32   `protobuf:"varint,30,opt,name=associationType,proto3" json:"associationType,omitempty"`
-	Status               int32   `protobuf:"varint,31,opt,name=status,proto3" json:"status,omitempty"`
-	CloudNoteSize        int64   `protobuf:"varint,32,opt,name=cloudNoteSize,proto3" json:"cloudNoteSize,omitempty"`
-	CloudUpdatedAt       int64   `protobuf:"varint,33,opt,name=cloudUpdatedAt,proto3" json:"cloudUpdatedAt,omitempty"`
-	CommitId             string  `protobuf:"bytes,34,opt,name=commitId,proto3" json:"commitId,omitempty"`
-	EmbeddedAt           int64   `protobuf:"varint,35,opt,name=embeddedAt,proto3" json:"embeddedAt,omitempty"`
-	SyncFrom             string  `protobuf:"bytes,36,opt,name=syncFrom,proto3" json:"syncFrom,omitempty"`
-	NoteSyncStatus       int32   `protobuf:"varint,37,opt,name=noteSyncStatus,proto3" json:"noteSyncStatus,omitempty"`
-	Favorite             bool    `protobuf:"varint,38,opt,name=favorite,proto3" json:"favorite,omitempty"`
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	UniqueId             string                 `protobuf:"bytes,1,opt,name=uniqueId,proto3" json:"uniqueId,omitempty"`
+	CreatedAt            int64                  `protobuf:"varint,2,opt,name=createdAt,proto3" json:"createdAt,omitempty"`
+	ParentUniqueId       string                 `protobuf:"bytes,4,opt,name=parentUniqueId,proto3" json:"parentUniqueId,omitempty"`
+	SubPageName          string                 `protobuf:"bytes,5,opt,name=subPageName,proto3" json:"subPageName,omitempty"`
+	Title                string                 `protobuf:"bytes,6,opt,name=title,proto3" json:"title,omitempty"`
+	ExtraAttributes      string                 `protobuf:"bytes,7,opt,name=extraAttributes,proto3" json:"extraAttributes,omitempty"`
+	Type                 int32                  `protobuf:"varint,8,opt,name=type,proto3" json:"type,omitempty"`
+	StrokeWidth          float32                `protobuf:"fixed32,9,opt,name=strokeWidth,proto3" json:"strokeWidth,omitempty"`
+	EraserWidth          float32                `protobuf:"fixed32,10,opt,name=eraserWidth,proto3" json:"eraserWidth,omitempty"`
+	NotePenInfo          string                 `protobuf:"bytes,11,opt,name=notePenInfo,proto3" json:"notePenInfo,omitempty"`
+	NotePageInfo         string                 `protobuf:"bytes,12,opt,name=notePageInfo,proto3" json:"notePageInfo,omitempty"`
+	NoteBackground       string                 `protobuf:"bytes,13,opt,name=noteBackground,proto3" json:"noteBackground,omitempty"`
+	DeviceInfo           string                 `protobuf:"bytes,14,opt,name=deviceInfo,proto3" json:"deviceInfo,omitempty"`
+	StrokeColor          int32                  `protobuf:"varint,15,opt,name=strokeColor,proto3" json:"strokeColor,omitempty"`
+	CurrentShapeType     int32                  `protobuf:"varint,16,opt,name=currentShapeType,proto3" json:"currentShapeType,omitempty"`
+	Background           string                 `protobuf:"bytes,17,opt,name=background,proto3" json:"background,omitempty"`
+	LineLayoutBackground string                 `protobuf:"bytes,18,opt,name=lineLayoutBackground,proto3" json:"lineLayoutBackground,omitempty"`
+	Position             int32                  `protobuf:"varint,19,opt,name=position,proto3" json:"position,omitempty"`
+	PageNameList         string                 `protobuf:"bytes,20,opt,name=pageNameList,proto3" json:"pageNameList,omitempty"` // JSON array of page ID strings
+	RichTextPageNameList string                 `protobuf:"bytes,21,opt,name=richTextPageNameList,proto3" json:"richTextPageNameList,omitempty"`
+	PageOriginWidth      float32                `protobuf:"fixed32,22,opt,name=pageOriginWidth,proto3" json:"pageOriginWidth,omitempty"`
+	PageOriginHeight     float32                `protobuf:"fixed32,23,opt,name=pageOriginHeight,proto3" json:"pageOriginHeight,omitempty"`
+	Source               string                 `protobuf:"bytes,24,opt,name=source,proto3" json:"source,omitempty"`
+	AssociateDate        string                 `protobuf:"bytes,25,opt,name=associateDate,proto3" json:"associateDate,omitempty"`
+	AsyncStatus          int32                  `protobuf:"varint,26,opt,name=asyncStatus,proto3" json:"asyncStatus,omitempty"`
+	EncryptionType       int32                  `protobuf:"varint,27,opt,name=encryptionType,proto3" json:"encryptionType,omitempty"`
+	Digest               string                 `protobuf:"bytes,28,opt,name=digest,proto3" json:"digest,omitempty"`
+	AssociationId        string                 `protobuf:"bytes,29,opt,name=associationId,proto3" json:"associationId,omitempty"`
+	AssociationType      int32                  `protobuf:"varint,30,opt,name=associationType,proto3" json:"associationType,omitempty"`
+	Status               int32                  `protobuf:"varint,31,opt,name=status,proto3" json:"status,omitempty"`
+	CloudNoteSize        int64                  `protobuf:"varint,32,opt,name=cloudNoteSize,proto3" json:"cloudNoteSize,omitempty"`
+	CloudUpdatedAt       int64                  `protobuf:"varint,33,opt,name=cloudUpdatedAt,proto3" json:"cloudUpdatedAt,omitempty"`
+	CommitId             string                 `protobuf:"bytes,34,opt,name=commitId,proto3" json:"commitId,omitempty"`
+	EmbeddedAt           int64                  `protobuf:"varint,35,opt,name=embeddedAt,proto3" json:"embeddedAt,omitempty"`
+	SyncFrom             string                 `protobuf:"bytes,36,opt,name=syncFrom,proto3" json:"syncFrom,omitempty"`
+	NoteSyncStatus       int32                  `protobuf:"varint,37,opt,name=noteSyncStatus,proto3" json:"noteSyncStatus,omitempty"`
+	Favorite             bool                   `protobuf:"varint,38,opt,name=favorite,proto3" json:"favorite,omitempty"`
 	// Fields 39-40 not observed
 	GroupId             string `protobuf:"bytes,41,opt,name=groupId,proto3" json:"groupId,omitempty"`
 	ThumbnailRes        string `protobuf:"bytes,42,opt,name=thumbnailRes,proto3" json:"thumbnailRes,omitempty"`
@@ -400,7 +398,6 @@ func (x *NoteInfo) GetMiniRequiredVersion() int32 {
 }
 
 // VirtualDoc — parsed from {noteId}/virtual/doc/pb/{docId}.
-// Source: VirtualDocPageProto.java (VirtualDoc inner class)
 type VirtualDoc struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	UniqueId        string                 `protobuf:"bytes,1,opt,name=uniqueId,proto3" json:"uniqueId,omitempty"`
@@ -518,7 +515,6 @@ func (x *VirtualDoc) GetDocOptions() string {
 }
 
 // VirtualPage — parsed from {noteId}/virtual/page/pb/{pageId}.
-// Source: VirtualDocPageProto.java (VirtualPage inner class)
 type VirtualPage struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
 	PageId              string                 `protobuf:"bytes,1,opt,name=pageId,proto3" json:"pageId,omitempty"`
@@ -660,7 +656,6 @@ func (x *VirtualPage) GetContentStatus() int32 {
 }
 
 // VirtualPageList — wrapper for repeated VirtualPage.
-// Source: VirtualDocPageProto.java (VirtualPageList inner class)
 type VirtualPageList struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Proto         []*VirtualPage         `protobuf:"bytes,1,rep,name=proto,proto3" json:"proto,omitempty"`
@@ -706,7 +701,6 @@ func (x *VirtualPageList) GetProto() []*VirtualPage {
 }
 
 // NotePageModel — parsed from {noteId}/pageModel/pb/{pageModelId}.
-// Source: NotePageModelProto.java
 type NotePageModel struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	UniqueId       string                 `protobuf:"bytes,1,opt,name=uniqueId,proto3" json:"uniqueId,omitempty"`
@@ -845,7 +839,6 @@ func (x *NotePageModelList) GetProto() []*NotePageModel {
 }
 
 // ShapeInfoProto — stroke/shape metadata.
-// Source: NoteShapeDocProto.java, BOOX_STROKE_FORMAT.md
 type ShapeInfoProto struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	UniqueId       string                 `protobuf:"bytes,1,opt,name=uniqueId,proto3" json:"uniqueId,omitempty"`

@@ -6,11 +6,9 @@ package booxpb;
 option go_package = "github.com/jdkruzr/AragoniteAlexandriaServer/internal/booxpage/proto";
 
 // NoteInfo — parsed from {noteId}/note/pb/note_info within the ZIP.
-// Source: NoteInfoProto.java (NoteInfo inner class)
 message NoteInfo {
   string uniqueId = 1;
   int64 createdAt = 2;
-  // Field 3 not observed in decompiled code
   string parentUniqueId = 4;
   string subPageName = 5;
   string title = 6;
@@ -55,7 +53,6 @@ message NoteInfo {
 }
 
 // VirtualDoc — parsed from {noteId}/virtual/doc/pb/{docId}.
-// Source: VirtualDocPageProto.java (VirtualDoc inner class)
 message VirtualDoc {
   string uniqueId = 1;
   int64 createdAt = 2;
@@ -70,7 +67,6 @@ message VirtualDoc {
 }
 
 // VirtualPage — parsed from {noteId}/virtual/page/pb/{pageId}.
-// Source: VirtualDocPageProto.java (VirtualPage inner class)
 message VirtualPage {
   string pageId = 1;
   int64 createdAt = 2;
@@ -88,13 +84,11 @@ message VirtualPage {
 }
 
 // VirtualPageList — wrapper for repeated VirtualPage.
-// Source: VirtualDocPageProto.java (VirtualPageList inner class)
 message VirtualPageList {
   repeated VirtualPage proto = 1;
 }
 
 // NotePageModel — parsed from {noteId}/pageModel/pb/{pageModelId}.
-// Source: NotePageModelProto.java
 message NotePageModel {
   string uniqueId = 1;
   string layerList = 2;           // JSON array
@@ -111,7 +105,6 @@ message NotePageModelList {
 }
 
 // ShapeInfoProto — stroke/shape metadata.
-// Source: NoteShapeDocProto.java, BOOX_STROKE_FORMAT.md
 message ShapeInfoProto {
   string uniqueId = 1;
   int64 createdAt = 2;
