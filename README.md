@@ -39,7 +39,11 @@ floox import-gateway --gateway-admin-url http://sync-gateway:4985 --username Adm
 
 ### Sign-in
 
-With an external OIDC provider:
+With an external OIDC provider, everyone it lets in gets an account at their first sign-in. If
+the provider is open to people you don't know, set the required claim. An account that already
+exists is only linked to an email the provider marks as verified.
+- `FLOOX_BOOTSTRAP_ADMIN_EMAIL` creates the first admin while there are no users. Set it, or the
+  admin claim below: otherwise nobody is an admin.
 - `FLOOX_OIDC_ADMIN_CLAIM` and `FLOOX_OIDC_ADMIN_VALUES` (comma-separated) make users admins
   when the claim holds one of the values, checked at every sign-in.
 - `FLOOX_OIDC_REQUIRED_CLAIM` and `FLOOX_OIDC_REQUIRED_VALUES` (comma-separated) refuse

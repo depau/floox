@@ -65,25 +65,44 @@ func Bootstrap(ctx context.Context, database *bun.DB, email string) error {
 	return err
 }
 
-var ErrNotAllowed = errors.New("Sign-in failed. This email is not allowed on this server.")
+var (
+	ErrNotAllowed = errors.New("Sign-in failed. This email is not allowed on this server.")
+	ErrNoEmail    = errors.New("Sign-in failed. Your identity provider did not send a valid email address.")
+	// ErrUnverified and ErrEmailTaken keep one identity from taking over another's account.
+	ErrUnverified = errors.New("Sign-in failed. This email already has an account here, but your identity provider doesn't confirm that it is yours: it is not marked as verified there.")
+	ErrEmailTaken = errors.New("Sign-in failed. Someone else already uses this email on this server.")
+)
 
-// MatchIdentity links only a verified email, never an unverified claim.
+// MatchIdentity finds the user an identity signs in as. An external provider
+// decides who gets in, so a new identity gets an account; Config's required claim
+// narrows that. Bundled dex accounts are made by an admin. An existing account is
+// linked by a verified email only, and only while no other identity of the same
+// provider holds it: accounts can be made with an unverified email.
 func MatchIdentity(ctx context.Context, database *bun.DB, issuer, subject, email, name string, verified, dex bool, adminClaim string, adminValues []string, claims map[string]any) (*User, error) {
 	if subject == "" {
 		return nil, ErrNotAllowed
 	}
+	email = strings.ToLower(strings.TrimSpace(email))
 	u := new(User)
 	err := database.NewSelect().Model(u).Where("oidc_issuer = ? AND oidc_subject = ?", issuer, subject).Scan(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
-		if !verified || email == "" {
-			return nil, ErrNotAllowed
+		if ValidateUser(email, "-") != nil {
+			return nil, ErrNoEmail
 		}
-		err = database.NewSelect().Model(u).Where("email = ?", strings.ToLower(email)).Scan(ctx)
-		if errors.Is(err, sql.ErrNoRows) {
+		err = database.NewSelect().Model(u).Where("email = ?", email).Scan(ctx)
+		switch {
+		case errors.Is(err, sql.ErrNoRows) && dex:
 			return nil, ErrNotAllowed
-		}
-		if err != nil {
+		case errors.Is(err, sql.ErrNoRows):
+			if u, err = AddUser(ctx, database, email, strings.Split(email, "@")[0], false); err != nil {
+				return nil, fmt.Errorf("auth: add user: %w", err)
+			}
+		case err != nil:
 			return nil, err
+		case !verified:
+			return nil, ErrUnverified
+		case u.OIDCSubject != "" && u.OIDCIssuer == issuer:
+			return nil, ErrEmailTaken
 		}
 		u.OIDCIssuer = issuer
 		u.OIDCSubject = subject

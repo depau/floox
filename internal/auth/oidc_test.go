@@ -39,7 +39,10 @@ func TestOIDCCallback(t *testing.T) {
 		{name: "subject wins without verified email", known: true, linked: true, subject: "subject", verified: false},
 		{name: "verified email links", known: true, verified: true, subject: "subject"},
 		{name: "unverified email denied", known: true, subject: "subject", denied: true},
-		{name: "unknown denied", verified: true, subject: "subject", denied: true},
+		{name: "unknown gets an account", verified: true, subject: "subject"},
+		{name: "unknown gets an account without a verified email", subject: "subject", claim: "owners", admin: true},
+		{name: "unknown still needs the required claim", verified: true, subject: "subject", requiredValues: []string{"readers"}, denied: true},
+		{name: "unknown dex user denied", verified: true, subject: "subject", dex: true, denied: true},
 		{name: "admin groups", known: true, verified: true, subject: "subject", claim: []string{"reader", "owners"}, admin: true},
 		{name: "admin string", known: true, verified: true, subject: "subject", claim: "owners", admin: true},
 		{name: "admin removed", known: true, verified: true, subject: "subject", claim: []string{"reader"}},
@@ -139,9 +142,11 @@ func TestOIDCCallback(t *testing.T) {
 				if err == nil {
 					t.Fatal("callback accepted denied user/session")
 				}
-				want := auth.ErrNotAllowed
+				want := auth.ErrUnverified
 				if tc.requiredValues != nil {
 					want = auth.ErrClaimRequired
+				} else if tc.dex {
+					want = auth.ErrNotAllowed
 				}
 				if tc.nonce == "" && tc.state == "" && !errors.Is(err, want) {
 					t.Fatalf("unexpected denial: %v", err)
@@ -159,6 +164,39 @@ func TestOIDCCallback(t *testing.T) {
 				t.Fatalf("wrong user: %+v", user)
 			}
 		})
+	}
+}
+
+// Accounts can be made with an unverified email, so holding the email is not
+// enough to take over an account another identity already uses.
+func TestIdentityKeepsItsAccount(t *testing.T) {
+	database := dbtest.Open(t)
+	match := func(issuer, subject, email string, verified bool) (*auth.User, error) {
+		return auth.MatchIdentity(context.Background(), database, issuer, subject, email, "", verified, false, "", nil, nil)
+	}
+	first, err := match("idp", "one", "Reader@Example.test", false)
+	if err != nil || first.Email != "reader@example.test" || first.IsAdmin {
+		t.Fatalf("first sign-in: %+v %v", first, err)
+	}
+	if again, err := match("idp", "one", "", false); err != nil || again.ID != first.ID {
+		t.Fatalf("second sign-in: %+v %v", again, err)
+	}
+	for _, tc := range []struct {
+		issuer, subject, email string
+		verified               bool
+		want                   error
+	}{
+		{"idp", "two", "reader@example.test", true, auth.ErrEmailTaken},
+		{"idp", "two", "reader@example.test", false, auth.ErrUnverified},
+		{"new-idp", "three", "reader@example.test", false, auth.ErrUnverified},
+		{"idp", "four", "", true, auth.ErrNoEmail},
+	} {
+		if u, err := match(tc.issuer, tc.subject, tc.email, tc.verified); !errors.Is(err, tc.want) {
+			t.Errorf("%+v: got %+v %v", tc, u, err)
+		}
+	}
+	if moved, err := match("new-idp", "three", "reader@example.test", true); err != nil || moved.ID != first.ID {
+		t.Fatalf("changing provider: %+v %v", moved, err)
 	}
 }
 

@@ -62,11 +62,7 @@ func New(ctx context.Context, cfg config.Config, database *bun.DB, sealer *confi
 	s.Mux.Handle("GET /{$}", s.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, s.landing, 303) })))
 	s.Register(RailItem{Key: "settings", Label: "Settings", URL: "/settings"})
 	s.Mux.Handle("GET /settings", s.Require(http.HandlerFunc(s.settingsIndex)))
-	usersLabel := "Users"
-	if s.Dex == nil {
-		usersLabel = "Allowed users"
-	}
-	s.RegisterSetting(Setting{Label: usersLabel, URL: "/settings/users", Admin: true, Order: 70})
+	s.RegisterSetting(Setting{Label: "Users", URL: "/settings/users", Admin: true, Order: 70})
 	// Account is reachable both from the account button and as the last settings tab.
 	s.RegisterSetting(Setting{Label: "Account", URL: "/settings/account", Order: 80})
 	s.Mux.Handle("GET /settings/account", s.Require(http.HandlerFunc(s.account)))

@@ -187,11 +187,7 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, status int, m
 		data.Edit = &auth.User{}
 		data.New = true
 	}
-	title := "Users"
-	if !data.Dex {
-		title = "Allowed users"
-	}
-	Render(w, status, "users", s.Page(r, title, "settings", data))
+	Render(w, status, "users", s.Page(r, "Users", "settings", data))
 }
 func (s *Server) saveUser(w http.ResponseWriter, r *http.Request) {
 	id := r.PostForm.Get("id")

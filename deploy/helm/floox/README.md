@@ -184,3 +184,6 @@ oidc:
 ```
 
 Register `<publicUrl>/auth/callback` as the redirect URI.
+
+Everyone the IdP lets in gets an account at their first sign-in; `requiredClaim` narrows that. Set
+`adminClaim`, or `bootstrapAdminEmail` before the first sign-in: otherwise nobody is an admin.

@@ -1,19 +1,20 @@
 {{define "content"}}{{$d := .Data}}<div{{if $d.Edit}} class="split"{{end}}><div>
-<header class="page-header">{{template "heading" .}}{{if not $d.Edit}}<a class="button" href="/settings/users?new=1">{{template "icon" "plus"}}{{if $d.Dex}}Add user{{else}}Allow user{{end}}</a>{{end}}</header>
+<header class="page-header">{{template "heading" .}}{{if not $d.Edit}}<a class="button" href="/settings/users?new=1">{{template "icon" "plus"}}Add user</a>{{end}}</header>
 {{template "settings-nav" .}}
 <section class="page"><div class="measure stack">
 {{if $d.Error}}<p class="error" role="alert">{{$d.Error}}</p>{{end}}
 <div><p class="section-label rule-below">People · {{len $d.Users}}</p>
-<div class="list entries">{{range $d.Users}}<article class="list-row">{{template "icon" "user"}}<div>{{if $d.Dex}}<h2>{{.Name}}</h2><p class="meta">{{.Email}} · {{with index $d.Tablets .ID}}{{.}} tablet{{if ne . 1}}s{{end}}{{else}}No tablet yet{{end}}</p>{{else}}<h2>{{.Email}}</h2><p class="meta">{{with index $d.Tablets .ID}}{{.}} tablet{{if ne . 1}}s{{end}}{{else}}No tablet yet{{end}}</p>{{end}}</div><div class="actions">{{if .IsAdmin}}<span class="tag">Admin</span>{{end}}{{if eq .ID $.User.ID}}<span class="tag tag-solid">You</span>{{end}}<a class="button button-link" href="/settings/users?edit={{.ID}}">Edit</a></div></article>{{end}}</div></div>
-{{if $d.ManagedAdmin}}<p class="hint">Admins are set by your identity provider.</p>{{end}}
+<div class="list entries">{{range $d.Users}}<article class="list-row">{{template "icon" "user"}}<div><h2>{{.Name}}</h2><p class="meta">{{.Email}} · {{with index $d.Tablets .ID}}{{.}} tablet{{if ne . 1}}s{{end}}{{else}}No tablet yet{{end}}</p></div><div class="actions">{{if .IsAdmin}}<span class="tag">Admin</span>{{end}}{{if eq .ID $.User.ID}}<span class="tag tag-solid">You</span>{{end}}<a class="button button-link" href="/settings/users?edit={{.ID}}">Edit</a></div></article>{{end}}</div></div>
+{{if not $d.Dex}}<p class="hint">Anyone your identity provider lets in gets an account when they first sign in.{{if $d.ManagedAdmin}} Admins are set by your identity provider.{{end}}</p>{{end}}
 {{if gt $d.Pager.Pages 1}}{{template "pager" $d.Pager}}{{end}}
 </div></section>
-</div>{{with $d.Edit}}<aside class="side-panel" aria-labelledby="user-panel"><header class="panel-header"><h2 id="user-panel">{{if $d.New}}{{if $d.Dex}}Add user{{else}}Allow user{{end}}{{else}}Edit user{{end}}</h2></header>
+</div>{{with $d.Edit}}<aside class="side-panel" aria-labelledby="user-panel"><header class="panel-header"><h2 id="user-panel">{{if $d.New}}Add user{{else}}Edit user{{end}}</h2></header>
 <form class="form" method="post" action="/settings/users{{if $d.New}}?new=1{{else}}?edit={{.ID}}{{end}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
 <fieldset class="field"><legend class="section-label">User</legend><div class="stack">
 {{if $d.Dex}}<label class="field">Name<input class="input" name="name" value="{{.Name}}" required autocomplete="off"></label>{{end}}
 <label class="field">Email<input class="input" type="email" name="email" value="{{.Email}}" required autocomplete="off"></label>
 {{if $d.Dex}}<div class="field"><label>{{if $d.New}}Password{{else}}New password{{end}}</label><input class="input" type="password" name="password"{{if $d.New}} required{{end}} minlength="12" maxlength="72" autocomplete="new-password">{{if not $d.New}}<p class="hint">Needed to change the email.</p>{{end}}</div>{{end}}
 {{if not $d.ManagedAdmin}}<label class="check"><input type="checkbox" name="admin"{{if .IsAdmin}} checked{{end}}>Admin</label>{{else if .IsAdmin}}<p><span class="tag">Admin</span></p>{{end}}</div></fieldset>
+{{if and (not $d.New) (not $d.Dex) (ne .ID $.User.ID)}}<p class="hint">Removing deletes the account and its library. To keep someone out, refuse them in your identity provider.</p>{{end}}
 <div class="panel-actions"><button class="button" type="submit" name="action" value="save">Save</button><a class="button button-link" href="/settings/users">Cancel</a>{{if not $d.New}}{{if ne .ID $.User.ID}}<button class="button button-danger" type="submit" name="action" value="delete" formnovalidate>{{template "icon" "close"}}Remove user</button>{{end}}{{end}}</div>
 </form></aside>{{end}}</div>{{end}}
