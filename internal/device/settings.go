@@ -18,6 +18,7 @@ type SettingsData struct {
 	Devices       []Device
 	Edit          *Device
 	Error         string
+	Loc           *time.Location // the browser's zone, for Paired and LastSync
 }
 
 // Register wires the devices settings page and the tablet-facing API onto the
@@ -96,7 +97,7 @@ func (s *Service) page(w http.ResponseWriter, r *http.Request) { s.render(w, r, 
 
 func (s *Service) render(w http.ResponseWriter, r *http.Request, status int, message string) {
 	user := web.UserFrom(r.Context())
-	data := SettingsData{ServerAddress: s.ClusterConfig.PublicURL, Error: message}
+	data := SettingsData{ServerAddress: s.ClusterConfig.PublicURL, Error: message, Loc: web.Location(r)}
 	if err := s.DB.NewSelect().Model(&data.Devices).Where("user_id = ?", user.ID).Order("created_at ASC").Scan(r.Context()); err != nil {
 		http.Error(w, "Could not load devices.", 500)
 		return
@@ -162,15 +163,17 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "Choose an action.", 400)
 }
 
-// Paired is the pairing date shown in the device row.
-func (d Device) Paired() string { return time.UnixMilli(d.CreatedAt).Format("2 Jan 2006") }
+// Paired is the pairing date shown in the device row, in loc.
+func (d Device) Paired(loc *time.Location) string {
+	return time.UnixMilli(d.CreatedAt).In(loc).Format("2 Jan 2006")
+}
 
-// LastSync is the device's last contact, empty when it never synced.
-func (d Device) LastSync() string {
+// LastSync is the device's last contact in loc, empty when it never synced.
+func (d Device) LastSync(loc *time.Location) string {
 	if d.LastSeenAt == 0 {
 		return ""
 	}
-	return time.UnixMilli(d.LastSeenAt).Format("2 Jan, 15:04")
+	return time.UnixMilli(d.LastSeenAt).In(loc).Format("2 Jan, 15:04")
 }
 
 // Recency labels the row's status tag: "In sync" within the last hour.

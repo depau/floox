@@ -45,9 +45,10 @@ type view struct {
 
 func (s *Service) page(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	now := clock()
+	loc := web.Location(r)
+	now := clock().In(loc)
 	date := dayStart(now)
-	if d, err := time.ParseInLocation(time.DateOnly, q.Get("date"), time.Local); err == nil {
+	if d, err := time.ParseInLocation(time.DateOnly, q.Get("date"), loc); err == nil {
 		date = d
 	}
 	v, err := s.view(r.Context(), web.UserFrom(r.Context()).ID, q.Get("range"), date, now)
@@ -76,7 +77,8 @@ func link(kind string, date time.Time) string {
 
 func bookURL(id string) string { return "/library/" + url.PathEscape(id) }
 
-// view builds the page for the week (from Monday), month or year holding date.
+// view builds the page for the week (from Monday), month or year holding
+// date; days start in now's zone.
 func (s *Service) view(ctx context.Context, user, kind string, date, now time.Time) (view, error) {
 	today := dayStart(now)
 	week, month, year := weekStart(now, time.Monday), monthStart(now), yearStart(now)
@@ -215,7 +217,7 @@ func (s *Service) view(ctx context.Context, user, kind string, date, now time.Ti
 		v.MostRead = append(v.MostRead, book(id, duration(t.docs[id])))
 	}
 	for _, e := range recent {
-		v.Finished = append(v.Finished, book(e.DocID, time.UnixMilli(e.At).In(time.Local).Format("2 Jan 2006")))
+		v.Finished = append(v.Finished, book(e.DocID, time.UnixMilli(e.At).In(now.Location()).Format("2 Jan 2006")))
 	}
 	return v, nil
 }

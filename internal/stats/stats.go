@@ -1,9 +1,9 @@
 // Package stats keeps the reading events tablets push, answers the tablet's
 // statistics queries and renders the Library's Statistics view.
 //
-// Day, week, month and year boundaries use the server's local zone
-// (time.Local): the browser's zone is not known server-side and the tablet's
-// queries carry bare dates.
+// The web Statistics page buckets days, weeks, months and years in the
+// browser's zone (web.Location); the tablet's queries carry bare dates and
+// use the server's local zone (time.Local).
 package stats
 
 import (
@@ -91,8 +91,8 @@ func Register(srv *web.Server, devices *device.Service) *Service {
 		})},
 	)
 	books.StatisticsURL = "/library/statistics"
-	books.ReadingSummary = func(ctx context.Context, userID, bookID string) (string, error) {
-		return BookSummary(ctx, s.db, userID, bookID)
+	books.ReadingSummary = func(ctx context.Context, userID, bookID string, loc *time.Location) (string, error) {
+		return BookSummary(ctx, s.db, userID, bookID, loc)
 	}
 	return s
 }

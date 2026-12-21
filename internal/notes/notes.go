@@ -162,9 +162,11 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := listing{}
+	loc := web.Location(r)
+	thisYear := time.Now().In(loc).Year()
 	for _, n := range entries {
-		updated, layout := time.UnixMilli(n.UpdatedAt), "2 Jan 2006"
-		if updated.Year() == time.Now().Year() {
+		updated, layout := time.UnixMilli(n.UpdatedAt).In(loc), "2 Jan 2006"
+		if updated.Year() == thisYear {
 			layout = "2 Jan"
 		}
 		e := entry{ID: n.ID, Title: n.Title, Count: n.Count, Folder: n.Folder, Updated: updated.Format(layout)}

@@ -15,9 +15,10 @@ import (
 	"github.com/uptrace/bun"
 )
 
+// dayStart, weekStart, monthStart and yearStart work in t's zone.
 func dayStart(t time.Time) time.Time {
-	y, m, d := t.In(time.Local).Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, time.Local)
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
 }
 
 func weekStart(t time.Time, first time.Weekday) time.Time {
@@ -26,12 +27,12 @@ func weekStart(t time.Time, first time.Weekday) time.Time {
 }
 
 func monthStart(t time.Time) time.Time {
-	y, m, _ := t.In(time.Local).Date()
-	return time.Date(y, m, 1, 0, 0, 0, 0, time.Local)
+	y, m, _ := t.Date()
+	return time.Date(y, m, 1, 0, 0, 0, 0, t.Location())
 }
 
 func yearStart(t time.Time) time.Time {
-	return time.Date(t.In(time.Local).Year(), 1, 1, 0, 0, 0, 0, time.Local)
+	return time.Date(t.Year(), 1, 1, 0, 0, 0, 0, t.Location())
 }
 
 // days lists the day starts from from (a day start) up to to.
@@ -97,7 +98,7 @@ func (s *Service) tally(ctx context.Context, user string, bounds []time.Time) (t
 
 func (s *Service) readingInfo(w http.ResponseWriter, r *http.Request, user, _ string) {
 	ctx := r.Context()
-	today := dayStart(clock())
+	today := dayStart(clock().In(time.Local))
 	n, _ := strconv.Atoi(r.URL.Query().Get("recentFinishCount"))
 	current, e1 := s.readTime(ctx, user, today.UnixMilli(), today.AddDate(0, 0, 1).UnixMilli())
 	total, e2 := s.readTime(ctx, user, math.MinInt64, math.MaxInt64)
@@ -175,7 +176,7 @@ func percent(f float64) string { return fmt.Sprintf("%.2f%%", f) }
 
 func (s *Service) readTimeInfo(w http.ResponseWriter, r *http.Request, user, _ string) {
 	q := r.URL.Query()
-	date := dayStart(clock())
+	date := dayStart(clock().In(time.Local))
 	if v := q.Get("date"); v != "" {
 		d, err := time.ParseInLocation(time.DateOnly, v, time.Local)
 		if err != nil {
@@ -356,15 +357,16 @@ func (s *Service) titles(ctx context.Context, user string, ids []string) (map[st
 	return out, rows.Err()
 }
 
-// BookSummary is the book page's reading line, "" before any reading.
-func BookSummary(ctx context.Context, db *bun.DB, userID, docID string) (string, error) {
+// BookSummary is the book page's reading line, "" before any reading; the
+// start date is shown in loc.
+func BookSummary(ctx context.Context, db *bun.DB, userID, docID string, loc *time.Location) (string, error) {
 	var started, read, n int64
 	err := db.QueryRowContext(ctx, "SELECT COALESCE(MIN(at), 0), COALESCE(SUM(CASE WHEN type = ? THEN duration_ms ELSE 0 END), 0), COUNT(*) FROM reading_events WHERE user_id = ? AND doc_id = ?",
 		typePage, userID, docID).Scan(&started, &read, &n)
 	if err != nil || n == 0 {
 		return "", err
 	}
-	return "Started " + time.UnixMilli(started).In(time.Local).Format("2 Jan 2006") + " · " + duration(read) + " read", nil
+	return "Started " + time.UnixMilli(started).In(loc).Format("2 Jan 2006") + " · " + duration(read) + " read", nil
 }
 
 // duration reads "57 min" or "1 h 03 min".

@@ -32,6 +32,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata" // browser zones (web.Location) load in images without zoneinfo
 )
 
 func main() {

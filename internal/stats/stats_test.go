@@ -532,7 +532,7 @@ func TestPages(t *testing.T) {
 	if strings.Contains(body(h.do("GET", "/library/b9", "", 0, "")), "Started") {
 		t.Fatal("reading line shown without reading")
 	}
-	if line, err := BookSummary(ctx, h.db, "bob", "b1"); err != nil || line != "" {
+	if line, err := BookSummary(ctx, h.db, "bob", "b1", time.Local); err != nil || line != "" {
 		t.Fatalf("bob's summary of alice's book = %q, %v", line, err)
 	}
 }

@@ -308,3 +308,31 @@ func TestMergeEditionsFoldsSameBook(t *testing.T) {
 		t.Fatalf("acquisitions = %+v", got[0].Acquisitions)
 	}
 }
+
+func TestAddedTimeInBrowserZone(t *testing.T) {
+	h := setup(t)
+	c := newCatalog(t)
+	src := h.addSource(c, nil)
+	h.do("GET", "/store?fragment=1", nil, h.cookie)
+	id := entryID(src.ID, "urn:walden")
+	if w := h.do("POST", "/store/book/"+id, url.Values{"csrf": {h.csrf}, "format": {"0"}}, h.cookie); w.Code != 303 {
+		t.Fatalf("add = %d %s", w.Code, w.Body)
+	}
+	added := time.Date(2026, 12, 21, 15, 47, 0, 0, time.UTC).UnixMilli()
+	if _, err := h.store.DB.Exec("UPDATE external_books SET added_at = ?", added); err != nil {
+		t.Fatal(err)
+	}
+	for tz, want := range map[string]string{
+		"Europe/Rome": "Added 21 Dec, 16:47",
+		"Not/AZone":   "Added " + time.UnixMilli(added).Format("2 Jan, 15:04"), // invalid: server zone
+	} {
+		r := httptest.NewRequest("GET", "/store/book/"+id, nil)
+		r.AddCookie(h.cookie)
+		r.AddCookie(&http.Cookie{Name: "floox_tz", Value: tz})
+		w := httptest.NewRecorder()
+		h.handler.ServeHTTP(w, r)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("floox_tz=%s: %d, want %q in %s", tz, w.Code, want, w.Body)
+		}
+	}
+}

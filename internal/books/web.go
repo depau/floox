@@ -26,7 +26,7 @@ var StatisticsURL string
 
 // ReadingSummary, when set by reading statistics, returns the book page's
 // "Started … · N h M min read" line ("" hides it).
-var ReadingSummary func(ctx context.Context, userID, bookID string) (string, error)
+var ReadingSummary func(ctx context.Context, userID, bookID string, loc *time.Location) (string, error)
 
 // Register installs the Library as the landing page.
 func Register(srv *web.Server, j *journal.Journal, devices *device.Service) *Service {
@@ -125,7 +125,7 @@ func (s *Service) book(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if ReadingSummary != nil {
-		if v.Reading, err = ReadingSummary(ctx, user, b.ID); err != nil {
+		if v.Reading, err = ReadingSummary(ctx, user, b.ID, web.Location(r)); err != nil {
 			s.fail(w, r, err)
 			return
 		}
@@ -146,7 +146,7 @@ func (s *Service) book(w http.ResponseWriter, r *http.Request) {
 	}{{"1", "highlights", &v.Highlights, &v.HighlightCount, &v.HighlightPager}, {"2", "bookmarks", &v.Bookmarks, &v.BookmarkCount, &v.BookmarkPager}} {
 		number, _ := strconv.Atoi(r.URL.Query().Get(list.key))
 		number = max(min(number, 1000000), 1)
-		*list.out, *list.count, err = s.marks(ctx, user, b.ID, list.mode, number)
+		*list.out, *list.count, err = s.marks(ctx, user, b.ID, list.mode, number, web.Location(r))
 		if err != nil {
 			s.fail(w, r, err)
 			return
@@ -159,7 +159,7 @@ func (s *Service) book(w http.ResponseWriter, r *http.Request) {
 }
 
 // marks pages a book's live annotations (mode 1) or bookmarks (mode 2).
-func (s *Service) marks(ctx context.Context, userID, book, mode string, page int) ([]mark, int, error) {
+func (s *Service) marks(ctx context.Context, userID, book, mode string, page int, loc *time.Location) ([]mark, int, error) {
 	where := "user_id = ? AND parent = ? AND " + s.live("docs", mode)
 	var total int
 	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM docs WHERE "+where, userID, book).Scan(&total); err != nil {
@@ -185,7 +185,7 @@ func (s *Service) marks(ctx context.Context, userID, book, mode string, page int
 			meta = "p. " + p + " · "
 		}
 		if at := number(m, "updatedAt"); at > 0 {
-			meta += time.UnixMilli(at).Format("2 Jan 2006")
+			meta += time.UnixMilli(at).In(loc).Format("2 Jan 2006")
 		}
 		out = append(out, mark{Quote: text(m, "quote"), Note: text(m, "note"), Title: text(m, "title"), Meta: meta})
 	}
@@ -248,7 +248,7 @@ func (s *Service) annotations(w http.ResponseWriter, r *http.Request) {
 			parts = append(parts, "p. "+p)
 		}
 		if t := at(m); t > 0 {
-			parts = append(parts, time.UnixMilli(t).Format("2 Jan 2006"))
+			parts = append(parts, time.UnixMilli(t).In(web.Location(r)).Format("2 Jan 2006"))
 		}
 		return strings.Join(parts, " · ")
 	}

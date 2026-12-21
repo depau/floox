@@ -300,7 +300,7 @@ func (s *Service) bookData(r *http.Request, id string) (bookData, error) {
 	}
 	d.InLibrary = added > 0
 	if added > 0 {
-		d.Added = time.UnixMilli(added).Format("2 Jan, 15:04")
+		d.Added = time.UnixMilli(added).In(web.Location(r)).Format("2 Jan, 15:04")
 	}
 	for i, a := range e.Acquisitions {
 		label := a.Format
