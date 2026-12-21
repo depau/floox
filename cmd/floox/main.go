@@ -104,7 +104,12 @@ func run(args []string) error {
 		mcp.Register(webServer, bookService, noteService)
 		stats.Register(webServer, deviceService)
 		defer store.Register(webServer, bookService, journalLoop, deviceService, sealer).Close()
-		extras.Register(webServer, deviceService, blobs, sealer, journalLoop)
+		extrasService := extras.Register(webServer, deviceService, blobs, sealer, journalLoop)
+		go func() {
+			if err := extrasService.SyncServerKey(ctx); err != nil {
+				slog.Error("sending the Google Translate key to tablets failed", "error", err)
+			}
+		}()
 		ai.Register(webServer, deviceService)
 		companion.Register(webServer)
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +163,7 @@ func run(args []string) error {
 		return err
 	case "user":
 		if len(args) < 2 {
-			return errors.New("usage: floox user add|set-password|list")
+			return errors.New("usage: floox user add|set-password|pairing-code|list")
 		}
 		options := flag.NewFlagSet("user "+args[1], flag.ContinueOnError)
 		email := options.String("email", "", "Email address")
@@ -233,6 +238,17 @@ func run(args []string) error {
 			}
 			_, err = database.NewDelete().Model((*web.Session)(nil)).Where("user_id = ?", user.ID).Exec(ctx)
 			return err
+		case "pairing-code":
+			user := new(auth.User)
+			if err = database.NewSelect().Model(user).Where("email = ?", strings.ToLower(*email)).Scan(ctx); err != nil {
+				return err
+			}
+			code, err := (&device.Service{DB: database}).IssueCode(ctx, user.ID)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(os.Stdout, "server=%s\ncode=%s\n", cfg.PublicURL, code)
+			return nil
 		case "list":
 			var users []auth.User
 			if err = database.NewSelect().Model(&users).Order("email ASC").Scan(ctx); err != nil {
@@ -243,7 +259,7 @@ func run(args []string) error {
 			}
 			return nil
 		default:
-			return errors.New("usage: floox user add|set-password|list")
+			return errors.New("usage: floox user add|set-password|pairing-code|list")
 		}
 	case "demo":
 		blobs, err := blobStore(cfg)
