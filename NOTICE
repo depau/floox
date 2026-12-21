@@ -20,3 +20,7 @@ Copyright The PDFium Authors, Apache License 2.0 and BSD 3-Clause, with its
 bundled third-party libraries under their own permissive licences, compiled
 to WebAssembly and run by wazero (https://github.com/tetratelabs/wazero),
 Copyright 2020-2023 wazero authors, Apache License 2.0.
+
+internal/web/static/vendor/webadb.js bundles Tango, formerly ya-webadb
+(https://github.com/yume-chan/ya-webadb), Copyright 2020-2025 Simon Chan,
+MIT License (webadb-LICENSE.txt beside it).
