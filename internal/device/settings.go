@@ -4,6 +4,7 @@ package device
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/depau/floox/internal/web"
@@ -42,8 +43,26 @@ func (s *Service) route(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.ServeHTTP(w, r)
+	if strings.HasPrefix(r.URL.Path, "/boox-neocloud") {
+		s.ServeHTTP(w, r) // WebSocket upgrade needs the raw writer.
+		return
+	}
+	sw := &statusWriter{ResponseWriter: w, status: 200}
+	s.ServeHTTP(sw, r)
+	if sw.status >= 400 {
+		s.logger().Warn("tablet request failed", "method", r.Method, "path", r.URL.Path, "status", sw.status)
+	}
 }
+
+// statusWriter records the status so failed tablet requests can be logged
+// with their path.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int)        { w.status = code; w.ResponseWriter.WriteHeader(code) }
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // ossRoot serves the OSS bucket endpoints, which live at / and /<bucket> and
 // are identified by the OSS Authorization header rather than the path.
