@@ -4,7 +4,7 @@ Deploys Floox and, by default, a bundled dex for sign-in on the same origin (`<p
 like `deploy/compose`. The chart renders its objects with the
 [bjw-s common library](https://bjw-s-labs.github.io/helm-charts/docs/common-library/), but its
 values are Floox's own: see `values.yaml`. `values.schema.json` rejects unknown keys, so a
-misspelt or inline secret value fails at install time.
+misspelt value fails at install time.
 
 ## Install
 
@@ -40,8 +40,9 @@ This runs Floox on SQLite and dex on sqlite3, each on its own PVC (`<fullname>-d
 
 ## Secrets
 
-The chart never takes a secret value. Every secret is a `*SecretRef` (`name`, `key`) to a Secret
-in the release namespace, which you create yourself or through ExternalSecrets or Sealed Secrets.
+Secrets are `*SecretRef`s (`name`, `key`) to a Secret in the release namespace, which you create
+yourself or through ExternalSecrets or Sealed Secrets. Only catalogue passwords and the Google
+Translate key can also be given literally; the chart puts those in the Secret `<fullname>-env`.
 
 | Value | Holds | Example |
 |---|---|---|
@@ -49,6 +50,8 @@ in the release namespace, which you create yourself or through ExternalSecrets o
 | `dex.clientSecretRef` | OIDC client secret (bundled dex); optional, see below | `kubectl create secret generic floox-dex-client --from-literal=client-secret=$(openssl rand -hex 32)` |
 | `database.postgres.passwordSecretRef` | PostgreSQL password | `kubectl create secret generic floox-db --from-literal=password=…` |
 | `s3.accessKeySecretRef`, `s3.secretKeySecretRef` | S3 keys | `kubectl create secret generic floox-s3 --from-literal=access-key=… --from-literal=secret-key=…` |
+| `catalogues.<key>.secretRef` | Catalogue URL, username, password; see [Store catalogues](#store-catalogues) | `kubectl create secret generic opds --from-literal=url=… --from-literal=password=…` |
+| `googleTranslate.apiKeySecretRef` | Google Translate API key | `kubectl create secret generic floox-google --from-literal=api-key=…` |
 | `secretKey.secretRef` | `secret.key`, exactly 32 bytes | `head -c 32 /dev/urandom > secret.key && kubectl create secret generic floox-secret-key --from-file=secret.key` |
 
 `secret.key` signs sign-in cookies and seals stored settings. Without `secretKey.secretRef`, Floox
@@ -144,6 +147,61 @@ hostAliases:
   - ip: 192.0.2.10
     hostnames: [sso.example.org]
 ```
+
+## Store catalogues
+
+`catalogues` adds OPDS catalogues to the Store. This one is served by a sidecar, and its URL, which
+holds an access key, comes from a Secret:
+
+```yaml
+extraContainers:
+  opds-bridge:
+    image: {repository: registry.example.org/opds-bridge, tag: 1.0.0}
+    ports: [{name: opds, containerPort: 8081}]
+catalogues:
+  bridge:
+    name: Bridge
+    secretRef:
+      name: opds-bridge
+      keys: {url: opds-url}    # opds-url holds http://localhost:8081/opds?key=…
+```
+
+`keys` says which key of the Secret holds `url`, `username` and `password`. A field left out of
+`keys` can be set next to `name` instead: `url: https://books.example.org/opds`.
+
+When the Secret holds only the access key, load it with `extraEnv` and put it in the URL. Catalogue
+variables come after `extraEnv` in the container, so Kubernetes expands `$(VAR)` in `url`, `name`
+and `username`:
+
+```yaml
+extraEnv:
+  - name: OPDS_KEY
+    valueFrom: {secretKeyRef: {name: opds-bridge, key: api-key}}
+catalogues:
+  bridge:
+    url: http://localhost:8081/opds?key=$(OPDS_KEY)
+```
+
+The key must be URL-safe: it is inserted as is. Don't write an access key directly in `url`: anyone
+who can read the Deployment sees it.
+
+> **Warning:** Floox remembers the catalogue key (`bridge`) with every book added from it. Renaming
+> or removing the key stops downloads of those books. `name` and the URL can change freely.
+
+Keys are uppercased and `-` becomes `_`, so `my-books` and `MY_BOOKS` clash and the chart refuses
+them.
+
+## Google Translate
+
+```yaml
+googleTranslate:
+  apiKeySecretRef: {name: floox-google, key: api-key}   # or apiKey: …
+```
+
+A user's own key wins over this one.
+
+> **Warning:** the key is sent to the tablets of every user who turns Google on. In the Google
+> Cloud console, restrict it to the Cloud Translation API and set a quota.
 
 ## Bundled dex
 

@@ -84,6 +84,25 @@ s3:
     name: ""
     key: secret-key
 
+# Store catalogues (OPDS), by key. Books remember the key they were added from:
+# renaming or removing one stops their downloads. The key is uppercased and "-"
+# becomes "_". Each entry takes:
+#   name: display name
+#   url, username, password: literal values. url is required, here or in secretRef.
+#     url and username stay readable in the Deployment, and $(VAR) in them expands
+#     variables from extraEnv; password goes to the Secret <fullname>-env.
+#   secretRef: {name, keys: {url, username, password}}: existing Secret, and the key
+#     inside it that holds each field.
+catalogues: {}
+
+# Google Translate for every user who has no key of their own. Set one of the two.
+# The key reaches the tablets of the users who turn Google on: see the README.
+googleTranslate:
+  apiKey: ""         # stored in the Secret <fullname>-env
+  apiKeySecretRef:
+    name: ""
+    key: api-key
+
 bootstrapAdminEmail: ""
 
 # /var/lib/floox. false = emptyDir: needs database.type postgres, s3.endpoint

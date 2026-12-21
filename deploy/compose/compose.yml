@@ -35,6 +35,15 @@ services:
       # FLOOX_S3_DOWNLOADS: proxy                   # or redirect: browsers fetch
       #                                             # from the bucket directly;
       #                                             # tablets are always proxied
+      # Store catalogues (OPDS), one set per <KEY> (A-Z, 0-9, _). Renaming or
+      # removing a key stops downloads of the books added from it.
+      # FLOOX_CATALOGUE_<KEY>_URL: https://books.example.org/opds
+      # FLOOX_CATALOGUE_<KEY>_NAME: My books        # optional, like the next two
+      # FLOOX_CATALOGUE_<KEY>_USERNAME: ...
+      # FLOOX_CATALOGUE_<KEY>_PASSWORD: ...
+      # For users without their own key. Sent to the tablets of those who turn
+      # Google on: restrict it to the Translation API and set a quota.
+      # FLOOX_GOOGLE_TRANSLATE_API_KEY: ...
     volumes:
       - floox-data:/var/lib/floox
     depends_on:

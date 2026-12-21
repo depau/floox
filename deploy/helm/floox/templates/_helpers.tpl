@@ -58,6 +58,52 @@ config:
 {{- end -}}
 {{- end -}}
 
+{{- define "floox.catalogueEnvPrefix" -}}
+FLOOX_CATALOGUE_{{ . | upper | replace "-" "_" }}
+{{- end -}}
+
+{{/* Secret values given literally, by variable name: the data of the Secret <fullname>-env. */}}
+{{- define "floox.literalSecrets" -}}
+{{- $data := dict -}}
+{{- range $key, $c := .Values.catalogues -}}
+{{- with $c.password }}{{ $_ := set $data (printf "%s_PASSWORD" (include "floox.catalogueEnvPrefix" $key)) (b64enc .) }}{{ end -}}
+{{- end -}}
+{{- with .Values.googleTranslate.apiKey }}{{ $_ := set $data "FLOOX_GOOGLE_TRANSLATE_API_KEY" (b64enc .) }}{{ end -}}
+{{- if $data }}{{ toYaml $data }}{{ end -}}
+{{- end -}}
+
+{{/* Env entries of the catalogues and the Google Translate key. */}}
+{{- define "floox.catalogueEnv" -}}
+{{- $own := printf "%s-env" (include "floox.fullname" .) -}}
+{{- range $key, $c := .Values.catalogues }}
+{{- range $field := list "url" "name" "username" "password" }}
+{{- $env := printf "%s_%s" (include "floox.catalogueEnvPrefix" $key) (upper $field) }}
+{{- $secretKey := dig "secretRef" "keys" $field "" $c }}
+{{- if $secretKey }}
+- name: {{ $env }}
+  valueFrom: {secretKeyRef: {name: {{ $c.secretRef.name | quote }}, key: {{ $secretKey | quote }}}}
+{{- else if get $c $field }}
+- name: {{ $env }}
+  {{- if eq $field "password" }}
+  valueFrom: {secretKeyRef: {name: {{ $own | quote }}, key: {{ $env }}}}
+  {{- else }}
+  value: {{ get $c $field | quote }}
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- with .Values.googleTranslate }}
+{{- if .apiKey }}
+- name: FLOOX_GOOGLE_TRANSLATE_API_KEY
+  valueFrom: {secretKeyRef: {name: {{ $own | quote }}, key: FLOOX_GOOGLE_TRANSLATE_API_KEY}}
+{{- else if .apiKeySecretRef.name }}
+- name: FLOOX_GOOGLE_TRANSLATE_API_KEY
+  valueFrom:
+    secretKeyRef: {{- toYaml .apiKeySecretRef | nindent 6 }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
 {{- define "floox.validate" -}}
 {{- $v := .Values -}}
 {{- if not $v.publicUrl }}{{ fail "publicUrl is required" }}{{ end -}}
@@ -83,6 +129,17 @@ config:
 {{- fail "persistence.enabled=false needs database.type=postgres, s3.endpoint and secretKey.secretRef.name: the SQLite database, local files and secret.key would be lost on every restart" -}}
 {{- end -}}
 {{- if and $v.httpRoute.enabled (not $v.httpRoute.parentRefs) }}{{ fail "httpRoute.parentRefs is required when httpRoute.enabled" }}{{ end -}}
+{{- $seen := dict -}}
+{{- range $key, $c := $v.catalogues -}}
+{{- $prefix := include "floox.catalogueEnvPrefix" $key -}}
+{{- if hasKey $seen $prefix }}{{ fail (printf "catalogues.%s and catalogues.%s are the same catalogue to Floox (%s_*): rename one" (get $seen $prefix) $key $prefix) }}{{ end -}}
+{{- $_ := set $seen $prefix $key -}}
+{{- range $field := list "url" "username" "password" -}}
+{{- if and (get $c $field) (dig "secretRef" "keys" $field "" $c) }}{{ fail (printf "catalogues.%s: set either %s or secretRef.keys.%s, not both" $key $field $field) }}{{ end -}}
+{{- end -}}
+{{- if not (or $c.url (dig "secretRef" "keys" "url" "" $c)) }}{{ fail (printf "catalogues.%s: url or secretRef.keys.url is required" $key) }}{{ end -}}
+{{- end -}}
+{{- if and $v.googleTranslate.apiKey $v.googleTranslate.apiKeySecretRef.name }}{{ fail "googleTranslate: set either apiKey or apiKeySecretRef.name, not both" }}{{ end -}}
 {{- if hasKey $v.extraContainers "app" }}{{ fail "extraContainers.app: \"app\" is the name of the Floox container, use another name" }}{{ end -}}
 {{- end -}}
 
@@ -131,6 +188,9 @@ startup:
 {{- $host := include "floox.publicHost" . -}}
 {{- $dexDB := (include "floox.dexStorage" . | fromYaml).type -}}
 {{- $tag := $v.image.tag | default .Chart.AppVersion -}}
+{{- /* restarts the pod between nightly charts, which share one moving image tag */ -}}
+{{- $annotations := dict "floox/chart-version" .Chart.Version -}}
+{{- with include "floox.literalSecrets" . }}{{ $_ := set $annotations "checksum/env" (sha256sum .) }}{{ end -}}
 global:
   nameOverride: {{ include "floox.name" . }}
   fullnameOverride: {{ $fn }}
@@ -146,8 +206,7 @@ controllers:
     strategy: Recreate # one replica: SQLite/local blobs, and background jobs must not run twice
     replicas: 1
     pod:
-      {{- /* restarts the pod between nightly charts, which share one moving image tag */}}
-      annotations: {{- toYaml (merge (dict "floox/chart-version" .Chart.Version) $v.podAnnotations) | nindent 8 }}
+      annotations: {{- toYaml (merge $annotations $v.podAnnotations) | nindent 8 }}
       labels: {{- toYaml $v.podLabels | nindent 8 }}
       securityContext: {{- include "floox.podSecurityContext" 65532 | nindent 8 }}
     containers:
@@ -209,6 +268,8 @@ controllers:
           {{- with $v.extraEnv }}
           {{- toYaml . | nindent 10 }}
           {{- end }}
+          {{- /* after extraEnv: $(VAR) only expands variables defined earlier in the list */}}
+          {{- include "floox.catalogueEnv" . | nindent 10 }}
         probes: {{- include "floox.probes" (dict "path" "/healthz" "port" 8080) | nindent 10 }}
         resources: {{- toYaml $v.resources | nindent 10 }}
         securityContext: {{- include "floox.containerSecurityContext" . | nindent 10 }}

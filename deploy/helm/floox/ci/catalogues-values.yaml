@@ -1,0 +1,23 @@
+# Catalogues: a sidecar with its key from extraEnv, one from a Secret, one with a
+# literal password; and a literal Google Translate key.
+publicUrl: https://floox.example.org
+dex:
+  clientSecretRef: {name: floox-dex-client}
+extraEnv:
+  - name: OPDS_KEY
+    valueFrom: {secretKeyRef: {name: opds-bridge, key: api-key}}
+extraContainers:
+  opds-bridge:
+    image: {repository: registry.example.org/opds-bridge, tag: 1.0.0}
+catalogues:
+  bridge:
+    name: Bridge
+    url: http://localhost:8081/opds?key=$(OPDS_KEY)
+  from-secret:
+    secretRef: {name: opds, keys: {url: opds-url, username: user, password: pass}}
+  Literal_1:
+    url: https://books.example.org/opds
+    username: reader
+    password: literal-password
+googleTranslate:
+  apiKey: literal-google-key

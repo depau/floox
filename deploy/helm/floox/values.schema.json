@@ -152,6 +152,50 @@
         "secretKeySecretRef": {"$ref": "#/definitions/secretRef", "description": "Secret key holding the secret key."}
       }
     },
+    "catalogues": {
+      "type": "object",
+      "description": "Store catalogues (OPDS), by key. Books remember the key they were added from.",
+      "propertyNames": {"pattern": "^[A-Za-z0-9]([A-Za-z0-9_-]*[A-Za-z0-9])?$"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "description": "Display name."},
+          "url": {"type": "string", "description": "OPDS URL, readable in the Deployment; $(VAR) expands variables from extraEnv."},
+          "username": {"type": "string", "description": "User name, readable in the Deployment; $(VAR) expands variables from extraEnv."},
+          "password": {"type": "string", "description": "Password, stored in the Secret <fullname>-env."},
+          "secretRef": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "keys"],
+            "description": "Existing Secret holding some of the fields.",
+            "properties": {
+              "name": {"type": "string", "minLength": 1, "description": "Name of the Secret."},
+              "keys": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "description": "Key inside the Secret that holds each field.",
+                "properties": {
+                  "url": {"type": "string", "minLength": 1, "description": "Key holding the OPDS URL."},
+                  "username": {"type": "string", "minLength": 1, "description": "Key holding the user name."},
+                  "password": {"type": "string", "minLength": 1, "description": "Key holding the password."}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "googleTranslate": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Google Translate for every user who has no key of their own.",
+      "properties": {
+        "apiKey": {"type": "string", "description": "API key, stored in the Secret <fullname>-env."},
+        "apiKeySecretRef": {"$ref": "#/definitions/secretRef", "description": "Secret key holding the API key."}
+      }
+    },
     "bootstrapAdminEmail": {"type": "string", "description": "Inserted as admin when the users table is empty."},
     "persistence": {
       "type": "object",
