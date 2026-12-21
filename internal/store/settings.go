@@ -24,6 +24,9 @@ type sourcesData struct {
 	New           bool
 	Targets       []uploadTarget
 	Error, Notice string
+	// Server and Count list this server as the first, display-only source.
+	Server string
+	Count  int
 }
 type cataloguesData struct {
 	Catalogues    []Catalogue
@@ -51,6 +54,7 @@ func (s *Service) renderSources(w http.ResponseWriter, r *http.Request, status i
 		http.Error(w, "Could not load sources.", 500)
 		return
 	}
+	data.Server, data.Count = s.server.Config.PublicURL, len(data.Sources)+1
 	// Only this server accepts tablet uploads until a source kind can authenticate uploads.
 	data.Targets = []uploadTarget{{Name: "This server", Selected: true}}
 	id := r.URL.Query().Get("edit")
