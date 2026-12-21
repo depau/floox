@@ -281,6 +281,17 @@ func TestTabletBannerOpensEinkStore(t *testing.T) {
 	if w = h.do("GET", target, nil, session); w.Code != 303 || w.Header().Get("Location") != "/store/t" {
 		t.Fatalf("reused link with session = %d %q", w.Code, w.Header().Get("Location"))
 	}
+	// The second banner opens the Store with the search field focused.
+	search := strings.TrimPrefix(reply.Data.Adv["2"].RelateLink, "https://floox.test")
+	if w = h.do("GET", search, nil, nil); w.Code != 303 || w.Header().Get("Location") != "/store/t?focus=search" {
+		t.Fatalf("search banner = %d %q", w.Code, w.Header().Get("Location"))
+	}
+	if w = h.do("GET", "/store/t?focus=search", nil, w.Result().Cookies()[0]); w.Code != 200 || !strings.Contains(w.Body.String(), "autofocus") {
+		t.Fatalf("focused store = %d", w.Code)
+	}
+	if w = h.do("GET", "/store/banners/search.png", nil, nil); w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("banner image = %d %q", w.Code, w.Header().Get("Content-Type"))
+	}
 }
 
 func TestMergeEditionsFoldsSameBook(t *testing.T) {

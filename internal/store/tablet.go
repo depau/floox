@@ -4,21 +4,30 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"embed"
 	"encoding/base64"
 	"encoding/json"
-	"image"
-	"image/color"
-	"image/png"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/depau/floox/internal/web"
-	"golang.org/x/image/draw"
-	"golang.org/x/image/font"
-	"golang.org/x/image/font/basicfont"
-	"golang.org/x/image/math/fixed"
 )
+
+// The shop shows banners two to a row in fixed 347×120 dp slots, stretched
+// to fit, so each image keeps that ratio.
+//
+//go:embed banners/*.png
+var banners embed.FS
+
+var bannerFiles = http.StripPrefix("/store", cacheFor(http.FileServerFS(banners)))
+
+func cacheFor(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		h.ServeHTTP(w, r)
+	})
+}
 
 type tabletKey struct{}
 type tabletSession struct{ UserID, DeviceID, CSRF string }
@@ -42,10 +51,15 @@ func (s *Service) native(w http.ResponseWriter, r *http.Request) {
 	case p == "modules/withBanner" || p == "modules":
 		data := map[string]any{"adv": map[string]any{}, "ebook": map[string]any{}, "onyx_book": map[string]any{}, "modules": []any{}}
 		if p == "modules/withBanner" {
-			if link, ok := s.issueLink(r); ok {
+			browse, ok := s.issueLink(r)
+			search, ok2 := s.issueLink(r)
+			if ok && ok2 {
 				base := strings.TrimRight(s.server.Config.PublicURL, "/")
-				data["adv"] = map[string]any{"1": map[string]any{"id": 1, "relate_type": 2, "relate_link": link, "show_name": "Browse catalogues", "pic_address": base + "/store/banner.png", "module_id": "floox"}}
-				data["modules"] = []any{map[string]any{"_id": "floox", "id": 1, "module_type": 3, "show_name": "Store", "items": []any{map[string]any{"id": 1, "type": "adv"}}}}
+				banner := func(id int, link, name, pic string) map[string]any {
+					return map[string]any{"id": id, "relate_type": 2, "relate_link": link, "show_name": name, "pic_address": base + "/store/banners/" + pic, "module_id": "floox"}
+				}
+				data["adv"] = map[string]any{"1": banner(1, browse, "Browse catalogues", "store.png"), "2": banner(2, search+"?focus=search", "Search", "search.png")}
+				data["modules"] = []any{map[string]any{"_id": "floox", "id": 1, "module_type": 3, "show_name": "Store", "items": []any{map[string]any{"id": 1, "type": "adv"}, map[string]any{"id": 2, "type": "adv"}}}}
 			}
 		}
 		jsonReply(w, map[string]any{"result_code": 0, "message": "", "data": data})
@@ -80,6 +94,10 @@ func (s *Service) issueLink(r *http.Request) (string, bool) {
 // redeem consumes a single-use banner link and starts a tablet Store session.
 func (s *Service) redeem(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	next := "/store/t"
+	if r.URL.Query().Get("focus") == "search" {
+		next += "?focus=search"
+	}
 	hash := web.TokenHash(r.PathValue("token"))
 	var deviceID string
 	err := s.DB.QueryRowContext(ctx, "DELETE FROM store_links WHERE token_hash = ? AND expires_at > ? RETURNING device_id", hash, time.Now().UnixMilli()).Scan(&deviceID)
@@ -87,7 +105,7 @@ func (s *Service) redeem(w http.ResponseWriter, r *http.Request) {
 		// The shop app caches the banner, so a second tap reuses a spent link;
 		// the WebView still holds the session it started.
 		if _, ok := s.session(r); ok {
-			http.Redirect(w, r, "/store/t", 303)
+			http.Redirect(w, r, next, 303)
 			return
 		}
 		http.Error(w, "This link has expired. Open the Store again.", http.StatusGone)
@@ -100,7 +118,7 @@ func (s *Service) redeem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: "floox_store", Value: token, Path: "/store/t", Expires: expires, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: strings.HasPrefix(s.server.Config.PublicURL, "https://")})
-	http.Redirect(w, r, "/store/t", 303)
+	http.Redirect(w, r, next, 303)
 }
 func (s *Service) tablet(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -128,25 +146,4 @@ func (s *Service) session(r *http.Request) (t tabletSession, ok bool) {
 	}
 	err = s.DB.QueryRowContext(r.Context(), "SELECT d.user_id, d.id, s.csrf FROM store_sessions s JOIN devices d ON d.id = s.device_id WHERE s.token_hash = ? AND s.expires_at > ?", web.TokenHash(c.Value), time.Now().UnixMilli()).Scan(&t.UserID, &t.DeviceID, &t.CSRF)
 	return t, err == nil
-}
-func (s *Service) bannerImage(w http.ResponseWriter, r *http.Request) {
-	small := image.NewGray(image.Rect(0, 0, 150, 50))
-	draw.Draw(small, small.Bounds(), image.White, image.Point{}, draw.Src)
-	for x := range 150 {
-		small.SetGray(x, 0, color.Gray{})
-		small.SetGray(x, 49, color.Gray{})
-	}
-	for y := range 50 {
-		small.SetGray(0, y, color.Gray{})
-		small.SetGray(149, y, color.Gray{})
-	}
-	d := font.Drawer{Dst: small, Src: image.Black, Face: basicfont.Face7x13}
-	label := "Browse catalogues"
-	d.Dot = fixed.P((150-d.MeasureString(label).Round())/2, 30)
-	d.DrawString(label)
-	big := image.NewGray(image.Rect(0, 0, 600, 200))
-	draw.NearestNeighbor.Scale(big, big.Bounds(), small, small.Bounds(), draw.Src, nil)
-	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", "public, max-age=86400")
-	_ = png.Encode(w, big)
 }

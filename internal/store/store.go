@@ -104,7 +104,7 @@ func Register(srv *web.Server, b *books.Service, j *journal.Journal, d *device.S
 	for _, path := range []string{"modules", "modules/withBanner", "modules/{id}", "search", "search/key_word", "books/{id}", "channels/by/device"} {
 		srv.Mux.HandleFunc("GET /api/1/shop/"+path, s.native)
 	}
-	srv.Mux.HandleFunc("GET /store/banner.png", s.bannerImage)
+	srv.Mux.Handle("GET /store/banners/", bannerFiles)
 	if d != nil {
 		d.SetObjectSource(s.OpenExternal)
 		d.SetObjectLister(s.ListExternal)

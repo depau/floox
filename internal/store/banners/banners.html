@@ -1,0 +1,63 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<!-- Source of store.png and search.png: screenshot #store and #search at device scale 1.25 (1300×450), then convert to 8-bit grey. -->
+<style>
+@font-face { font-family: Archivo; font-weight: 100 900; src: url("../../web/static/fonts/archivo.woff2") format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 100 900; src: url("../../web/static/fonts/geist-mono.woff2") format("woff2"); }
+html, body { margin: 0; background: #fff; }
+body { display: flex; flex-direction: column; gap: 40px; padding: 40px; }
+.tile { box-sizing: border-box; width: 1040px; height: 360px; border: 5px solid #000; background: #fff; color: #000;
+  display: grid; grid-template-columns: 1fr 380px; overflow: hidden; }
+.text { padding: 44px 0 40px 56px; display: flex; flex-direction: column; }
+.eyebrow { font: 600 24px/1 "Geist Mono", monospace; letter-spacing: .22em; text-transform: uppercase; }
+.title { font: 800 132px/.9 Archivo, sans-serif; letter-spacing: -.035em; margin-top: 30px; }
+.cta { margin-top: auto; font: 600 30px/1 "Geist Mono", monospace; letter-spacing: .12em; text-transform: uppercase;
+  display: flex; align-items: center; gap: 18px; }
+.cta svg { width: 54px; height: 24px; }
+.art { border-left: 5px solid #000; display: flex; align-items: flex-end; justify-content: center; }
+.art svg { width: 380px; height: 350px; display: block; }
+</style></head>
+<body>
+<div class="tile" id="store">
+  <div class="text">
+    <div class="eyebrow">Floox</div>
+    <div class="title">Store</div>
+    <div class="cta">Browse catalogues <svg viewBox="0 0 54 24"><path d="M0 12h50M40 2l12 10-12 10" fill="none" stroke="#000" stroke-width="4"/></svg></div>
+  </div>
+  <div class="art">
+    <svg viewBox="0 0 380 350" fill="none" stroke="#000" stroke-width="5">
+      <!-- shelf -->
+      <path d="M24 300h332"/>
+      <!-- spines -->
+      <rect x="52" y="104" width="46" height="196" fill="#000"/>
+      <rect x="98" y="132" width="38" height="168"/>
+      <path d="M106 160h22M106 270h22"/>
+      <rect x="136" y="84" width="54" height="216" fill="#000"/>
+      <path d="M150 116h26M150 126h26" stroke="#fff" stroke-width="4"/>
+      <rect x="190" y="146" width="34" height="154"/>
+      <rect x="224" y="118" width="44" height="182"/>
+      <path d="M232 150h28M232 160h28"/>
+      <!-- leaning book -->
+      <g transform="rotate(14 310 300)"><rect x="270" y="128" width="40" height="172" fill="#000"/></g>
+    </svg>
+  </div>
+</div>
+<div class="tile" id="search">
+  <div class="text">
+    <div class="eyebrow">Floox</div>
+    <div class="title">Search</div>
+    <div class="cta">Title or author <svg viewBox="0 0 54 24"><path d="M0 12h50M40 2l12 10-12 10" fill="none" stroke="#000" stroke-width="4"/></svg></div>
+  </div>
+  <div class="art">
+    <svg viewBox="0 0 380 350" fill="none" stroke="#000" stroke-width="5">
+      <!-- page -->
+      <path d="M64 300V56h168l52 52v192z"/>
+      <path d="M232 56v52h52"/>
+      <path d="M96 140h120M96 170h150M96 200h96M96 230h132M96 260h80"/>
+      <!-- lens -->
+      <circle cx="226" cy="214" r="62" fill="#fff" stroke-width="10"/>
+      <path d="M270 258l62 62" stroke-width="22" stroke-linecap="square"/>
+    </svg>
+  </div>
+</div>
+</body></html>

@@ -1,6 +1,6 @@
 {{define "content"}}{{$eink := eq .Theme "eink"}}<header class="page-header">{{template "heading" .}}{{if $eink}}{{with .User}}<p class="meta">Floox · {{.Name}}</p>{{end}}{{else}}<a class="button button-link" href="{{.Data.RefreshURL}}">Refresh</a><a class="button button-link" href="/settings/sources">Manage sources</a>{{end}}</header>
 <div class="store-bar">
-<form class="search-row" method="get" action="{{.Data.Base}}" role="search"><div class="search">{{template "icon" "search"}}<label class="sr-only" for="store-search">Search</label><input class="input" id="store-search" type="search" name="q" value="{{.Data.Query}}" placeholder="Search title or author"></div><button class="button button-secondary" type="submit">Search</button></form>
+<form class="search-row" method="get" action="{{.Data.Base}}" role="search"><div class="search">{{template "icon" "search"}}<label class="sr-only" for="store-search">Search</label><input class="input" id="store-search" type="search" name="q" value="{{.Data.Query}}" placeholder="Search title or author"{{if .Data.Focus}} autofocus{{end}}></div><button class="button button-secondary" type="submit">Search</button></form>
 <nav class="filters" aria-label="Sources">{{range .Data.Chips}}<a class="chip" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
 </div>
 <div id="store-results"{{if .Data.Pending}} aria-busy="true" data-fragment-url="{{.Data.FragmentURL}}" data-full-url="{{.Data.FullURL}}"{{end}}>

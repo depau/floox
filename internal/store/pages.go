@@ -40,6 +40,8 @@ type storeData struct {
 	Pager                                        web.Pager
 	Pending                                      bool
 	FragmentURL, FullURL, DetailsURL, RefreshURL string
+	// Focus opens the search field, from the tablet's Search banner.
+	Focus bool
 }
 type format struct {
 	Index       int
@@ -185,7 +187,7 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 		}
 		return base + "?" + v.Encode()
 	}
-	data := storeData{Base: base, Query: q, Chips: []chip{{Label: "All sources", URL: link("", 1), Current: selected == ""}}}
+	data := storeData{Base: base, Query: q, Focus: tablet != nil && r.URL.Query().Get("focus") == "search", Chips: []chip{{Label: "All sources", URL: link("", 1), Current: selected == ""}}}
 	for _, p := range providers {
 		data.Chips = append(data.Chips, chip{Label: p.Name, URL: link(p.ID, 1), Current: selected == p.ID})
 	}
