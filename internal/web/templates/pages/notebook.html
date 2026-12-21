@@ -1,0 +1,8 @@
+{{define "content"}}
+<header class="page-header"><h1 class="page-title">{{.Data.Title}}</h1></header>
+<section class="page viewer">
+{{if .Data.Image}}{{template "pager" .Data.Pager}}<figure><div class="notebook-page"><img src="{{.Data.Image}}" alt="Page {{.Data.Pager.Page}} of {{.Data.Title}}"></div><figcaption class="meta">Page {{.Data.Pager.Page}} of {{.Data.Pager.Pages}}</figcaption></figure>
+<nav class="page-strip" aria-label="Notebook pages">{{range .Data.Thumbs}}<a class="page-thumb" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}><img src="{{.Image}}" alt="Page {{.Number}}" loading="lazy"><span>{{.Number}}</span></a>{{end}}</nav>
+{{else}}<p>No pages.</p>{{end}}
+</section>
+{{end}}
