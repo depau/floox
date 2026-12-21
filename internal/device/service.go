@@ -37,6 +37,9 @@ type Service struct {
 	// objectSource serves OSS GETs for keys with no stored object; milestone 6
 	// streams external books from OPDS sources through it.
 	objectSource func(ctx context.Context, userID, key string) (io.ReadCloser, int64, string, bool, error)
+	// objectLister lists those keys too: ksync only offers a cloud book for
+	// download when an OSS listing of its document prefix shows the file.
+	objectLister func(ctx context.Context, userID, prefix, marker string, limit int) ([]ListedObject, error)
 
 	server *web.Server
 }
@@ -51,6 +54,19 @@ func (s *Service) OnUpload(fn func(ctx context.Context, userID, key string)) {
 // not in the object store. The service closes the returned reader.
 func (s *Service) SetObjectSource(fn func(ctx context.Context, userID, key string) (io.ReadCloser, int64, string, bool, error)) {
 	s.objectSource = fn
+}
+
+// ListedObject is an OSS listing entry served by an object source.
+type ListedObject struct {
+	Key            string
+	Size, Modified int64 // Modified in unix ms
+	ETag           string
+}
+
+// SetObjectLister registers the listing counterpart of SetObjectSource: keys
+// under prefix, after marker, in key order, at most limit.
+func (s *Service) SetObjectLister(fn func(ctx context.Context, userID, prefix, marker string, limit int) ([]ListedObject, error)) {
+	s.objectLister = fn
 }
 
 // Native account tokens live six months; devices refresh monthly.

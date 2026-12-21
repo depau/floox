@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -99,6 +100,7 @@ func Register(srv *web.Server, b *books.Service, j *journal.Journal, d *device.S
 	srv.Mux.HandleFunc("GET /store/banner.png", s.bannerImage)
 	if d != nil {
 		d.SetObjectSource(s.OpenExternal)
+		d.SetObjectLister(s.ListExternal)
 	}
 	if j != nil {
 		s.watchProgress(j, progressDelay)
@@ -195,6 +197,23 @@ func (s *Service) cached(ctx context.Context, userID, id string) (entryRow, opds
 	}
 	err = json.Unmarshal([]byte(row.Metadata), &entry)
 	return row, entry, p, err
+}
+
+// ListExternal lists external books' OSS keys for the device OSS listing.
+func (s *Service) ListExternal(ctx context.Context, userID, prefix, marker string, limit int) ([]device.ListedObject, error) {
+	var books []ExternalBook
+	q := s.DB.NewSelect().Model(&books).Where("user_id = ? AND oss_key <> '' AND substr(oss_key, 1, ?) = ?", userID, len(prefix), prefix).Order("oss_key").Limit(int64(limit))
+	if marker != "" {
+		q = q.Where("oss_key > ?", marker)
+	}
+	if err := q.Scan(ctx); err != nil {
+		return nil, err
+	}
+	out := make([]device.ListedObject, len(books))
+	for i, b := range books {
+		out[i] = device.ListedObject{Key: b.OssKey, Size: b.Size, Modified: b.AddedAt, ETag: strings.ToUpper(b.Fingerprint)}
+	}
+	return out, nil
 }
 
 // OpenExternal is the device OSS fallback. Every open fetches fresh bytes from the source.

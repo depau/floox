@@ -212,6 +212,15 @@ func TestAddToLibraryStreamsSourceBytes(t *testing.T) {
 	if objects, _ := h.devices.List(context.Background(), h.userID, uid+"/reader/"); len(objects) != 0 {
 		t.Fatalf("external book stored locally: %v", objects)
 	}
+	// ksync offers a cloud book for download only when the OSS listing of
+	// its document prefix shows the file.
+	listed, err := h.store.ListExternal(context.Background(), h.userID, uid+"/reader/"+b.DocID+"/", "", 10)
+	if err != nil || len(listed) != 1 || listed[0].Key != b.OssKey || listed[0].Size != int64(len(c.book)) {
+		t.Fatalf("listing = %+v, %v", listed, err)
+	}
+	if other, _ := h.store.ListExternal(context.Background(), "someone-else", uid+"/", "", 10); len(other) != 0 {
+		t.Fatalf("another user lists %v", other)
+	}
 }
 
 func TestMirrorPublishesEveryEntry(t *testing.T) {

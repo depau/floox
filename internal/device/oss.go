@@ -19,6 +19,7 @@ import (
 	"net/http"
 
 	"github.com/uptrace/bun"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -337,16 +338,29 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, userID string, bu
 		ossError(w, 503, "ServiceUnavailable")
 		return
 	}
-	out := listing{Name: bucket, Prefix: prefix, Marker: q.Get("marker"), MaxKeys: max}
+	entries := make([]ListedObject, 0, len(rows))
 	for _, row := range rows {
+		entries = append(entries, ListedObject{Key: row.NativeKey, Size: row.Bytes, Modified: row.UpdatedAt, ETag: strings.ToUpper(row.MD5)})
+	}
+	if s.objectLister != nil {
+		more, err := s.objectLister(r.Context(), userID, effective, q.Get("marker"), max+1)
+		if err != nil {
+			ossError(w, 503, "ServiceUnavailable")
+			return
+		}
+		entries = append(entries, more...)
+		slices.SortFunc(entries, func(a, b ListedObject) int { return strings.Compare(a.Key, b.Key) })
+	}
+	out := listing{Name: bucket, Prefix: prefix, Marker: q.Get("marker"), MaxKeys: max}
+	for _, e := range entries {
 		if len(out.Contents) == max {
 			out.IsTruncated = true
 			out.NextMarker = out.Contents[max-1].Key
 			break
 		}
 		out.Contents = append(out.Contents, listEntry{
-			Key: row.NativeKey, LastModified: time.UnixMilli(row.UpdatedAt).UTC().Format("2006-01-02T15:04:05.000Z"),
-			ETag: `"` + strings.ToUpper(row.MD5) + `"`, Size: row.Bytes, StorageClass: "Standard",
+			Key: e.Key, LastModified: time.UnixMilli(e.Modified).UTC().Format("2006-01-02T15:04:05.000Z"),
+			ETag: `"` + e.ETag + `"`, Size: e.Size, StorageClass: "Standard",
 		})
 	}
 	w.Header().Set("Content-Type", "application/xml")
