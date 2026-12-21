@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"time"
 	"unicode/utf8"
+
+	"github.com/depau/floox/internal/blob"
 )
 
 // Object describes a user's current native object without exposing its blob key.
@@ -52,4 +55,23 @@ func (s *Service) Open(ctx context.Context, userID, key string) (io.ReadCloser, 
 func (s *Service) Delete(ctx context.Context, userID, key string) error {
 	_, err := s.DB.NewDelete().Model((*objectRow)(nil)).Where("user_id = ? AND native_key = ?", userID, key).Exec(ctx)
 	return err
+}
+
+// PresignObject returns a short-lived signed URL for a native object's
+// content, when the backing store can presign and the object is stored (not
+// streamed from a source). ok is false when the caller must proxy the bytes.
+func (s *Service) PresignObject(ctx context.Context, userID, key, contentType, disposition string, ttl time.Duration) (url string, ok bool, err error) {
+	p, can := s.Objects.(blob.Presigner)
+	if !can {
+		return "", false, nil
+	}
+	var digest string
+	if err := s.DB.QueryRowContext(ctx, `SELECT sha256 FROM objects WHERE user_id = ? AND native_key = ?`, userID, key).Scan(&digest); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", false, nil // streamed objects have no blob to presign
+		}
+		return "", false, err
+	}
+	url, err = p.PresignGet(ctx, objectKey(userID, digest), ttl, contentType, disposition)
+	return url, err == nil, err
 }

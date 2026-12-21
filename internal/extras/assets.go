@@ -16,6 +16,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/depau/floox/internal/device"
 	"github.com/depau/floox/internal/web"
@@ -252,6 +253,17 @@ func (s *Service) assetFile(w http.ResponseWriter, r *http.Request) {
 	if err := s.db.NewSelect().Model(&a).Where("id = ? AND user_id = ?", r.PathValue("id"), web.UserFrom(r.Context()).ID).Scan(r.Context()); err != nil {
 		http.NotFound(w, r)
 		return
+	}
+	// Browser downloads may 302 to a presigned URL; the tablet's own file
+	// endpoint below never redirects, because its OSS SDK follows none.
+	if s.server != nil && s.server.Config.S3DownloadsRedirect && s.devices != nil {
+		if url, ok, err := s.devices.PresignObject(r.Context(), a.UserID, a.OSSKey, a.ContentType, "", 15*time.Minute); err != nil {
+			http.Error(w, "Could not load the file.", 500)
+			return
+		} else if ok {
+			http.Redirect(w, r, url, http.StatusFound)
+			return
+		}
 	}
 	s.serveAsset(w, r, a)
 }

@@ -76,23 +76,28 @@ func run(args []string) error {
 		}
 		defer webServer.Close()
 		journalLoop := journal.New(database)
-		peer := replicator.New(database, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), journalLoop)
+		blobs, err := blobStore(cfg)
+		if err != nil {
+			return err
+		}
+		peer := replicator.New(database, blobs, journalLoop)
 		journalLoop.UseRevisions(peer)
 		deviceService := &device.Service{
 			ClusterConfig: device.ClusterConfig{PublicURL: cfg.PublicURL},
 			DB:            database,
-			Objects:       blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")),
+			Objects:       blobs,
 			Logger:        slog.Default(),
 			Replicator:    peer.Serve,
 		}
 		deviceService.Register(webServer)
-		noteService := notes.Register(webServer, journalLoop, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), cfg.DataDir)
+		deviceService.StartGC(ctx)
+		noteService := notes.Register(webServer, journalLoop, deviceService, blobs, cfg.DataDir)
 		defer noteService.Close()
 		bookService := books.Register(webServer, journalLoop, deviceService)
 		mcp.Register(webServer, bookService, noteService)
 		stats.Register(webServer, deviceService)
 		defer store.Register(webServer, bookService, journalLoop, deviceService, sealer).Close()
-		extras.Register(webServer, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), sealer, journalLoop)
+		extras.Register(webServer, deviceService, blobs, sealer, journalLoop)
 		ai.Register(webServer, deviceService)
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// OSS bucket operations use the same root path as the browser UI.
@@ -116,6 +121,14 @@ func run(args []string) error {
 			defer cancel()
 			return server.Shutdown(shutdown)
 		}
+	case "gc":
+		blobs, err := blobStore(cfg)
+		if err != nil {
+			return err
+		}
+		n, err := (&device.Service{DB: database, Objects: blobs, Logger: slog.Default()}).GCSweep(ctx)
+		fmt.Fprintf(os.Stdout, "deleted %d unreferenced object blobs\n", n)
+		return err
 	case "import-gateway":
 		fs := flag.NewFlagSet("import-gateway", flag.ContinueOnError)
 		adminURL := fs.String("gateway-admin-url", "", "Sync Gateway admin URL")
@@ -125,7 +138,11 @@ func run(args []string) error {
 		if err = fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		peer := replicator.New(database, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), journal.New(database))
+		blobs, err := blobStore(cfg)
+		if err != nil {
+			return err
+		}
+		peer := replicator.New(database, blobs, journal.New(database))
 		n, err := peer.Import(ctx, replicator.Gateway{AdminURL: *adminURL, Username: *username, Password: *password, Database: *sgDatabase})
 		fmt.Fprintf(os.Stdout, "imported %d revisions\n", n)
 		return err
@@ -219,11 +236,38 @@ func run(args []string) error {
 			return errors.New("usage: floox user add|set-password|list")
 		}
 	case "demo":
-		return demo.Run(ctx, cfg, database, args[1:], os.Stdout)
+		blobs, err := blobStore(cfg)
+		if err != nil {
+			return err
+		}
+		return demo.Run(ctx, cfg, database, blobs, args[1:], os.Stdout)
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}
 }
+
+// blobStore returns the configured content store: an S3-compatible bucket
+// when FLOOX_S3_ENDPOINT is set, local disk under the data dir otherwise.
+func blobStore(cfg config.Config) (blob.Store, error) {
+	if cfg.S3Endpoint == "" {
+		return blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), nil
+	}
+	endpoint, secure := strings.CutPrefix(cfg.S3Endpoint, "https://")
+	if strings.HasPrefix(cfg.S3Endpoint, "http://") {
+		endpoint = strings.TrimPrefix(cfg.S3Endpoint, "http://")
+		secure = false
+	} else if !secure {
+		endpoint = cfg.S3Endpoint
+		secure = true
+	}
+	return blob.NewS3(blob.S3Config{
+		Endpoint: endpoint, Secure: secure,
+		AccessKeyID: cfg.S3AccessKey, SecretAccessKey: cfg.S3SecretKey,
+		Region: cfg.S3Region, Bucket: cfg.S3Bucket, BucketLookupDNS: cfg.S3BucketLookupDNS,
+		Prefix: cfg.S3Prefix,
+	})
+}
+
 func readPassword() (string, error) {
 	line, err := bufio.NewReader(io.LimitReader(os.Stdin, 74)).ReadString('\n')
 	if err != nil && err != io.EOF {

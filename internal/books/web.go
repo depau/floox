@@ -217,20 +217,44 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 	if err == nil && (b.key == "" || s.device == nil) {
 		err = sql.ErrNoRows
 	}
-	var body io.ReadCloser
-	if err == nil {
-		body, err = s.device.Open(ctx, user, b.key)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
+	name := path.Base(b.key)
+	contentType, disposition := downloadType(name), mime.FormatMediaType("attachment", map[string]string{"filename": name})
+	if s.redirectDownloads(w, r, b.key, contentType, disposition) {
+		return
+	}
+	body, err := s.device.Open(ctx, user, b.key)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	defer body.Close()
-	name := path.Base(b.key)
-	w.Header().Set("Content-Type", downloadType(name))
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", disposition)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	io.Copy(w, body)
+}
+
+// redirectDownloads answers a presigned-GET 302 when downloads are configured
+// to redirect and the store can presign; it reports whether it answered.
+// Tablet OSS endpoints never come here: their SDK follows no redirects.
+func (s *Service) redirectDownloads(w http.ResponseWriter, r *http.Request, key, contentType, disposition string) bool {
+	if s.server == nil || !s.server.Config.S3DownloadsRedirect || s.device == nil {
+		return false
+	}
+	url, ok, err := s.device.PresignObject(r.Context(), web.UserFrom(r.Context()).ID, key, contentType, disposition, 15*time.Minute)
+	if err != nil {
+		s.fail(w, r, err)
+		return true
+	}
+	if ok {
+		http.Redirect(w, r, url, http.StatusFound)
+		return true
+	}
+	return false
 }
 
 // downloadType never lets an uploaded page run in the browser.
@@ -251,10 +275,14 @@ func (s *Service) coverImage(w http.ResponseWriter, r *http.Request) {
 	if err == nil && (b.coverKey == "" || s.device == nil) {
 		err = sql.ErrNoRows
 	}
-	var body io.ReadCloser
-	if err == nil {
-		body, err = s.device.Open(ctx, user, b.coverKey)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
+	if s.redirectDownloads(w, r, b.coverKey, b.coverType, "") {
+		return
+	}
+	body, err := s.device.Open(ctx, user, b.coverKey)
 	if err != nil {
 		s.fail(w, r, err)
 		return

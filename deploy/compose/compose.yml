@@ -19,6 +19,18 @@ services:
       FLOOX_DEX_GRPC_ADDR: dex:5557
       FLOOX_DEX_PROXY_URL: http://dex:5556
       FLOOX_BOOTSTRAP_ADMIN_EMAIL: ${FLOOX_BOOTSTRAP_ADMIN_EMAIL:-}
+      # Files go to the data volume unless an S3-compatible bucket is set.
+      # The volume is still needed for the database, secret.key and caches.
+      # FLOOX_S3_ENDPOINT: https://s3.example.org   # http:// for plain HTTP
+      # FLOOX_S3_BUCKET: floox
+      # FLOOX_S3_REGION: us-east-1
+      # FLOOX_S3_ACCESS_KEY: ...
+      # FLOOX_S3_SECRET_KEY: ...                    # or FLOOX_S3_SECRET_KEY_FILE
+      # FLOOX_S3_PREFIX: ""                         # key prefix inside the bucket
+      # FLOOX_S3_BUCKET_LOOKUP: path                # path (default) or dns
+      # FLOOX_S3_DOWNLOADS: proxy                   # or redirect: browsers fetch
+      #                                             # from the bucket directly;
+      #                                             # tablets are always proxied
     volumes:
       - floox-data:/var/lib/floox
     depends_on:

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"io"
 	"os"
+	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLocal(t *testing.T) {
@@ -66,3 +68,41 @@ func TestLocal(t *testing.T) {
 type failingReader struct{}
 
 func (failingReader) Read([]byte) (int, error) { return 0, errors.New("synthetic failure") }
+
+func TestLocalList(t *testing.T) {
+	store := NewLocal(t.TempDir())
+	ctx := context.Background()
+	for _, key := range []string{"boox/aaa", "boox/bbb", "replicator/u1/x", "other"} {
+		if _, err := store.Put(ctx, key, strings.NewReader("data-"+key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var seen []string
+	if err := store.List(ctx, "boox/", func(key string, size int64, modTime time.Time) error {
+		if modTime.IsZero() {
+			t.Errorf("zero modTime for %s", key)
+		}
+		if size != int64(len("data-"+key)) {
+			t.Errorf("size %d for %s", size, key)
+		}
+		seen = append(seen, key)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(seen)
+	if strings.Join(seen, ",") != "boox/aaa,boox/bbb" {
+		t.Fatalf("List returned %v", seen)
+	}
+	if err := store.List(ctx, "missing/", func(string, int64, time.Time) error { return nil }); err != nil {
+		t.Fatalf("List of empty prefix: %v", err)
+	}
+	// A callback error stops the walk and surfaces.
+	stop := errors.New("stop")
+	if err := store.List(ctx, "boox/", func(string, int64, time.Time) error { return stop }); !errors.Is(err, stop) {
+		t.Fatalf("callback error lost: %v", err)
+	}
+	if err := store.List(ctx, "bad/../prefix", func(string, int64, time.Time) error { return nil }); err == nil {
+		t.Fatal("invalid prefix accepted")
+	}
+}

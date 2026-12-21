@@ -46,6 +46,21 @@ oidc:
   adminClaim: ""
   adminValues: ""
 
+# S3-compatible bucket for files (books, notes, uploads). Empty endpoint keeps
+# them on the persistence PVC, which is still needed for secret.key and caches.
+s3:
+  endpoint: ""      # e.g. https://s3.example.org (http:// for plain HTTP)
+  bucket: ""        # required when endpoint is set
+  region: ""
+  accessKey: ""     # stored in the floox Secret
+  secretKey: ""     # stored in the floox Secret
+  prefix: ""        # key prefix inside the bucket
+  bucketLookup: path  # path or dns (virtual-host style)
+  # proxy streams downloads through Floox; redirect sends browsers to a
+  # 15-minute presigned URL. Tablets are always proxied: their OSS client
+  # follows no redirects.
+  downloads: proxy
+
 # Floox data (SQLite database, blobs, secret.key) when database.url is empty.
 persistence:
   size: 5Gi

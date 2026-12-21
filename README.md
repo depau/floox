@@ -35,3 +35,19 @@ from an existing Sync Gateway, run once:
 floox import-gateway --gateway-admin-url http://sync-gateway:4985 --username Administrator \
   --password … --database floox
 ```
+
+### File storage
+
+Files are stored once per content, whoever uploaded them, under `$FLOOX_DATA_DIR/blobs`. Floox
+deletes files no one references any more every hour; `floox gc` does it on demand.
+
+To keep files in an S3-compatible bucket instead, set `FLOOX_S3_ENDPOINT` (`https://…`, or
+`http://…`), `FLOOX_S3_BUCKET`, `FLOOX_S3_ACCESS_KEY` and `FLOOX_S3_SECRET_KEY` (or
+`FLOOX_S3_SECRET_KEY_FILE`). Optional: `FLOOX_S3_REGION`, `FLOOX_S3_PREFIX` (key prefix),
+`FLOOX_S3_BUCKET_LOOKUP=dns` for virtual-host-style buckets (path style is the default).
+The data directory is still needed for the database, `secret.key` and caches.
+
+`FLOOX_S3_DOWNLOADS=redirect` sends browser downloads straight to the bucket through 15-minute
+signed links, instead of through Floox (`proxy`, the default). The bucket must then be reachable
+from the browser. Tablets always download through Floox, because their storage client doesn't
+follow redirects.

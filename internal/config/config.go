@@ -46,6 +46,17 @@ type Config struct {
 	AIModel   string
 
 	OnyxBaseURL string
+
+	S3Endpoint  string
+	S3AccessKey string
+	S3SecretKey string
+	S3Region    string
+	S3Bucket    string
+	S3Prefix    string
+	// S3BucketLookupDNS selects virtual-host-style bucket addressing;
+	// path-style (the default) is what self-hosted S3 servers usually want.
+	S3BucketLookupDNS   bool
+	S3DownloadsRedirect bool // redirect browser downloads to presigned URLs
 }
 
 // Load reads the FLOOX_* environment and validates it.
@@ -73,6 +84,34 @@ func Load() (Config, error) {
 		AIModel:   strings.TrimSpace(os.Getenv("FLOOX_AI_MODEL")),
 
 		OnyxBaseURL: env("FLOOX_ONYX_BASE_URL", DefaultOnyxBaseURL),
+
+		S3Endpoint:          strings.TrimSpace(os.Getenv("FLOOX_S3_ENDPOINT")),
+		S3AccessKey:         strings.TrimSpace(os.Getenv("FLOOX_S3_ACCESS_KEY")),
+		S3Region:            strings.TrimSpace(os.Getenv("FLOOX_S3_REGION")),
+		S3Bucket:            strings.TrimSpace(os.Getenv("FLOOX_S3_BUCKET")),
+		S3Prefix:            strings.TrimSpace(strings.Trim(os.Getenv("FLOOX_S3_PREFIX"), "/")),
+		S3BucketLookupDNS:   os.Getenv("FLOOX_S3_BUCKET_LOOKUP") == "dns",
+		S3DownloadsRedirect: os.Getenv("FLOOX_S3_DOWNLOADS") == "redirect",
+	}
+	secretFile := strings.TrimSpace(os.Getenv("FLOOX_S3_SECRET_KEY_FILE"))
+	cfg.S3SecretKey = strings.TrimSpace(os.Getenv("FLOOX_S3_SECRET_KEY"))
+	if secretFile != "" {
+		raw, err := os.ReadFile(secretFile)
+		if err != nil {
+			return Config{}, fmt.Errorf("config: FLOOX_S3_SECRET_KEY_FILE: %w", err)
+		}
+		cfg.S3SecretKey = strings.TrimSpace(string(raw))
+	}
+	if v := os.Getenv("FLOOX_S3_DOWNLOADS"); v != "" && v != "proxy" && v != "redirect" {
+		return Config{}, errors.New("config: FLOOX_S3_DOWNLOADS must be proxy or redirect")
+	}
+	if v := os.Getenv("FLOOX_S3_BUCKET_LOOKUP"); v != "" && v != "path" && v != "dns" {
+		return Config{}, errors.New("config: FLOOX_S3_BUCKET_LOOKUP must be path or dns")
+	}
+	if cfg.S3Endpoint != "" {
+		if cfg.S3Bucket == "" || cfg.S3AccessKey == "" || cfg.S3SecretKey == "" {
+			return Config{}, errors.New("config: FLOOX_S3_BUCKET, FLOOX_S3_ACCESS_KEY and FLOOX_S3_SECRET_KEY are required when FLOOX_S3_ENDPOINT is set")
+		}
 	}
 	cfg.DatabaseURL = env("FLOOX_DATABASE_URL", "sqlite://"+filepath.Join(cfg.DataDir, "floox.db"))
 

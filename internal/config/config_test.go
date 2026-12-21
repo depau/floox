@@ -59,6 +59,51 @@ func TestLoad(t *testing.T) {
 		}
 	}
 }
+func TestLoadS3(t *testing.T) {
+	configured(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.S3Endpoint != "" || cfg.S3DownloadsRedirect {
+		t.Fatalf("S3 should default to unset: %#v", cfg)
+	}
+	t.Setenv("FLOOX_S3_ENDPOINT", "s3.example.org:9000")
+	if _, err := Load(); err == nil || err.Error() != "config: FLOOX_S3_BUCKET, FLOOX_S3_ACCESS_KEY and FLOOX_S3_SECRET_KEY are required when FLOOX_S3_ENDPOINT is set" {
+		t.Fatalf("missing required S3 fields: %v", err)
+	}
+	t.Setenv("FLOOX_S3_BUCKET", "floox")
+	t.Setenv("FLOOX_S3_ACCESS_KEY", "key")
+	t.Setenv("FLOOX_S3_SECRET_KEY", "secret")
+	t.Setenv("FLOOX_S3_REGION", "eu-central-1")
+	t.Setenv("FLOOX_S3_PREFIX", "/prefix/")
+	t.Setenv("FLOOX_S3_DOWNLOADS", "redirect")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.S3Bucket != "floox" || cfg.S3AccessKey != "key" || cfg.S3SecretKey != "secret" || cfg.S3Region != "eu-central-1" || cfg.S3Prefix != "prefix" || !cfg.S3DownloadsRedirect {
+		t.Fatalf("S3 settings not loaded: %#v", cfg)
+	}
+	for key, typo := range map[string]string{"FLOOX_S3_DOWNLOADS": "redirects", "FLOOX_S3_BUCKET_LOOKUP": "virtual"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, typo)
+			if _, err := Load(); err == nil {
+				t.Fatalf("accepted %s=%s", key, typo)
+			}
+		})
+	}
+	// The secret can come from a file instead.
+	t.Setenv("FLOOX_S3_SECRET_KEY", "")
+	secretFile := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(secretFile, []byte("file-secret\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FLOOX_S3_SECRET_KEY_FILE", secretFile)
+	if cfg, err = Load(); err != nil || cfg.S3SecretKey != "file-secret" {
+		t.Fatalf("secret file not loaded: %q %v", cfg.S3SecretKey, err)
+	}
+}
 func TestSealer(t *testing.T) {
 	dir := t.TempDir()
 	s, err := LoadSealer(dir)

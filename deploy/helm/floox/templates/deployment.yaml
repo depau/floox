@@ -44,6 +44,22 @@ spec:
             - name: FLOOX_BOOTSTRAP_ADMIN_EMAIL
               value: {{ .Values.bootstrapAdminEmail | quote }}
             {{- end }}
+            {{- with .Values.s3 }}
+            {{- if .endpoint }}
+            - name: FLOOX_S3_ENDPOINT
+              value: {{ .endpoint | quote }}
+            - name: FLOOX_S3_BUCKET
+              value: {{ required "s3.bucket is required when s3.endpoint is set" .bucket | quote }}
+            - name: FLOOX_S3_REGION
+              value: {{ .region | quote }}
+            - name: FLOOX_S3_PREFIX
+              value: {{ .prefix | quote }}
+            - name: FLOOX_S3_BUCKET_LOOKUP
+              value: {{ .bucketLookup | quote }}
+            - name: FLOOX_S3_DOWNLOADS
+              value: {{ .downloads | quote }}
+            {{- end }}
+            {{- end }}
             {{- range .Values.extraEnv }}
             {{- if .value }}
             - name: {{ .name }}
@@ -78,7 +94,7 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
       volumes:
         - name: data
-          # Kept even with an external database: secret.key, the render cache
-          # and (until the milestone 11 cutover) blob writes live on it.
+          # Kept even with an external database: secret.key and the render
+          # cache live on it, and files too unless s3.endpoint is set.
           persistentVolumeClaim:
             claimName: {{ if .Values.persistence.existingClaim }}{{ .Values.persistence.existingClaim }}{{ else }}{{ $fullname }}{{ end }}

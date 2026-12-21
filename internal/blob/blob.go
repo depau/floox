@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Store is the file-content backend. Keys are slash-separated, relative,
@@ -19,6 +20,17 @@ type Store interface {
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
 	Stat(ctx context.Context, key string) (int64, error)
 	Delete(ctx context.Context, key string) error
+	// List calls fn for every object under prefix, in unspecified order.
+	List(ctx context.Context, prefix string, fn func(key string, size int64, modTime time.Time) error) error
+}
+
+// Presigner is implemented by stores that can hand out short-lived signed
+// GET URLs, so downloads can bypass the server.
+type Presigner interface {
+	// PresignGet returns a URL for one key valid for ttl, with the
+	// response-content-type and response-content-disposition query parameters
+	// set when given.
+	PresignGet(ctx context.Context, key string, ttl time.Duration, contentType, disposition string) (string, error)
 }
 
 // NewLocal returns a Store rooted at dir, creating it if needed.
@@ -107,4 +119,33 @@ func (s *localStore) Delete(_ context.Context, key string) error {
 		return err
 	}
 	return nil
+}
+
+// List walks the stored objects under prefix. A trailing slash is allowed.
+func (s *localStore) List(_ context.Context, prefix string, fn func(key string, size int64, modTime time.Time) error) error {
+	trimmed := strings.TrimSuffix(prefix, "/")
+	if trimmed != "" && !ValidKey(trimmed) {
+		return fmt.Errorf("blob: invalid prefix %q", prefix)
+	}
+	root := filepath.Join(s.root, filepath.FromSlash(trimmed))
+	return filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) && p == root {
+				return nil // nothing stored under this prefix
+			}
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		key, err := filepath.Rel(s.root, p)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		return fn(filepath.ToSlash(key), info.Size(), info.ModTime())
+	})
 }

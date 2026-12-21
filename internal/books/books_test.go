@@ -187,6 +187,48 @@ func TestFingerprintSamples(t *testing.T) {
 	}
 }
 
+// presigning wraps a store with a fake Presigner that encodes its inputs.
+type presigning struct{ blob.Store }
+
+func (presigning) PresignGet(_ context.Context, key string, ttl time.Duration, contentType, disposition string) (string, error) {
+	return "https://s3.test/" + key + "?" + url.Values{"ttl": {ttl.String()}, "type": {contentType}, "disposition": {disposition}}.Encode(), nil
+}
+
+func TestDownloadRedirectsBrowsersOnly(t *testing.T) {
+	h := setup(t)
+	h.devices.Objects = presigning{h.devices.Objects}
+	raw := epub(2000, 'r')
+	w := h.upload(0, "Walden.epub", raw)
+	id := strings.TrimPrefix(w.Header().Get("Location"), "/library/")
+	key := uidA + "/reader/" + id + "/book/Walden.epub"
+
+	// Proxying stays the default.
+	if got := h.get(0, "/library/"+id+"/download"); got.Code != 200 || !bytes.Equal(got.Body.Bytes(), raw) {
+		t.Fatalf("proxied download = %d", got.Code)
+	}
+	h.books.server.Config.S3DownloadsRedirect = true
+	got := h.get(0, "/library/"+id+"/download")
+	if got.Code != 302 {
+		t.Fatalf("redirect download = %d", got.Code)
+	}
+	target, err := url.Parse(got.Header().Get("Location"))
+	if err != nil || !strings.HasPrefix(target.Path, "/boox/") {
+		t.Fatalf("redirect target %q", got.Header().Get("Location"))
+	}
+	q := target.Query()
+	if q.Get("ttl") != "15m0s" || q.Get("type") != "application/epub+zip" || !strings.Contains(q.Get("disposition"), "Walden.epub") {
+		t.Fatalf("presign parameters %v", q)
+	}
+	// Ownership is still checked before signing.
+	if got := h.get(1, "/library/"+id+"/download"); got.Code != 404 {
+		t.Fatalf("bob download = %d", got.Code)
+	}
+	// The tablet's OSS SDK follows no redirects: OSS GETs keep proxying.
+	if got := h.ossGet(key); got.Code != 200 || !bytes.Equal(got.Body.Bytes(), raw) {
+		t.Fatalf("OSS GET = %d", got.Code)
+	}
+}
+
 func TestUploadPublishesDownloadsAndIsolates(t *testing.T) {
 	h := setup(t)
 	raw := epub(2000, 'w')

@@ -48,11 +48,10 @@ type Env struct {
 }
 
 // Run is "floox demo seed|purge".
-func Run(ctx context.Context, cfg config.Config, db *bun.DB, args []string, stdout io.Writer) error {
+func Run(ctx context.Context, cfg config.Config, db *bun.DB, blobs blob.Store, args []string, stdout io.Writer) error {
 	if len(args) == 0 || args[0] != "seed" && args[0] != "purge" {
 		return errors.New("usage: floox demo seed|purge")
 	}
-	blobs := blob.NewLocal(filepath.Join(cfg.DataDir, "blobs"))
 	e := Env{DB: db, Journal: journal.New(db), Devices: &device.Service{DB: db, Objects: blobs}, DataDir: cfg.DataDir}
 	e.Journal.UseRevisions(replicator.New(db, blobs, e.Journal))
 	if cfg.DexMode() {
@@ -421,6 +420,9 @@ func (e Env) purge(ctx context.Context, u *auth.User) error {
 			return err
 		}
 	}
-	return errors.Join(os.RemoveAll(filepath.Join(e.DataDir, "cache", "pages", u.ID)),
-		os.RemoveAll(filepath.Join(e.DataDir, "blobs", "replicator", u.ID)))
+	// Replicator attachments are per user ("replicator/<user>/…").
+	err = e.Devices.Objects.List(ctx, "replicator/"+u.ID+"/", func(key string, _ int64, _ time.Time) error {
+		return e.Devices.Objects.Delete(ctx, key)
+	})
+	return errors.Join(err, os.RemoveAll(filepath.Join(e.DataDir, "cache", "pages", u.ID)))
 }
