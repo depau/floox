@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 
 	"github.com/uptrace/bun"
 	"slices"
@@ -184,13 +185,32 @@ func (s *Service) oss(w http.ResponseWriter, r *http.Request) {
 			}
 			defer body.Close()
 			w.Header().Set("Content-Type", contentType)
-			if size >= 0 {
-				w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+			if r.Method == "HEAD" {
+				if size >= 0 {
+					w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+				}
+				w.WriteHeader(200)
+				return
 			}
+			// ksync rejects a download whose MD5 differs from Content-MD5, so the
+			// streamed bytes are spooled once to hash exactly what is served.
+			spool, spoolErr := os.CreateTemp("", "floox-oss-*")
+			if spoolErr != nil {
+				ossError(w, 503, "ServiceUnavailable")
+				return
+			}
+			defer os.Remove(spool.Name())
+			defer spool.Close()
+			sum := md5.New()
+			n, copyErr := io.Copy(io.MultiWriter(spool, sum), body)
+			if _, seekErr := spool.Seek(0, io.SeekStart); copyErr != nil || seekErr != nil {
+				ossError(w, 503, "ServiceUnavailable")
+				return
+			}
+			w.Header().Set("Content-Length", strconv.FormatInt(n, 10))
+			w.Header().Set("Content-MD5", base64.StdEncoding.EncodeToString(sum.Sum(nil)))
 			w.WriteHeader(200)
-			if r.Method == "GET" {
-				_, _ = io.Copy(w, body)
-			}
+			_, _ = io.Copy(w, spool)
 			return
 		}
 		if err != nil {

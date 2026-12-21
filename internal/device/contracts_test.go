@@ -2,6 +2,8 @@ package device
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -83,6 +85,9 @@ func TestObjectSourceFallback(t *testing.T) {
 			want := "source bytes"
 			if method == "HEAD" {
 				want = ""
+			} else if sum := md5.Sum([]byte(want)); response.Header().Get("Content-MD5") != base64.StdEncoding.EncodeToString(sum[:]) {
+				// ksync deletes a download whose MD5 differs from Content-MD5.
+				t.Fatalf("source Content-MD5 %q", response.Header().Get("Content-MD5"))
 			}
 			if response.Body.String() != want || !reader.closed {
 				t.Fatalf("source body %q, closed %v", response.Body.String(), reader.closed)
