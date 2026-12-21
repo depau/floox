@@ -48,12 +48,12 @@ func (s *Service) route(w http.ResponseWriter, r *http.Request) {
 		s.ServeHTTP(w, r) // WebSocket upgrade needs the raw writer.
 		return
 	}
-	s.serveLogged(w, r)
+	s.ServeLogged(w, r)
 }
 
-// serveLogged serves a tablet request, logging failures, and every request
+// ServeLogged serves a tablet request, logging failures, and every request
 // at debug level (FLOOX_LOG_LEVEL=debug).
-func (s *Service) serveLogged(w http.ResponseWriter, r *http.Request) {
+func (s *Service) ServeLogged(w http.ResponseWriter, r *http.Request) {
 	sw := &statusWriter{ResponseWriter: w, status: 200}
 	start := time.Now()
 	s.ServeHTTP(sw, r)
@@ -78,7 +78,7 @@ func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // are identified by the OSS Authorization header rather than the path.
 func (s *Service) ossRoot(w http.ResponseWriter, r *http.Request) {
 	if s.Owns(r) {
-		s.serveLogged(w, r)
+		s.ServeLogged(w, r)
 		return
 	}
 	http.NotFound(w, r)

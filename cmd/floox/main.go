@@ -107,7 +107,7 @@ func run(args []string) error {
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// OSS bucket operations use the same root path as the browser UI.
 			if strings.HasPrefix(r.Header.Get("Authorization"), "OSS ") {
-				deviceService.ServeHTTP(w, r)
+				deviceService.ServeLogged(w, r)
 				return
 			}
 			webServer.ServeHTTP(w, r)
