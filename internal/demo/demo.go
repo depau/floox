@@ -16,7 +16,6 @@ import (
 	mrand "math/rand/v2"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -387,42 +386,5 @@ func (e Env) Purge(ctx context.Context) (int, error) {
 }
 
 func (e Env) purge(ctx context.Context, u *auth.User) error {
-	if e.Dex != nil {
-		if err := e.Dex.DeletePassword(ctx, u.Email); err != nil {
-			return err
-		}
-	}
-	var digests []string
-	if err := e.DB.NewSelect().Table("objects").ColumnExpr("DISTINCT sha256").Where("user_id = ?", u.ID).Scan(ctx, &digests); err != nil {
-		return err
-	}
-	// Every other user-scoped table cascades from users.
-	err := e.DB.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		for _, q := range []string{"DELETE FROM objects WHERE user_id = ?", "DELETE FROM store_entries WHERE owner_id = ?", "DELETE FROM users WHERE id = ?"} {
-			if _, err := tx.ExecContext(ctx, q, u.ID); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	// Object blobs are content-addressed ("boox/<sha256>", device.objectKey)
-	// and shared between users.
-	// ponytail: check-then-delete races a concurrent upload of the same bytes; refcount blobs if purge ever runs under load.
-	for _, digest := range digests {
-		shared, err := e.DB.NewSelect().Table("objects").Where("sha256 = ?", digest).Exists(ctx)
-		if err == nil && !shared {
-			err = e.Devices.Objects.Delete(ctx, "boox/"+digest)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	// Replicator attachments are per user ("replicator/<user>/…").
-	err = e.Devices.Objects.List(ctx, "replicator/"+u.ID+"/", func(key string, _ int64, _ time.Time) error {
-		return e.Devices.Objects.Delete(ctx, key)
-	})
-	return errors.Join(err, os.RemoveAll(filepath.Join(e.DataDir, "cache", "pages", u.ID)))
+	return auth.Purge(ctx, e.DB, e.Devices.Objects, e.DataDir, e.Dex, u)
 }

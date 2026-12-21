@@ -80,6 +80,7 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
+		webServer.Blobs = blobs
 		peer := replicator.New(database, blobs, journalLoop)
 		journalLoop.UseRevisions(peer)
 		deviceService := &device.Service{

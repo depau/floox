@@ -123,6 +123,9 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not sign out.", 500)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "floox_session", Path: "/", HttpOnly: true, Secure: s.Config.SecureCookies(), SameSite: http.SameSiteLaxMode, MaxAge: -1})
+	s.clearSessionCookie(w)
 	http.Redirect(w, r, "/login", 303)
+}
+func (s *Server) clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: "floox_session", Path: "/", HttpOnly: true, Secure: s.Config.SecureCookies(), SameSite: http.SameSiteLaxMode, MaxAge: -1})
 }

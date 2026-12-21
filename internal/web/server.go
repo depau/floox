@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"github.com/depau/floox/internal/auth"
+	"github.com/depau/floox/internal/blob"
 	"github.com/depau/floox/internal/config"
 	"github.com/uptrace/bun"
 	"net/http"
@@ -17,6 +18,7 @@ type Server struct {
 	DB       *bun.DB
 	Mux      *http.ServeMux
 	Dex      *auth.Dex
+	Blobs    blob.Store // set by the caller; account purges delete per-user blobs
 	OIDC     *auth.OIDC
 	Static   string
 	rail     []RailItem
@@ -68,6 +70,7 @@ func New(ctx context.Context, cfg config.Config, database *bun.DB, sealer *confi
 	s.RegisterSetting(Setting{Label: "Account", URL: "/settings/account", Order: 80})
 	s.Mux.Handle("GET /settings/account", s.Require(http.HandlerFunc(s.account)))
 	s.Mux.Handle("POST /settings/account", s.Require(http.HandlerFunc(s.saveAccount)))
+	s.Mux.Handle("POST /settings/account/delete", s.Require(http.HandlerFunc(s.deleteAccount)))
 	// The account menu's canonical short link reaches the account settings page.
 	s.Mux.Handle("GET /account", s.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/settings/account", 303) })))
 	s.Mux.Handle("GET /settings/users", s.Admin(http.HandlerFunc(s.users)))

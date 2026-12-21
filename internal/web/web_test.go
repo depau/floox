@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"github.com/depau/floox/internal/auth"
+	"github.com/depau/floox/internal/blob"
 	"github.com/depau/floox/internal/config"
 	"github.com/depau/floox/internal/dbtest"
 	jose "github.com/go-jose/go-jose/v4"
@@ -37,7 +38,8 @@ func testServer(t *testing.T, admin bool) (*Server, *http.Cookie, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{DB: database, Config: config.Config{PublicURL: "https://floox.example"}, Mux: http.NewServeMux()}
+	dir := t.TempDir()
+	s := &Server{DB: database, Config: config.Config{PublicURL: "https://floox.example", DataDir: dir}, Blobs: blob.NewLocal(dir), Mux: http.NewServeMux()}
 	s.Register(RailItem{Key: "settings", Label: "Settings", URL: "/settings"})
 	prefix, _, err := Static()
 	if err != nil {
@@ -304,6 +306,66 @@ func TestUsersDexEmailChange(t *testing.T) {
 	var sessions int
 	if err = s.DB.QueryRowContext(ctx, "SELECT count(*) FROM sessions WHERE user_id = ?", bob.ID).Scan(&sessions); err != nil || sessions != 0 {
 		t.Fatalf("sessions not revoked: %d %v", sessions, err)
+	}
+}
+
+func TestAccountDelete(t *testing.T) {
+	s, cookie, csrf := testServer(t, true)
+	fixture := newDexFixture(t)
+	s.Dex = fixture.dex
+	s.Mux.Handle("GET /settings/account", s.Require(http.HandlerFunc(s.account)))
+	s.Mux.Handle("POST /settings/account/delete", s.Require(http.HandlerFunc(s.deleteAccount)))
+	s.Mux.Handle("POST /settings/users", s.Admin(http.HandlerFunc(s.saveUser)))
+	ctx := context.Background()
+	alice := new(auth.User)
+	if err := s.DB.NewSelect().Model(alice).Where("email = 'alice@example.test'").Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Dex.CreatePassword(ctx, alice, "synthetic-password"); err != nil {
+		t.Fatal(err)
+	}
+	const lastAdmin = "You are the only admin. Make someone else an admin first."
+	if w := request(s, "GET", "/settings/account", nil, cookie); !strings.Contains(w.Body.String(), lastAdmin) {
+		t.Fatal("last admin offered deletion")
+	}
+	del := url.Values{"csrf": {csrf}, "email": {"alice@example.test"}, "current_password": {"synthetic-password"}}
+	if w := request(s, "POST", "/settings/account/delete", del, cookie); w.Code != 400 || !strings.Contains(w.Body.String(), lastAdmin) {
+		t.Fatalf("last admin deleted: %d", w.Code)
+	}
+	demote := url.Values{"csrf": {csrf}, "id": {alice.ID}, "email": {alice.Email}, "name": {alice.Name}, "action": {"save"}}
+	if w := request(s, "POST", "/settings/users", demote, cookie); w.Code != 400 || !strings.Contains(w.Body.String(), "Keep at least one admin.") {
+		t.Fatalf("last admin demoted: %d", w.Code)
+	}
+	if _, err := auth.AddUser(ctx, s.DB, "bob@example.test", "Bob", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []url.Values{
+		{"csrf": {csrf}, "email": {"bob@example.test"}, "current_password": {"synthetic-password"}},
+		{"csrf": {csrf}, "email": {"alice@example.test"}, "current_password": {"wrong-password"}},
+	} {
+		if w := request(s, "POST", "/settings/account/delete", bad, cookie); w.Code != 400 {
+			t.Fatalf("unconfirmed delete: %d", w.Code)
+		}
+	}
+	if fixture.account("alice@example.test") == nil {
+		t.Fatal("refused delete touched dex")
+	}
+	w := request(s, "POST", "/settings/account/delete", del, cookie)
+	if w.Code != 303 || w.Header().Get("Location") != "/login" {
+		t.Fatalf("delete: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	if c := w.Result().Cookies(); len(c) != 1 || c[0].Name != "floox_session" || c[0].MaxAge >= 0 {
+		t.Fatalf("session cookie not cleared: %v", c)
+	}
+	var users, sessions int
+	if err := s.DB.QueryRowContext(ctx, "SELECT (SELECT count(*) FROM users WHERE id = ?), (SELECT count(*) FROM sessions WHERE user_id = ?)", alice.ID, alice.ID).Scan(&users, &sessions); err != nil || users+sessions != 0 {
+		t.Fatalf("account left: %d users, %d sessions, %v", users, sessions, err)
+	}
+	if fixture.account("alice@example.test") != nil {
+		t.Fatal("dex password left")
+	}
+	if w = request(s, "GET", "/settings/account", nil, cookie); w.Code != 303 {
+		t.Fatalf("old session still valid: %d", w.Code)
 	}
 }
 

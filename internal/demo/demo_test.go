@@ -148,10 +148,6 @@ func TestSeedPagesAndPurge(t *testing.T) {
 		}
 	}
 
-	var digests []string
-	if err = db.NewSelect().Table("objects").ColumnExpr("DISTINCT sha256").Where("user_id = ?", demo.ID).Scan(ctx, &digests); err != nil {
-		t.Fatal(err)
-	}
 	if n, err := e.Purge(ctx); n != 1 || err != nil {
 		t.Fatalf("purge = %d, %v", n, err)
 	}
@@ -168,12 +164,10 @@ func TestSeedPagesAndPurge(t *testing.T) {
 			t.Errorf("%s keeps %d demo rows", table, n)
 		}
 	}
+	// Content-addressed blobs are left to the GC; the shared one stays referenced.
 	sum := sha256.Sum256(shared)
-	for _, digest := range digests {
-		_, err := blobs.Stat(ctx, "boox/"+digest)
-		if keepIt := digest == hex.EncodeToString(sum[:]); keepIt != (err == nil) {
-			t.Errorf("blob %s kept = %t", digest, err == nil)
-		}
+	if _, err = blobs.Stat(ctx, "boox/"+hex.EncodeToString(sum[:])); err != nil {
+		t.Errorf("shared blob: %v", err)
 	}
 	if _, err = os.Stat(filepath.Join(dir, "cache", "pages", demo.ID)); !os.IsNotExist(err) {
 		t.Errorf("render cache left: %v", err)

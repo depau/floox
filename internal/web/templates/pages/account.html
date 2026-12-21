@@ -11,4 +11,10 @@
 <div class="actions"><button class="button" type="submit">Save</button><a class="button button-link" href="/settings/account">Cancel</a></div></form>
 {{else}}<div class="field"><span class="label">Name</span><p class="static-value">{{.User.Name}}</p></div><div class="field"><span class="label">Email</span><p class="static-value">{{.User.Email}}</p></div>{{end}}
 {{if $d.Apps}}<section class="section"><h2 class="section-label rule-below">Authorised apps</h2><div class="list entries">{{range $d.Apps}}<article class="list-row"><div><h2>{{.Name}}</h2></div><form method="post" action="/settings/account/apps"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="button button-danger" type="submit">Revoke</button></form></article>{{end}}</div></section>{{end}}
+<section class="section"><h2 class="section-label rule-below">Delete account</h2><div class="stack">
+<p class="hint">Deletes your library, notebooks, tablets and settings. This can't be undone.</p>
+{{if $d.LastAdmin}}<p class="hint">You are the only admin. Make someone else an admin first.</p>{{else}}<form class="form" method="post" action="/settings/account/delete"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label class="field">Type your email to confirm<input class="input" type="email" name="email" required autocomplete="off"></label>
+{{if $d.Dex}}<label class="field">Current password<input class="input" type="password" name="current_password" required autocomplete="current-password"></label>{{end}}
+<div class="actions"><button class="button button-danger" type="submit">Delete account</button></div></form>{{end}}</div></section>
 </div></section>{{end}}

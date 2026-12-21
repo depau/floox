@@ -13,9 +13,9 @@ import (
 )
 
 type accountData struct {
-	Dex   bool
-	Error string
-	Apps  []App
+	Dex, LastAdmin bool
+	Error          string
+	Apps           []App
 }
 
 // App is an MCP client holding live tokens for the account.
@@ -28,8 +28,12 @@ var AuthorisedApps func(ctx context.Context, userID string) ([]App, error)
 func (s *Server) account(w http.ResponseWriter, r *http.Request) { s.accountPage(w, r, 200, "") }
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, status int, message string) {
 	data := accountData{Dex: s.Dex != nil, Error: message}
+	var err error
+	if data.LastAdmin, err = auth.LastAdmin(r.Context(), s.DB, UserFrom(r.Context())); err != nil {
+		http.Error(w, "Could not load account.", 500)
+		return
+	}
 	if AuthorisedApps != nil {
-		var err error
 		if data.Apps, err = AuthorisedApps(r.Context(), UserFrom(r.Context()).ID); err != nil {
 			http.Error(w, "Could not load account.", 500)
 			return
@@ -82,6 +86,37 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.Redirect(w, r, "/settings/account", 303)
+}
+
+// deleteAccount purges the signed-in account after the email, and in dex
+// mode the password, confirm it.
+func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) {
+	user := UserFrom(r.Context())
+	if !strings.EqualFold(strings.TrimSpace(r.PostForm.Get("email")), user.Email) {
+		s.accountPage(w, r, 400, "Type your email to confirm.")
+		return
+	}
+	last, err := auth.LastAdmin(r.Context(), s.DB, user)
+	if err != nil {
+		http.Error(w, "Could not delete account.", 500)
+		return
+	}
+	if last {
+		s.accountPage(w, r, 400, "You are the only admin. Make someone else an admin first.")
+		return
+	}
+	if s.Dex != nil {
+		if err = s.Dex.VerifyPassword(r.Context(), user.Email, r.PostForm.Get("current_password")); err != nil {
+			s.accountPage(w, r, 400, err.Error())
+			return
+		}
+	}
+	if err = auth.Purge(r.Context(), s.DB, s.Blobs, s.Config.DataDir, s.Dex, user); err != nil {
+		http.Error(w, "Could not delete account.", 500)
+		return
+	}
+	s.clearSessionCookie(w)
+	http.Redirect(w, r, "/login", 303)
 }
 
 type usersData struct {
@@ -162,13 +197,8 @@ func (s *Server) saveUser(w http.ResponseWriter, r *http.Request) {
 			s.usersPage(w, r, 400, "You cannot delete your own account.")
 			return
 		}
-		if s.Dex != nil {
-			if err := s.Dex.DeletePassword(r.Context(), u.Email); err != nil {
-				s.usersPage(w, r, 400, err.Error())
-				return
-			}
-		}
-		if _, err := s.DB.NewDelete().Model(&u).WherePK().Exec(r.Context()); err != nil {
+		// The target is never the last admin: the caller is an admin too.
+		if err := auth.Purge(r.Context(), s.DB, s.Blobs, s.Config.DataDir, s.Dex, &u); err != nil {
 			http.Error(w, "Could not delete user.", 500)
 			return
 		}
@@ -208,6 +238,17 @@ func (s *Server) saveUser(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
+		if u.IsAdmin && !admin {
+			last, err := auth.LastAdmin(r.Context(), s.DB, &u)
+			if err != nil {
+				http.Error(w, "Could not save user.", 500)
+				return
+			}
+			if last {
+				s.usersPage(w, r, 400, "Keep at least one admin.")
+				return
+			}
+		}
 		oldEmail := u.Email
 		emailChanged := oldEmail != email
 		u.Email = email
