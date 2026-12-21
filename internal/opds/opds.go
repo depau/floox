@@ -247,6 +247,12 @@ type Acquisition struct {
 	Href string
 	// Size is the link's length attribute in bytes, 0 when absent.
 	Size int64
+	// Title is the link's title, which tells files of one format apart
+	// (gutenberg.org: "EPUB (older e-readers, no images)").
+	Title string
+	// Pages is the page count of the entry that offered this file, 0 when
+	// unknown; editions merged into one entry keep their own count.
+	Pages int
 }
 
 // Feed is a parsed catalog page.
@@ -355,7 +361,7 @@ func parseEntry(base *url.URL, re rawEntry) *Entry {
 			e.Navigation = append(e.Navigation, l)
 		}
 		if strings.HasPrefix(l.Rel, relAcquisition) {
-			a := Acquisition{Type: l.Type, Href: abs}
+			a := Acquisition{Type: l.Type, Href: abs, Title: strings.TrimSpace(l.Title), Pages: e.Pages}
 			if n, err := strconv.ParseInt(l.Length, 10, 64); err == nil {
 				a.Size = n
 			}

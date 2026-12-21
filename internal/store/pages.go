@@ -237,6 +237,15 @@ func (s *Service) bookData(r *http.Request, id string) (bookData, error) {
 	}
 	for i, a := range e.Acquisitions {
 		label := a.Format
+		if a.Title != "" {
+			label = a.Title
+			if !strings.Contains(strings.ToUpper(a.Title), strings.ToUpper(a.Format)) {
+				label = a.Format + " · " + a.Title
+			}
+		}
+		if a.Pages > 0 {
+			label += " · " + strconv.Itoa(a.Pages) + " pages"
+		}
 		if a.Size > 0 {
 			label += " · " + size(a.Size)
 		}
