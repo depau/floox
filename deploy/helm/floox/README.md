@@ -200,8 +200,9 @@ googleTranslate:
 
 A user's own key wins over this one.
 
-> **Warning:** the key is sent to the tablets of every user who turns Google on. In the Google
-> Cloud console, restrict it to the Cloud Translation API and set a quota.
+> **Warning:** this turns Google on for everyone and sends the key to their tablets, except for users
+> who turn Google off or have their own key. In the Google Cloud console, restrict it to the Cloud
+> Translation API and set a quota.
 
 ## Bundled dex
 

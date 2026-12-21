@@ -161,6 +161,7 @@ type prefs struct {
 	OnyxDictionary  bool
 	TranslateBing   bool
 	TranslateGoogle bool
+	GoogleOff       bool
 	GoogleKeyEnc    string
 	TranslateSynced bool
 }

@@ -279,13 +279,23 @@ func TestServerGoogleKey(t *testing.T) {
 			t.Fatalf("published %s, want %s", got, want)
 		}
 	}
+	check(content("server-key")) // on without asking
+	save(url.Values{"bing": {"on"}}, content(""))
+	h.s.googleKey = "other"
+	check("-") // stays off for who turned it off
+	h.s.googleKey = "server-key"
 	save(url.Values{"google": {"on"}}, content("server-key"))
 	if page := h.do("GET", "/settings/dictionary", nil, "", 0, "").Body.String(); strings.Contains(page, "server-key") || !strings.Contains(page, "Uses this server") {
 		t.Fatal("page shows the key, or doesn't mention it")
 	}
 	check("-")
 	h.s.googleKey = "rotated"
-	check(content("rotated"))
+	if err := h.s.SyncServerKey(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent(); got != content("rotated") {
+		t.Fatalf("on start: %s", got)
+	}
 	check("-")
 	save(url.Values{"google": {"on"}, "google_key": {"own"}}, content("own"))
 	h.s.googleKey = "again"

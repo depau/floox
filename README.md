@@ -82,8 +82,8 @@ FLOOX_CATALOGUE_BOOKS_PASSWORD=...
 renaming or removing it tablets can't download them until it's back. A catalogue with the same URL
 that was added in Settings is replaced, and its books move along.
 
-`FLOOX_GOOGLE_TRANSLATE_API_KEY` is used by everyone who turns Google translation on without a key
-of their own. Tablets call Google directly, so the key reaches the tablet of each of those users:
+`FLOOX_GOOGLE_TRANSLATE_API_KEY` turns Google translation on for everyone, except users who turn it
+off or have a key of their own. Tablets call Google directly, so the key reaches the tablet of each of those users:
 restrict it to the Cloud Translation API and set a quota.
 
 ## Troubleshooting

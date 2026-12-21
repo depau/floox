@@ -41,8 +41,8 @@ services:
       # FLOOX_CATALOGUE_<KEY>_NAME: My books        # optional, like the next two
       # FLOOX_CATALOGUE_<KEY>_USERNAME: ...
       # FLOOX_CATALOGUE_<KEY>_PASSWORD: ...
-      # For users without their own key. Sent to the tablets of those who turn
-      # Google on: restrict it to the Translation API and set a quota.
+      # Turns Google on for users without their own key and is sent to their
+      # tablets: restrict it to the Translation API and set a quota.
       # FLOOX_GOOGLE_TRANSLATE_API_KEY: ...
     volumes:
       - floox-data:/var/lib/floox
