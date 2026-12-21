@@ -78,7 +78,7 @@ type Service struct {
 // Register installs browser settings, the Store and the tablet WebView entry point.
 func Register(srv *web.Server, b *books.Service, j *journal.Journal, d *device.Service, sealer *config.Sealer) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{DB: srv.DB, Books: b, Devices: d, Sealer: sealer, HTTP: &http.Client{Timeout: 2 * time.Minute}, server: srv, journal: j, ctx: ctx, cancel: cancel, feeds: opds.NewCache(256, 16<<20)}
+	s := &Service{DB: srv.DB, Books: b, Devices: d, Sealer: sealer, HTTP: &http.Client{Transport: stallTransport{http.DefaultTransport, stallTimeout}}, server: srv, journal: j, ctx: ctx, cancel: cancel, feeds: opds.NewCache(256, 16<<20)}
 	s.feeds.DB = srv.DB
 	srv.Register(web.RailItem{Key: "store", Label: "Store", URL: "/store"})
 	srv.RegisterSetting(web.Setting{Label: "Library sources", URL: "/settings/sources", Order: 20})
@@ -118,6 +118,9 @@ func Register(srv *web.Server, b *books.Service, j *journal.Journal, d *device.S
 		ticker := time.NewTicker(15 * time.Minute)
 		defer ticker.Stop()
 		for {
+			if err := s.dropCopies(ctx, time.Now()); err != nil && !errors.Is(err, context.Canceled) {
+				slog.Error("deleting old book copies failed", "error", err)
+			}
 			if err := s.MirrorAll(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				slog.Error("library mirror failed", "error", err)
 			}
@@ -242,7 +245,8 @@ func (s *Service) ListExternal(ctx context.Context, userID, prefix, marker strin
 	return out, nil
 }
 
-// OpenExternal is the device OSS fallback. Every open fetches fresh bytes from the source.
+// OpenExternal is the device OSS fallback. A book added in the last day is served
+// from its copy; every other open fetches fresh bytes from the source.
 func (s *Service) OpenExternal(ctx context.Context, userID, key string) (io.ReadCloser, int64, string, bool, error) {
 	var b ExternalBook
 	err := s.DB.NewSelect().Model(&b).Where("user_id = ? AND oss_key = ?", userID, key).Scan(ctx)
@@ -251,6 +255,9 @@ func (s *Service) OpenExternal(ctx context.Context, userID, key string) (io.Read
 	}
 	if err != nil {
 		return nil, 0, "", true, err
+	}
+	if body, ok := s.openCopy(ctx, b.DocID); ok {
+		return body, b.Size, "application/octet-stream", true, nil
 	}
 	p, err := s.provider(ctx, userID, b.SourceID)
 	if err != nil {

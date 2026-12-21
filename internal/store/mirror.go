@@ -271,7 +271,8 @@ func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit
 	return nil
 }
 
-// Add publishes a selected OPDS format without retaining its bytes locally.
+// Add publishes a selected OPDS format. Its bytes are kept for a day, so the
+// tablet's download doesn't wait for a slow source again.
 func (s *Service) Add(ctx context.Context, userID, entry string, formatIndex int) (ExternalBook, error) {
 	s.mirrorMu.Lock()
 	defer s.mirrorMu.Unlock()
@@ -282,7 +283,7 @@ func (s *Service) Add(ctx context.Context, userID, entry string, formatIndex int
 	if e, err = s.fill(ctx, p, e, false); err != nil {
 		return ExternalBook{}, err
 	}
-	return s.publish(ctx, userID, p, e, formatIndex)
+	return s.publish(ctx, userID, p, e, formatIndex, true)
 }
 
 // fill completes a stub from its book's feed or, with refresh, reads the
@@ -319,7 +320,7 @@ func (s *Service) fill(ctx context.Context, p provider, e opds.Entry, refresh bo
 	_, err = s.cache(ctx, p, found)
 	return found, err
 }
-func (s *Service) publish(ctx context.Context, userID string, p provider, e opds.Entry, formatIndex int) (ExternalBook, error) {
+func (s *Service) publish(ctx context.Context, userID string, p provider, e opds.Entry, formatIndex int, keep bool) (ExternalBook, error) {
 	if formatIndex < 0 || formatIndex >= len(e.Acquisitions) {
 		return ExternalBook{}, errors.New("Choose a format.")
 	}
@@ -393,6 +394,11 @@ func (s *Service) publish(ctx context.Context, userID string, p provider, e opds
 	// looks for the file as soon as it syncs the record.
 	_, _, err = s.Books.Publish(ctx, userID, books.NewBook{Title: e.Title, Author: row.Author, Filename: filename, Format: strings.ToLower(a.Format), Size: size, Fingerprint: fingerprint}, func(docID, key string) error {
 		row.DocID, row.OssKey = docID, key
+		if blobs := s.blobs(); keep && blobs != nil {
+			if _, err := blobs.Put(ctx, copyPrefix+docID, io.NewSectionReader(file, 0, size)); err != nil {
+				s.logError("keeping a book copy failed", err) // the tablet gets it from the source
+			}
+		}
 		inserted = true
 		return upsert(&row)
 	})
@@ -429,7 +435,8 @@ func (s *Service) MirrorSource(ctx context.Context, sourceID string) error {
 			return false, err
 		}
 		// One bad entry must not hide the rest of the source.
-		if _, err := s.publish(ctx, source.UserID, p, e, 0); err != nil {
+		// Copies of a whole library would take its size again.
+		if _, err := s.publish(ctx, source.UserID, p, e, 0, false); err != nil {
 			if ctx.Err() != nil {
 				return false, ctx.Err()
 			}

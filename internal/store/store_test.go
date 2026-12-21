@@ -199,15 +199,21 @@ func TestAddToLibraryStreamsSourceBytes(t *testing.T) {
 	if want := uid + "/reader/" + b.DocID + "/book/" + b.DocID + ".epub"; b.OssKey != want {
 		t.Fatalf("oss key = %q, want %q", b.OssKey, want)
 	}
+	// The first day the tablet gets the copy made when adding, then the source again.
 	before := c.downloads.Load()
-	r, err := h.devices.Open(context.Background(), h.userID, b.OssKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, _ := io.ReadAll(r)
-	r.Close()
-	if !bytes.Equal(got, c.book) || c.downloads.Load() != before+1 {
-		t.Fatalf("OSS read %d bytes, source downloads %d -> %d", len(got), before, c.downloads.Load())
+	for day, fetched := range []int32{0, 1} {
+		if err := h.store.dropCopies(context.Background(), time.Now().Add(time.Duration(day)*25*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		r, err := h.devices.Open(context.Background(), h.userID, b.OssKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := io.ReadAll(r)
+		r.Close()
+		if !bytes.Equal(got, c.book) || c.downloads.Load() != before+fetched {
+			t.Fatalf("day %d: OSS read %d bytes, source downloads %d -> %d", day, len(got), before, c.downloads.Load())
+		}
 	}
 	if objects, _ := h.devices.List(context.Background(), h.userID, uid+"/reader/"); len(objects) != 0 {
 		t.Fatalf("external book stored locally: %v", objects)
@@ -237,6 +243,12 @@ func TestMirrorPublishesEveryEntry(t *testing.T) {
 	var n int
 	if err := h.store.DB.NewRaw("SELECT count(*) FROM external_books WHERE user_id = ?", h.userID).Scan(context.Background(), &n); err != nil || n != 2 {
 		t.Fatalf("external books = %d: %v", n, err)
+	}
+	if err := h.devices.Objects.List(context.Background(), copyPrefix, func(key string, _ int64, _ time.Time) error {
+		t.Errorf("mirrored book copied: %s", key)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 

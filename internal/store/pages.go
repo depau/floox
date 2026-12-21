@@ -375,7 +375,12 @@ func (s *Service) bookPage(w http.ResponseWriter, r *http.Request) { s.renderBoo
 func (s *Service) addBook(w http.ResponseWriter, r *http.Request) {
 	userID, base, _, _ := s.viewer(r)
 	index, _ := strconv.Atoi(r.PostForm.Get("format"))
-	if _, err := s.Add(r.Context(), userID, r.PathValue("id"), index); err != nil {
+	// A slow source can outlast the browser's or a proxy's patience: the book is
+	// added anyway.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
+	defer cancel()
+	defer context.AfterFunc(s.ctx, cancel)()
+	if _, err := s.Add(ctx, userID, r.PathValue("id"), index); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
 			return

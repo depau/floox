@@ -2,15 +2,19 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/depau/floox/internal/opds"
+	"github.com/depau/floox/internal/web"
 )
 
 // gutenberg is a synthetic catalogue shaped like gutenberg.org: search
@@ -109,6 +113,56 @@ func TestStoreShowsCardsBeforeBookFeeds(t *testing.T) {
 	before := g.books.Load()
 	if body = h.do("GET", "/store?q=walden&fragment=1", nil, h.cookie).Body.String(); strings.Contains(body, "skeleton") || g.books.Load() != before {
 		t.Fatalf("cached first fragment fetched %d book feeds: %s", g.books.Load()-before, body)
+	}
+}
+
+func TestStallTransport(t *testing.T) {
+	const wait = 300 * time.Millisecond
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/silent" {
+			<-r.Context().Done()
+			return
+		}
+		for range 6 { // twice as long as wait in all
+			fmt.Fprint(w, "x")
+			w.(http.Flusher).Flush()
+			time.Sleep(wait / 3)
+		}
+		if r.URL.Path == "/stalls" {
+			<-r.Context().Done()
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client := &http.Client{Transport: stallTransport{http.DefaultTransport, wait}}
+	for path, stalls := range map[string]bool{"/steady": false, "/stalls": true, "/silent": true} {
+		resp, err := client.Get(srv.URL + path)
+		var body []byte
+		if err == nil {
+			body, err = io.ReadAll(resp.Body)
+			resp.Body.Close()
+		}
+		if errors.Is(err, errStalled) != stalls || !stalls && (err != nil || len(body) != 6) {
+			t.Errorf("%s: %q, %v", path, body, err)
+		}
+	}
+}
+
+func TestAddOutlivesTheRequest(t *testing.T) {
+	h := setup(t)
+	src := h.addSource(newCatalog(t), nil)
+	h.do("GET", "/store?full=1", nil, h.cookie)
+	r := httptest.NewRequest("POST", "/store/book/"+entryID(src.ID, "urn:walden"), strings.NewReader(url.Values{"csrf": {h.csrf}, "format": {"0"}}.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.SetPathValue("id", entryID(src.ID, "urn:walden"))
+	r.AddCookie(h.cookie)
+	h.handler = web.Gzip((&web.Server{DB: h.store.DB, Mux: http.NewServeMux()}).Sessions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithCancel(r.Context())
+		cancel() // the browser is gone
+		h.store.addBook(w, r.WithContext(ctx))
+	})))
+	h.handler.ServeHTTP(httptest.NewRecorder(), r)
+	if n, err := h.store.DB.NewSelect().Model((*ExternalBook)(nil)).Count(t.Context()); err != nil || n != 1 {
+		t.Fatalf("books added after the browser left: %d %v", n, err)
 	}
 }
 
