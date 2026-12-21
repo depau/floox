@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/depau/floox/internal/books"
@@ -70,17 +71,31 @@ func walk(ctx context.Context, c *opds.Client, query string, visit func(opds.Ent
 			return err
 		}
 		if len(queue) == 0 {
-			u := urls[0]
-			urls = urls[1:]
-			if seen[u] {
-				continue
+			// Search results on catalogs like gutenberg.org link one feed per
+			// book; fetch the next few in parallel, keeping their order. A
+			// broken link (gutenberg.org's author search answers 404) is
+			// skipped rather than hiding the rest of the catalog.
+			var batch []string
+			for len(urls) > 0 && len(batch) < 8 {
+				u := urls[0]
+				urls = urls[1:]
+				if !seen[u] {
+					seen[u] = true
+					batch = append(batch, u)
+				}
 			}
-			seen[u] = true
-			f, err := c.GetFeed(ctx, u)
-			if err != nil {
-				return err
+			feeds := make([]*opds.Feed, len(batch))
+			var wg sync.WaitGroup
+			for i, u := range batch {
+				wg.Go(func() { feeds[i], _ = c.GetFeed(ctx, u) })
 			}
-			queue = append(queue, f)
+			wg.Wait()
+			for _, f := range feeds {
+				if f != nil {
+					queue = append(queue, f)
+				}
+			}
+			continue
 		}
 		f := queue[0]
 		queue = queue[1:]

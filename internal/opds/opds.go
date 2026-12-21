@@ -43,10 +43,11 @@ type Client struct {
 	HTTP *http.Client
 }
 
-// New returns a client for a catalog. catalogURL may have a trailing slash.
+// New returns a client for a catalog. catalogURL is used as given: a trailing
+// slash is part of the path on servers such as gutenberg.org.
 func New(catalogURL, username, password string) *Client {
 	return &Client{
-		CatalogURL: strings.TrimSuffix(catalogURL, "/"),
+		CatalogURL: catalogURL,
 		Username:   username,
 		Password:   password,
 		HTTP:       http.DefaultClient,
@@ -470,6 +471,9 @@ func (c *Client) SearchTemplate(ctx context.Context, query string) (string, erro
 	}
 	resp, err := c.get(ctx, osdURL)
 	if err != nil {
+		if u, perr := url.Parse(c.CatalogURL); perr == nil && knownSearch[u.Host] != "" {
+			return fillSearchTemplate(knownSearch[u.Host], query)
+		}
 		return "", err
 	}
 	defer resp.Body.Close()
@@ -497,6 +501,14 @@ func (c *Client) SearchTemplate(ctx context.Context, query string) (string, erro
 		return "", err
 	}
 	return fillSearchTemplate(abs, query)
+}
+
+// knownSearch holds search templates for catalogs whose declared OpenSearch
+// description cannot be fetched; gutenberg.org links a description that 404s.
+// ponytail: hard-coded per host; a per-catalogue template setting if more turn up.
+var knownSearch = map[string]string{
+	"www.gutenberg.org": "https://www.gutenberg.org/ebooks/search.opds/?query={searchTerms}",
+	"gutenberg.org":     "https://www.gutenberg.org/ebooks/search.opds/?query={searchTerms}",
 }
 
 // Search runs a catalog search and returns the first results page.

@@ -340,6 +340,33 @@ func TestSearchTemplateHTMLFallback(t *testing.T) {
 	}
 }
 
+func TestSearchKnownTemplateWhenDescriptionMissing(t *testing.T) {
+	// gutenberg.org: the root lives at a path with a trailing slash and
+	// declares an OpenSearch description that answers 404.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ebooks.opds/":
+			io.WriteString(w, `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><id>x</id><title>t</title>
+<link rel="search" type="application/opensearchdescription+xml" href="/osd.xml"/></feed>`)
+		case "/search.opds/":
+			io.WriteString(w, `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><id>s</id><title>`+r.URL.Query().Get("query")+`</title></feed>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	host := strings.TrimPrefix(srv.URL, "http://")
+	knownSearch[host] = srv.URL + "/search.opds/?query={searchTerms}"
+	defer delete(knownSearch, host)
+	f, err := New(srv.URL+"/ebooks.opds/", "", "").Search(context.Background(), "thoreau")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Title != "thoreau" {
+		t.Errorf("search feed title = %q", f.Title)
+	}
+}
+
 func TestGutenbergSearchFixture(t *testing.T) {
 	// A real recorded Project Gutenberg search response for "thoreau"
 	// (public-domain metadata), fetched 2026-12-21.
