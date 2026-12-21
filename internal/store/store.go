@@ -50,6 +50,9 @@ type entryRow struct {
 }
 type provider struct{ ID, Name, URL, Username, PasswordEnc, OwnerID string }
 
+// progressDelay is the kosync debounce; tests shorten it.
+var progressDelay = 30 * time.Second
+
 type Service struct {
 	DB       *bun.DB
 	Books    *books.Service
@@ -93,6 +96,9 @@ func Register(srv *web.Server, b *books.Service, j *journal.Journal, d *device.S
 	srv.Mux.HandleFunc("GET /store/banner.png", s.bannerImage)
 	if d != nil {
 		d.SetObjectSource(s.OpenExternal)
+	}
+	if j != nil {
+		s.watchProgress(j, progressDelay)
 	}
 	s.workers.Add(1)
 	go func() {
