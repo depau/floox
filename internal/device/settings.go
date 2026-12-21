@@ -3,6 +3,7 @@ package device
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -47,11 +48,20 @@ func (s *Service) route(w http.ResponseWriter, r *http.Request) {
 		s.ServeHTTP(w, r) // WebSocket upgrade needs the raw writer.
 		return
 	}
+	s.serveLogged(w, r)
+}
+
+// serveLogged serves a tablet request, logging failures, and every request
+// at debug level (FLOOX_LOG_LEVEL=debug).
+func (s *Service) serveLogged(w http.ResponseWriter, r *http.Request) {
 	sw := &statusWriter{ResponseWriter: w, status: 200}
+	start := time.Now()
 	s.ServeHTTP(sw, r)
+	level := slog.LevelDebug
 	if sw.status >= 400 {
-		s.logger().Warn("tablet request failed", "method", r.Method, "path", r.URL.Path, "status", sw.status)
+		level = slog.LevelWarn
 	}
+	s.logger().Log(r.Context(), level, "tablet request", "method", r.Method, "path", r.URL.Path, "query", r.URL.RawQuery, "status", sw.status, "ms", time.Since(start).Milliseconds())
 }
 
 // statusWriter records the status so failed tablet requests can be logged
@@ -68,7 +78,7 @@ func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // are identified by the OSS Authorization header rather than the path.
 func (s *Service) ossRoot(w http.ResponseWriter, r *http.Request) {
 	if s.Owns(r) {
-		s.ServeHTTP(w, r)
+		s.serveLogged(w, r)
 		return
 	}
 	http.NotFound(w, r)

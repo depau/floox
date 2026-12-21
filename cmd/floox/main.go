@@ -35,6 +35,9 @@ import (
 )
 
 func main() {
+	if strings.EqualFold(os.Getenv("FLOOX_LOG_LEVEL"), "debug") {
+		slog.SetLogLoggerLevel(slog.LevelDebug)
+	}
 	if err := run(os.Args[1:]); err != nil {
 		slog.Error("floox", "error", err)
 		os.Exit(1)

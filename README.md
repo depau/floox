@@ -60,3 +60,8 @@ The data directory is still needed for the database, `secret.key` and caches.
 signed links, instead of through Floox (`proxy`, the default). The bucket must then be reachable
 from the browser. Tablets always download through Floox, because their storage client doesn't
 follow redirects.
+
+## Troubleshooting
+
+`FLOOX_LOG_LEVEL=debug` logs every tablet request (method, path, status, time). Failed tablet
+requests are always logged.
