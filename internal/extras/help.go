@@ -135,7 +135,7 @@ func (s *Service) help(w http.ResponseWriter, r *http.Request) {
 		data.Article = data.Category.Articles[0]
 	}
 	data.Chosen = r.PathValue("slug") != ""
-	p := s.server.Page(r, "Help", "", data)
+	p := s.server.Page(r, "Help", "account", data)
 	p.Crumbs = []web.Crumb{{Label: "Help"}}
 	if data.Chosen {
 		p.Crumbs = []web.Crumb{{Label: "Help", URL: "/help"}, {Label: data.Article.Title}}

@@ -11,7 +11,7 @@
 {{define "heading"}}<div class="heading">{{with .Trail}}<nav class="crumbs" aria-label="Breadcrumb"><ol>{{range .}}<li>{{if .URL}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<span>{{.Label}}</span>{{end}}</li>{{end}}</ol></nav>{{end}}<h1 class="page-title">{{.Heading}}</h1></div>{{end}}
 
 {{define "account-menu"}}{{if .User}}<details class="account-menu">
-<summary class="account-trigger">{{template "icon" "account"}}<span>{{.User.Name}}</span></summary>
+<summary class="account-trigger"{{if eq .Nav "account"}} aria-current="page"{{end}}>{{template "icon" "account"}}<span>{{.User.Name}}</span></summary>
 <div class="account-links"><p><strong>{{.User.Name}}</strong><span class="meta">{{.User.Email}}</span></p><a href="/account">Account</a><a href="/help">Help</a><form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Sign out</button></form></div>
 </details>{{end}}{{end}}
 
