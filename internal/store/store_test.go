@@ -277,6 +277,10 @@ func TestTabletBannerOpensEinkStore(t *testing.T) {
 	if w = h.do("GET", target, nil, nil); w.Code != http.StatusGone {
 		t.Fatalf("reused link = %d", w.Code)
 	}
+	// The shop app caches the banner: a spent link with a live session reopens the Store.
+	if w = h.do("GET", target, nil, session); w.Code != 303 || w.Header().Get("Location") != "/store/t" {
+		t.Fatalf("reused link with session = %d %q", w.Code, w.Header().Get("Location"))
+	}
 }
 
 func TestMergeEditionsFoldsSameBook(t *testing.T) {

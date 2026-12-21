@@ -84,6 +84,12 @@ func (s *Service) redeem(w http.ResponseWriter, r *http.Request) {
 	var deviceID string
 	err := s.DB.QueryRowContext(ctx, "DELETE FROM store_links WHERE token_hash = ? AND expires_at > ? RETURNING device_id", hash, time.Now().UnixMilli()).Scan(&deviceID)
 	if err != nil {
+		// The shop app caches the banner, so a second tap reuses a spent link;
+		// the WebView still holds the session it started.
+		if _, ok := s.session(r); ok {
+			http.Redirect(w, r, "/store/t", 303)
+			return
+		}
 		http.Error(w, "This link has expired. Open the Store again.", http.StatusGone)
 		return
 	}
@@ -98,14 +104,8 @@ func (s *Service) redeem(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Service) tablet(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie("floox_store")
-		if err != nil {
-			http.Error(w, "Open the Store from your tablet.", 401)
-			return
-		}
-		var t tabletSession
-		err = s.DB.QueryRowContext(r.Context(), "SELECT d.user_id, d.id, s.csrf FROM store_sessions s JOIN devices d ON d.id = s.device_id WHERE s.token_hash = ? AND s.expires_at > ?", web.TokenHash(c.Value), time.Now().UnixMilli()).Scan(&t.UserID, &t.DeviceID, &t.CSRF)
-		if err != nil {
+		t, ok := s.session(r)
+		if !ok {
 			http.Error(w, "Open the Store from your tablet.", 401)
 			return
 		}
@@ -118,6 +118,15 @@ func (s *Service) tablet(next http.HandlerFunc) http.Handler {
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), tabletKey{}, &t)))
 	})
+}
+// session is the tablet Store session named by the request's cookie.
+func (s *Service) session(r *http.Request) (t tabletSession, ok bool) {
+	c, err := r.Cookie("floox_store")
+	if err != nil {
+		return t, false
+	}
+	err = s.DB.QueryRowContext(r.Context(), "SELECT d.user_id, d.id, s.csrf FROM store_sessions s JOIN devices d ON d.id = s.device_id WHERE s.token_hash = ? AND s.expires_at > ?", web.TokenHash(c.Value), time.Now().UnixMilli()).Scan(&t.UserID, &t.DeviceID, &t.CSRF)
+	return t, err == nil
 }
 func (s *Service) bannerImage(w http.ResponseWriter, r *http.Request) {
 	small := image.NewGray(image.Rect(0, 0, 150, 50))
