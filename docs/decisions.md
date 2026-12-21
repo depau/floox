@@ -405,6 +405,11 @@ The native variants above (download then adopt, or rewrite the shop record) stay
 Recommended yes: native, cheap (4 metadata endpoints; the zip already arrives through OSS), and
 a point-in-time snapshot is a different safety net from live note sync.
 
+**Decided 2026-12-21:** Settings → Devices lists the backups with download and delete; creating and
+restoring stay on the tablet. Floox keeps the last 3 per tablet, which is what the tablet's own
+backup screen promises. Backups of tablets that are no longer paired stay listed, since a
+replacement tablet cannot see them.
+
 ### Progress, both ways
 
 - Tablet to library: NeoReader's percentage and finished state, sent over kosync. Works for
@@ -516,7 +521,8 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
     (nightly from `main`, tagged releases). The nightly Docker image points at the nightly app,
     chosen at build time;
   - tagged releases also publish the Helm chart as an OCI artifact on ghcr.io, versioned like the
-    app.
+    app. **Approved 2026-12-21:** `main` publishes a nightly chart too, `0.0.0-nightly.<commits>`,
+    which runs the nightly image and sorts below every release.
 - **2026-12-21, findings while building the pairing pages:**
   - browsers offer WebUSB only over HTTPS (or on localhost), so an `http://` server can pair only
     on the tablet, and the USB page says so;
