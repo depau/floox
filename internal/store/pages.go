@@ -29,29 +29,30 @@ type chip struct {
 type result struct {
 	ID, Title, Author, Series, Source, Formats, Year, Language, Cover string
 	Pages                                                             int
-	InLibrary                                                         bool
+	// Pending marks a card shown before its book's feed arrived.
+	InLibrary, Pending bool
 }
 type storeData struct {
-	Base, Query          string
-	Chips                []chip
-	Results              []result
-	Unavailable          []string
-	Pager                web.Pager
-	Pending              bool
-	FragmentURL, FullURL string
+	Base, Query                                  string
+	Chips                                        []chip
+	Results                                      []result
+	Unavailable                                  []string
+	Pager                                        web.Pager
+	Pending                                      bool
+	FragmentURL, FullURL, DetailsURL, RefreshURL string
 }
 type format struct {
 	Index       int
 	Name, Label string
 }
 type bookData struct {
-	Base, ID, Source, Title, Author, Summary, Cover, Added string
-	Formats                                                []format
-	Kinds                                                  []string
-	AlsoIn                                                 []chip
-	Meta                                                   [][2]string
-	InLibrary                                              bool
-	Error                                                  string
+	Base, ID, Source, Title, Author, Summary, Cover, Added, RefreshURL string
+	Formats                                                            []format
+	Kinds                                                              []string
+	AlsoIn                                                             []chip
+	Meta                                                               [][2]string
+	InLibrary                                                          bool
+	Error                                                              string
 }
 
 // viewer resolves the browser or tablet Store session.
@@ -108,11 +109,39 @@ func series(e opds.Entry) string {
 	}
 	return e.Series
 }
+
+// coverURL is the entry's image the Store proxies; inline data: images are
+// catalogue icons, not covers.
+func coverURL(e opds.Entry) string {
+	for _, u := range []string{e.Cover, e.Thumbnail} {
+		if u != "" && !strings.HasPrefix(u, "data:") {
+			return u
+		}
+	}
+	return ""
+}
 func cover(base, id string, e opds.Entry) string {
-	if e.Thumbnail == "" && e.Cover == "" {
+	if coverURL(e) == "" {
 		return ""
 	}
 	return base + "/cover/" + id
+}
+
+// refreshEvery is how often one user may make the Store bypass its feed cache.
+var refreshEvery = 30 * time.Second
+
+func (s *Service) refreshAllowed(userID string) bool {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	if s.refreshed == nil {
+		s.refreshed = map[string]time.Time{}
+	}
+	now := time.Now()
+	if now.Sub(s.refreshed[userID]) < refreshEvery {
+		return false
+	}
+	s.refreshed[userID] = now
+	return true
 }
 func (s *Service) inLibrary(ctx context.Context, userID, sourceID, opdsID string) (int64, error) {
 	var added sql.NullInt64
@@ -162,13 +191,26 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 	}
 	fragment := tablet == nil && r.URL.Query().Get("fragment") == "1"
 	full := r.URL.Query().Get("full") == "1"
+	refresh := r.URL.Query().Get("refresh") == "1"
+	if tablet == nil {
+		data.RefreshURL = withQuery(link(selected, n), "refresh")
+	}
 	if tablet == nil && !fragment && !full {
 		data.Pending = true
 		data.FragmentURL = withQuery(link(selected, n), "fragment")
 		data.FullURL = withQuery(link(selected, n), "full")
+		if refresh {
+			// A refresh loads the complete page in one request.
+			data.FragmentURL = withQuery(withQuery(data.FragmentURL, "details"), "refresh")
+			data.FullURL = withQuery(data.FullURL, "refresh")
+		}
 		web.Render(w, 200, "store", s.page(r, "Store", data))
 		return
 	}
+	// The first fragment shows cards from the listing alone; store.js then
+	// asks for the details, which need one feed per book on some catalogues.
+	shallow := fragment && r.URL.Query().Get("details") != "1"
+	refresh = refresh && !shallow && s.refreshAllowed(userID)
 	type found struct {
 		p provider
 		e opds.Entry
@@ -181,8 +223,9 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 		}
 		c, err := s.client(p)
 		if err == nil {
+			c.Refresh = refresh
 			tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-			err = walk(tctx, c, q, func(e opds.Entry) (bool, error) { all = append(all, found{p, e}); return len(all) < need, nil })
+			err = walk(tctx, c, q, shallow, func(e opds.Entry) (bool, error) { all = append(all, found{p, e}); return len(all) < need, nil })
 			cancel()
 		}
 		if err != nil {
@@ -202,7 +245,16 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Could not load the Store.", 500)
 			return
 		}
-		data.Results = append(data.Results, result{ID: row.ID, Title: f.e.Title, Author: strings.Join(f.e.Authors, ", "), Series: series(f.e), Source: f.p.Name, Formats: formats(f.e), Year: year(f.e.Published), Language: languageName(f.e.Language), Pages: f.e.Pages, Cover: cover(base, row.ID, f.e), InLibrary: added > 0})
+		res := result{ID: row.ID, Title: f.e.Title, Author: strings.Join(f.e.Authors, ", "), Series: series(f.e), Source: f.p.Name, Formats: formats(f.e), Year: year(f.e.Published), Language: languageName(f.e.Language), Pages: f.e.Pages, Cover: cover(base, row.ID, f.e), InLibrary: added > 0}
+		if len(f.e.Acquisitions) == 0 {
+			res.Pending = true
+			// gutenberg.org puts a listed book's author in its text.
+			if res.Author == "" && len(f.e.Summary) <= 80 {
+				res.Author = f.e.Summary
+			}
+			data.DetailsURL = withQuery(withQuery(link(selected, n), "fragment"), "details")
+		}
+		data.Results = append(data.Results, res)
 	}
 	data.Pager = web.Pager{Page: n, Pages: n}
 	if len(all) > end {
@@ -226,7 +278,15 @@ func (s *Service) bookData(r *http.Request, id string) (bookData, error) {
 	if err != nil {
 		return bookData{}, err
 	}
-	d := bookData{Base: base, ID: id, Source: p.Name, Title: e.Title, Author: strings.Join(e.Authors, ", "), Summary: e.Summary, Cover: cover(base, id, e)}
+	refresh := r.URL.Query().Get("refresh") == "1" && s.refreshAllowed(userID)
+	var unreachable error
+	if e, unreachable = s.fill(ctx, p, e, refresh); unreachable != nil {
+		s.logError("store book details failed", unreachable)
+	}
+	d := bookData{Base: base, ID: id, Source: p.Name, Title: e.Title, Author: strings.Join(e.Authors, ", "), Summary: e.Summary, Cover: cover(base, id, e), RefreshURL: r.URL.Path + "?refresh=1"}
+	if unreachable != nil && len(e.Acquisitions) == 0 {
+		d.Error = "Could not reach " + p.Name + "."
+	}
 	added, err := s.inLibrary(ctx, userID, p.ID, row.OpdsID)
 	if err != nil {
 		return d, err
@@ -297,7 +357,9 @@ func (s *Service) renderBook(w http.ResponseWriter, r *http.Request, status int,
 		http.Error(w, "Could not load this book.", 500)
 		return
 	}
-	d.Error = message
+	if message != "" {
+		d.Error = message
+	}
 	p := s.page(r, d.Title, d)
 	p.Crumbs = []web.Crumb{{Label: "Store", URL: d.Base}, {Label: d.Title}}
 	web.Render(w, status, "store_book", p)
@@ -326,10 +388,7 @@ func (s *Service) coverImage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	u := e.Cover
-	if u == "" {
-		u = e.Thumbnail
-	}
+	u := coverURL(e)
 	c, err := s.client(p)
 	if err != nil || u == "" {
 		http.NotFound(w, r)

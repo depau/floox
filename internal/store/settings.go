@@ -115,6 +115,9 @@ func (s *Service) saveSource(w http.ResponseWriter, r *http.Request) {
 			_, err = s.DB.NewDelete().Model((*entryRow)(nil)).Where("source_id = ?", id).Exec(ctx)
 		}
 		if err == nil {
+			err = s.feeds.Forget(ctx, id)
+		}
+		if err == nil {
 			_, err = s.DB.NewDelete().Model(&p).WherePK().Exec(ctx)
 		}
 		if err != nil {
@@ -160,8 +163,9 @@ func (s *Service) saveSource(w http.ResponseWriter, r *http.Request) {
 		p.UserID = u.ID
 		p.CreatedAt = time.Now().UnixMilli()
 		_, err = s.DB.NewInsert().Model(&p).Exec(ctx)
-	} else {
-		_, err = s.DB.NewUpdate().Model(&p).WherePK().Exec(ctx)
+	} else if _, err = s.DB.NewUpdate().Model(&p).WherePK().Exec(ctx); err == nil {
+		// Feeds read with the old address or password are not this source's any more.
+		err = s.feeds.Forget(ctx, p.ID)
 	}
 	if err != nil {
 		http.Error(w, "Could not save source.", 500)
@@ -248,6 +252,9 @@ func (s *Service) saveCatalogue(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			_, err = s.DB.NewDelete().Model(&p).WherePK().Exec(ctx)
 		}
+		if err == nil {
+			err = s.feeds.Forget(ctx, id)
+		}
 		if err != nil {
 			http.Error(w, "Could not delete catalogue.", 500)
 			return
@@ -270,8 +277,8 @@ func (s *Service) saveCatalogue(w http.ResponseWriter, r *http.Request) {
 		p.ID = newID()
 		p.CreatedAt = time.Now().UnixMilli()
 		_, err = s.DB.NewInsert().Model(&p).Exec(ctx)
-	} else {
-		_, err = s.DB.NewUpdate().Model(&p).WherePK().Exec(ctx)
+	} else if _, err = s.DB.NewUpdate().Model(&p).WherePK().Exec(ctx); err == nil {
+		err = s.feeds.Forget(ctx, p.ID)
 	}
 	if err != nil {
 		http.Error(w, "Could not save catalogue.", 500)

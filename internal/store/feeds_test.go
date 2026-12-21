@@ -1,0 +1,173 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// gutenberg is a synthetic catalogue shaped like gutenberg.org: search
+// results and the popular list link one feed per book, and each book feed
+// holds two editions. Book feeds wait for open to be closed.
+type gutenberg struct {
+	*httptest.Server
+	requests, books atomic.Int32
+	open            chan struct{}
+}
+
+func newGutenberg(t *testing.T) *gutenberg {
+	g := &gutenberg{open: make(chan struct{})}
+	listing := func(w http.ResponseWriter, ids ...int) {
+		var entries string
+		for _, id := range ids {
+			entries += fmt.Sprintf(`<entry><id>%[1]s/book/%[2]d</id><title>Book %[2]d</title><content type="text">Author %[2]d</content><link type="application/atom+xml;profile=opds-catalog" rel="subsection" href="/book/%[2]d"/><link type="image/png" rel="http://opds-spec.org/image/thumbnail" href="data:image/png;base64,AAAA"/></entry>`, g.URL, id)
+		}
+		fmt.Fprintf(w, acquisition, "list", entries)
+	}
+	g.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		g.requests.Add(1)
+		switch {
+		case r.URL.Path == "/opds":
+			fmt.Fprintf(w, acquisition, "root", `<link rel="search" type="application/opensearchdescription+xml" href="/osd.xml"/><entry><id>popular</id><title>Popular</title><link type="application/atom+xml;profile=opds-catalog" rel="subsection" href="/search?sort=downloads"/></entry>`)
+		case r.URL.Path == "/osd.xml":
+			fmt.Fprint(w, `<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/"><Url type="application/atom+xml" template="/search?q={searchTerms}"/></OpenSearchDescription>`)
+		case r.URL.Path == "/search" && r.URL.Query().Get("q") != "":
+			listing(w, 1, 2, 3)
+		case r.URL.Path == "/search":
+			listing(w, 4, 5)
+		case strings.HasPrefix(r.URL.Path, "/book/"):
+			g.books.Add(1)
+			<-g.open
+			id := strings.TrimPrefix(r.URL.Path, "/book/")
+			edition := func(kind string) string {
+				return fmt.Sprintf(`<entry><title>Book %[1]s</title><author><name>Author %[1]s</name></author><dc:language>en</dc:language><published>1854-01-01</published><link rel="http://opds-spec.org/image" type="image/jpeg" href="/covers/%[1]s.jpg"/><link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/files/%[1]s.%[2]s.epub"/></entry>`, id, kind)
+			}
+			fmt.Fprintf(w, acquisition, "book", edition("images")+edition("noimages"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(g.Close)
+	return g
+}
+
+func (h *harness) addCatalogue(g *gutenberg) string {
+	if _, err := h.store.DB.Exec(`INSERT INTO catalogues (id, name, url, username, password_enc, created_at) VALUES ('pg', 'Gutenberg', ?, '', '', 1)`, g.URL+"/opds"); err != nil {
+		h.t.Fatal(err)
+	}
+	return "pg"
+}
+
+// within runs the request in the background and fails when it takes longer than d.
+func (h *harness) within(d time.Duration, target string) *httptest.ResponseRecorder {
+	h.t.Helper()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- h.do("GET", target, nil, h.cookie) }()
+	select {
+	case w := <-done:
+		return w
+	case <-time.After(d):
+		h.t.Fatalf("%s did not answer within %v", target, d)
+		return nil
+	}
+}
+
+func TestStoreShowsCardsBeforeBookFeeds(t *testing.T) {
+	h := setup(t)
+	g := newGutenberg(t)
+	cat := h.addCatalogue(g)
+	w := h.within(5*time.Second, "/store?q=walden&fragment=1")
+	body := w.Body.String()
+	if w.Code != 200 || !strings.Contains(body, "Book 1") || !strings.Contains(body, "Author 1") || strings.Count(body, "skeleton-line") != 6 || !strings.Contains(body, `data-details-url="/store?q=walden&amp;fragment=1&amp;details=1"`) {
+		t.Fatalf("first fragment = %d %s", w.Code, body)
+	}
+	if strings.Contains(body, "data:image") || strings.Contains(body, "EPUB") {
+		t.Fatalf("stub shows details it cannot know yet: %s", body)
+	}
+	stub := entryID(cat, g.URL+"/book/1")
+	if !strings.Contains(body, "/store/book/"+stub) {
+		t.Fatalf("stub card links elsewhere than %s: %s", stub, body)
+	}
+	close(g.open)
+	w = h.within(5*time.Second, "/store?q=walden&fragment=1&details=1")
+	body = w.Body.String()
+	if strings.Contains(body, "skeleton") || strings.Count(body, "EPUB") != 3 || !strings.Contains(body, "1854 · English") || !strings.Contains(body, "/store/book/"+stub) || strings.Contains(body, "data-details-url") {
+		t.Fatalf("details fragment = %s", body)
+	}
+	_, e, _, err := h.store.cached(context.Background(), h.userID, stub)
+	if err != nil || len(e.Acquisitions) != 2 || e.ID != g.URL+"/book/1" {
+		t.Fatalf("stub row not completed with both editions: %+v %v", e, err)
+	}
+	// Book feeds are cached now: the first fragment is already complete.
+	before := g.books.Load()
+	if body = h.do("GET", "/store?q=walden&fragment=1", nil, h.cookie).Body.String(); strings.Contains(body, "skeleton") || g.books.Load() != before {
+		t.Fatalf("cached first fragment fetched %d book feeds: %s", g.books.Load()-before, body)
+	}
+}
+
+func TestStoreBookPageCompletesStub(t *testing.T) {
+	h := setup(t)
+	g := newGutenberg(t)
+	cat := h.addCatalogue(g)
+	go func() { time.Sleep(50 * time.Millisecond); close(g.open) }()
+	h.do("GET", "/store?q=walden&fragment=1", nil, h.cookie)
+	if n := g.books.Load(); n != 0 {
+		t.Fatalf("first fragment fetched %d book feeds", n)
+	}
+	w := h.do("GET", "/store/book/"+entryID(cat, g.URL+"/book/2"), nil, h.cookie)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Add to library") || !strings.Contains(w.Body.String(), "Author 2") || g.books.Load() != 1 {
+		t.Fatalf("stub book page = %d, %d book feeds: %s", w.Code, g.books.Load(), w.Body)
+	}
+}
+
+func TestStoreRefreshBypassesCacheOncePerInterval(t *testing.T) {
+	h := setup(t)
+	g := newGutenberg(t)
+	close(g.open)
+	h.addCatalogue(g)
+	h.do("GET", "/store?q=walden&full=1", nil, h.cookie)
+	cached := g.requests.Load()
+	if h.do("GET", "/store?q=walden&full=1", nil, h.cookie); g.requests.Load() != cached {
+		t.Fatalf("cached load made %d requests", g.requests.Load()-cached)
+	}
+	shell := h.do("GET", "/store?q=walden&refresh=1", nil, h.cookie).Body.String()
+	if !strings.Contains(shell, `data-fragment-url="/store?q=walden&amp;fragment=1&amp;details=1&amp;refresh=1"`) || !strings.Contains(shell, `href="/store?q=walden&amp;refresh=1">Refresh</a>`) {
+		t.Fatalf("refresh shell = %s", shell)
+	}
+	if g.requests.Load() != cached {
+		t.Fatal("the shell fetched feeds")
+	}
+	if w := h.do("GET", "/store?q=walden&fragment=1&details=1&refresh=1", nil, h.cookie); w.Code != 200 || g.requests.Load() <= cached {
+		t.Fatalf("refresh = %d, requests %d -> %d", w.Code, cached, g.requests.Load())
+	}
+	refreshed := g.requests.Load()
+	if w := h.do("GET", "/store?q=walden&full=1&refresh=1", nil, h.cookie); w.Code != 200 || !strings.Contains(w.Body.String(), "Book 1") || g.requests.Load() != refreshed {
+		t.Fatalf("second refresh within %v made %d requests", refreshEvery, g.requests.Load()-refreshed)
+	}
+}
+
+func TestWarmFillsLandingPage(t *testing.T) {
+	h := setup(t)
+	g := newGutenberg(t)
+	close(g.open)
+	cat := h.addCatalogue(g)
+	if err := h.store.Warm(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if g.books.Load() != 2 {
+		t.Fatalf("warming fetched %d book feeds, want the landing page's 2", g.books.Load())
+	}
+	warmed := g.requests.Load()
+	w := h.do("GET", "/store?fragment=1", nil, h.cookie)
+	if body := w.Body.String(); !strings.Contains(body, "Book 4") || !strings.Contains(body, "Book 5") || strings.Contains(body, "skeleton") || g.requests.Load() != warmed {
+		t.Fatalf("landing after warming made %d requests: %s", g.requests.Load()-warmed, body)
+	}
+	if _, e, _, err := h.store.cached(context.Background(), h.userID, entryID(cat, g.URL+"/book/4")); err != nil || len(e.Acquisitions) == 0 {
+		t.Fatalf("warmed entry = %+v %v", e, err)
+	}
+}

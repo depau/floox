@@ -54,6 +54,9 @@ type provider struct{ ID, Name, URL, Username, PasswordEnc, OwnerID string }
 // progressDelay is the kosync debounce; tests shorten it.
 var progressDelay = 30 * time.Second
 
+// warmDelay is how long after start the Store landing page is first warmed.
+var warmDelay = 10 * time.Second
+
 type Service struct {
 	DB       *bun.DB
 	Books    *books.Service
@@ -67,12 +70,16 @@ type Service struct {
 	workers  sync.WaitGroup
 	mirrorMu sync.Mutex
 	feeds    *opds.Cache
+
+	refreshMu sync.Mutex
+	refreshed map[string]time.Time
 }
 
 // Register installs browser settings, the Store and the tablet WebView entry point.
 func Register(srv *web.Server, b *books.Service, j *journal.Journal, d *device.Service, sealer *config.Sealer) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{DB: srv.DB, Books: b, Devices: d, Sealer: sealer, HTTP: &http.Client{Timeout: 2 * time.Minute}, server: srv, journal: j, ctx: ctx, cancel: cancel, feeds: opds.NewCache(10*time.Minute, 256, 16<<20)}
+	s := &Service{DB: srv.DB, Books: b, Devices: d, Sealer: sealer, HTTP: &http.Client{Timeout: 2 * time.Minute}, server: srv, journal: j, ctx: ctx, cancel: cancel, feeds: opds.NewCache(256, 16<<20)}
+	s.feeds.DB = srv.DB
 	srv.Register(web.RailItem{Key: "store", Label: "Store", URL: "/store"})
 	srv.RegisterSetting(web.Setting{Label: "Library sources", URL: "/settings/sources", Order: 20})
 	srv.RegisterSetting(web.Setting{Label: "Store catalogues", URL: "/settings/catalogues", Admin: true, Order: 60})
@@ -121,6 +128,23 @@ func Register(srv *web.Server, b *books.Service, j *journal.Journal, d *device.S
 			}
 		}
 	}()
+	s.workers.Add(1)
+	go func() {
+		defer s.workers.Done()
+		next := time.NewTimer(warmDelay)
+		defer next.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-next.C:
+			}
+			if err := s.Warm(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				slog.Warn("warming the Store failed", "error", err)
+			}
+			next.Reset(15 * time.Minute)
+		}
+	}()
 	return s
 }
 func (s *Service) logError(msg string, err error) { slog.Error(msg, "error", err) }
@@ -128,6 +152,7 @@ func (s *Service) Close() {
 	if s.cancel != nil {
 		s.cancel()
 		s.workers.Wait()
+		s.feeds.Close()
 	}
 }
 func (s *Service) password(enc string) (string, error) {
@@ -145,6 +170,7 @@ func (s *Service) client(p provider) (*opds.Client, error) {
 	c := opds.New(p.URL, p.Username, password)
 	c.HTTP = s.HTTP
 	c.Cache = s.feeds
+	c.Scope = p.ID
 	return c, nil
 }
 func sourceProvider(p Source) provider {

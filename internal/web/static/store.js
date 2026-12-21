@@ -24,14 +24,35 @@
     root.replaceChildren(section);
   }
 
-  fetch(root.dataset.fragmentUrl, { headers: { Accept: "text/html" } })
-    .then(function (response) {
+  function load(url) {
+    return fetch(url, { headers: { Accept: "text/html" } }).then(function (response) {
       if (!response.ok) throw new Error("HTTP " + response.status);
       return response.text();
-    })
+    });
+  }
+
+  // Cards come first; when some still lack their details, a second fragment
+  // with the complete cards replaces them.
+  load(root.dataset.fragmentUrl)
     .then(function (html) {
       root.innerHTML = html;
-      root.removeAttribute("aria-busy");
+      var pending = root.querySelector("[data-details-url]");
+      if (!pending) {
+        root.removeAttribute("aria-busy");
+        return;
+      }
+      return load(pending.dataset.detailsUrl).then(
+        function (html) {
+          root.innerHTML = html;
+          root.removeAttribute("aria-busy");
+        },
+        function () {
+          root.querySelectorAll(".book-card > .skeleton-line").forEach(function (line) {
+            line.remove();
+          });
+          root.removeAttribute("aria-busy");
+        }
+      );
     })
     .catch(showError);
 })();

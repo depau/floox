@@ -42,8 +42,14 @@ type Client struct {
 	Username, Password string
 
 	HTTP *http.Client
-	// Cache, when set, keeps successful feed responses in memory.
+	// Cache, when set, keeps successful feed responses.
 	Cache *Cache
+	// Scope tags cached feeds so Cache.Forget can drop them with their catalogue.
+	Scope string
+	// Refresh revalidates cached feeds with the server before serving them.
+	Refresh bool
+	// Offline serves cached feeds only and returns ErrNotCached for the rest.
+	Offline bool
 }
 
 // New returns a client for a catalog. catalogURL is used as given: a trailing
@@ -64,28 +70,51 @@ func (c *Client) client() *http.Client {
 	return http.DefaultClient
 }
 
-func (c *Client) get(ctx context.Context, u string) (*http.Response, error) {
+// maxFeedBody bounds a feed document read into memory.
+const maxFeedBody = 32 << 20
+
+// get returns the body of the feed at u and the URL its relative links
+// resolve against. With a Cache, a stale copy is served at once while one
+// background request revalidates it.
+func (c *Client) get(ctx context.Context, u string, kind Kind) ([]byte, string, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	key := ""
-	if c.Cache != nil {
-		key = c.cacheKey(u)
-		if body, header, ok := c.Cache.Get(key); ok {
-			parsed, err := url.Parse(u)
-			if err != nil {
-				return nil, err
-			}
-			return &http.Response{
-				StatusCode:    http.StatusOK,
-				Status:        "200 OK",
-				Header:        header,
-				Body:          io.NopCloser(bytes.NewReader(body)),
-				ContentLength: int64(len(body)),
-				Request:       &http.Request{Method: http.MethodGet, URL: parsed},
-			}, nil
+	if c.Cache == nil {
+		if c.Offline {
+			return nil, "", ErrNotCached
 		}
+		e, err := c.fetch(ctx, u, kind, nil)
+		if err != nil {
+			return nil, "", err
+		}
+		return e.body, e.base, nil
 	}
+	key := c.cacheKey(u)
+	old := c.Cache.lookup(ctx, key)
+	if old != nil && !c.Refresh {
+		if c.Cache.now().After(old.expires()) {
+			c.Cache.background(key, func(ctx context.Context) (*cacheEntry, error) { return c.fetch(ctx, u, kind, old) })
+		}
+		return old.body, old.base, nil
+	}
+	if old == nil && c.Offline {
+		return nil, "", ErrNotCached
+	}
+	e, err := c.Cache.join(ctx, key, func() (*cacheEntry, error) { return c.fetch(ctx, u, kind, old) })
+	if err != nil {
+		if old != nil && ctx.Err() == nil {
+			// A refresh that fails keeps the copy we have.
+			return old.body, old.base, nil
+		}
+		return nil, "", err
+	}
+	return e.body, e.base, nil
+}
+
+// fetch downloads the feed at u, conditionally when old is set, and caches
+// the answer.
+func (c *Client) fetch(ctx context.Context, u string, kind Kind, old *cacheEntry) (*cacheEntry, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -94,32 +123,43 @@ func (c *Client) get(ctx context.Context, u string) (*http.Response, error) {
 	if c.Username != "" || c.Password != "" {
 		req.SetBasicAuth(c.Username, c.Password)
 	}
+	if old != nil {
+		kind = old.kind
+		if old.etag != "" {
+			req.Header.Set("If-None-Match", old.etag)
+		}
+		if old.lastModified != "" {
+			req.Header.Set("If-Modified-Since", old.lastModified)
+		}
+	}
 	resp, err := c.client().Do(req)
 	if err != nil {
 		return nil, err
 	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified && old != nil {
+		e := *old
+		e.fetched = c.Cache.now()
+		c.Cache.touch(ctx, &e)
+		return &e, nil
+	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		resp.Body.Close()
 		return nil, fmt.Errorf("opds: GET %s: %s: %s", u, resp.Status, strings.TrimSpace(string(body)))
 	}
-	if c.Cache != nil {
-		data, err := io.ReadAll(io.LimitReader(resp.Body, maxCachedBody+1))
-		if err != nil {
-			resp.Body.Close()
-			return nil, err
-		}
-		if len(data) <= maxCachedBody {
-			resp.Body.Close()
-			resp.Header.Del("Content-Length")
-			resp.Body = io.NopCloser(bytes.NewReader(data))
-			resp.ContentLength = int64(len(data))
-			c.Cache.Put(key, data, resp.Header)
-		} else {
-			resp.Body = &replayBody{Reader: io.MultiReader(bytes.NewReader(data), resp.Body), Closer: resp.Body}
-		}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedBody+1))
+	if err != nil {
+		return nil, err
 	}
-	return resp, nil
+	if len(body) > maxFeedBody {
+		return nil, fmt.Errorf("opds: GET %s: feed larger than %d bytes", u, maxFeedBody)
+	}
+	e := &cacheEntry{key: c.cacheKey(u), scope: c.Scope, base: resp.Request.URL.String(), body: body, etag: resp.Header.Get("ETag"), lastModified: resp.Header.Get("Last-Modified"), kind: kind}
+	if c.Cache != nil {
+		e.fetched = c.Cache.now()
+		c.Cache.put(ctx, e)
+	}
+	return e, nil
 }
 
 // Link is an atom:link.
@@ -235,6 +275,8 @@ type Entry struct {
 	ISBN string
 	// Updated is the entry's atom:updated.
 	Updated time.Time
+	// Feed is the URL of the feed page the entry was read from.
+	Feed string
 }
 
 // Acquisition is one downloadable format of an entry.
@@ -299,6 +341,7 @@ func parseFeed(base *url.URL, rf rawFeed) (*Feed, error) {
 
 func parseEntry(base *url.URL, re rawEntry) *Entry {
 	e := &Entry{
+		Feed:    base.String(),
 		ID:      re.ID,
 		Title:   strings.TrimSpace(re.Title),
 		Series:  strings.TrimSpace(firstNonEmpty(re.Series, re.BelongsTo, re.Collection)),
@@ -446,19 +489,23 @@ func resolve(base *url.URL, href string) string {
 	return base.ResolveReference(ref).String()
 }
 
-// GetFeed fetches and parses the feed at u, which must be absolute.
+// GetFeed fetches and parses the catalogue page at u, which must be absolute.
 func (c *Client) GetFeed(ctx context.Context, u string) (*Feed, error) {
-	resp, err := c.get(ctx, u)
+	return c.GetFeedKind(ctx, u, KindCatalog)
+}
+
+// GetFeedKind fetches and parses the feed at u, caching it as kind.
+func (c *Client) GetFeedKind(ctx context.Context, u string, kind Kind) (*Feed, error) {
+	body, baseURL, err := c.get(ctx, u, kind)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	base, err := url.Parse(resp.Request.URL.String())
+	base, err := url.Parse(baseURL)
 	if err != nil {
 		return nil, err
 	}
 	var rf rawFeed
-	dec := xml.NewDecoder(io.LimitReader(resp.Body, 32<<20))
+	dec := xml.NewDecoder(bytes.NewReader(body))
 	dec.Strict = false
 	if err := dec.Decode(&rf); err != nil {
 		return nil, fmt.Errorf("opds: parsing feed at %s: %w", u, err)
@@ -511,20 +558,19 @@ type openSearchDescription struct {
 // returns the search feed's URL. It discovers the template through the root
 // feed's rel="search" link, preferring templates that return Atom.
 func (c *Client) SearchTemplate(ctx context.Context, query string) (string, error) {
+	if u, err := url.Parse(c.CatalogURL); err == nil && knownSearch[u.Host] != "" {
+		return fillSearchTemplate(knownSearch[u.Host], query)
+	}
 	osdURL, err := c.SearchURL(ctx)
 	if err != nil {
 		return "", err
 	}
-	resp, err := c.get(ctx, osdURL)
+	body, _, err := c.get(ctx, osdURL, KindCatalog)
 	if err != nil {
-		if u, perr := url.Parse(c.CatalogURL); perr == nil && knownSearch[u.Host] != "" {
-			return fillSearchTemplate(knownSearch[u.Host], query)
-		}
 		return "", err
 	}
-	defer resp.Body.Close()
 	var osd openSearchDescription
-	dec := xml.NewDecoder(io.LimitReader(resp.Body, 1<<20))
+	dec := xml.NewDecoder(bytes.NewReader(body))
 	dec.Strict = false
 	if err := dec.Decode(&osd); err != nil {
 		return "", fmt.Errorf("opds: parsing OpenSearch description at %s: %w", osdURL, err)
@@ -563,7 +609,7 @@ func (c *Client) Search(ctx context.Context, query string) (*Feed, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.GetFeed(ctx, u)
+	return c.GetFeedKind(ctx, u, KindSearch)
 }
 
 // resolveTemplate makes a template URL absolute against the description URL.

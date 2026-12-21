@@ -32,21 +32,69 @@ func matchKey(e opds.Entry) string {
 	}
 	return strings.ToLower(strings.Join(strings.Fields(e.Title+" | "+author), " "))
 }
+
+// identity is the key an entry is stored and deduplicated under. A stub,
+// a navigation entry standing for one book, uses its link.
+func identity(e opds.Entry) string {
+	switch {
+	case e.ID != "":
+		return e.ID
+	case len(e.Acquisitions) > 0:
+		return e.Acquisitions[0].Href
+	case len(e.Navigation) > 0:
+		return e.Navigation[0].Href
+	}
+	return ""
+}
 func (s *Service) cache(ctx context.Context, p provider, e opds.Entry) (entryRow, error) {
 	raw, err := json.Marshal(e)
 	if err != nil {
 		return entryRow{}, err
 	}
-	id := e.ID
-	if id == "" && len(e.Acquisitions) > 0 {
-		id = e.Acquisitions[0].Href
-	}
+	id := identity(e)
 	if id == "" {
 		return entryRow{}, errors.New("store: entry has no identity")
 	}
 	row := entryRow{ID: entryID(p.ID, id), SourceID: p.ID, OwnerID: p.OwnerID, OpdsID: id, MatchKey: matchKey(e), Metadata: string(raw)}
-	_, err = s.DB.NewInsert().Model(&row).On("CONFLICT (id) DO UPDATE").Set("metadata = EXCLUDED.metadata").Set("match_key = EXCLUDED.match_key").Exec(ctx)
+	q := s.DB.NewInsert().Model(&row)
+	if len(e.Acquisitions) == 0 {
+		// A stub never overwrites the book it was completed into.
+		q = q.On("CONFLICT (id) DO NOTHING")
+	} else {
+		q = q.On("CONFLICT (id) DO UPDATE").Set("metadata = EXCLUDED.metadata").Set("match_key = EXCLUDED.match_key")
+	}
+	_, err = q.Exec(ctx)
 	return row, err
+}
+
+// complete returns the one book of a feed reached through from, the
+// navigation entry standing for it: gutenberg.org search results link one
+// feed per book. The book takes from's identity, so it keeps the ID its stub
+// card was shown under.
+func complete(f *opds.Feed, from *opds.Entry) (opds.Entry, bool) {
+	if from == nil {
+		return opds.Entry{}, false
+	}
+	var book []opds.Entry
+	for _, e := range mergeEditions(f.Entries) {
+		if len(e.Acquisitions) > 0 {
+			book = append(book, e)
+		}
+	}
+	title := func(e opds.Entry) string { return strings.ToLower(strings.Join(strings.Fields(e.Title), " ")) }
+	if len(book) != 1 || f.NextURL != "" || title(book[0]) != title(*from) {
+		return opds.Entry{}, false
+	}
+	book[0].ID = identity(*from)
+	return book[0], true
+}
+
+// bookLink reports whether a navigation entry may link to a single book's
+// feed: gutenberg.org's search results and sorted lists, both query URLs,
+// link a plain URL per book, while their query links lead to more lists
+// ("Authors", "Popular").
+func bookLink(from *opds.Entry, href string) bool {
+	return from != nil && strings.Contains(from.Feed, "?") && !strings.Contains(href, "?")
 }
 
 // mergeEditions folds entries of one feed that are the same book (same title
@@ -90,22 +138,35 @@ func mergeEditions(entries []opds.Entry) []opds.Entry {
 
 // walk visits acquisition entries once, traversing navigation feeds and next links.
 // Returning false stops early; the Store can fetch only enough results for its page.
-func walk(ctx context.Context, c *opds.Client, query string, visit func(opds.Entry) (bool, error)) error {
-	root, err := c.Root(ctx)
+// A shallow walk does not download book feeds missing from the cache: it
+// visits the navigation entry linking to it instead, a stub without
+// acquisitions, so the Store can show the page before the books' details.
+func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit func(opds.Entry) (bool, error)) error {
+	var root *opds.Feed
+	var err error
+	if query == "" {
+		root, err = c.Root(ctx)
+	} else {
+		root, err = c.Search(ctx, query)
+	}
 	if err != nil {
 		return err
 	}
-	if query != "" {
-		root, err = c.Search(ctx, query)
-		if err != nil {
-			return err
-		}
+	offline := *c
+	offline.Offline = true
+	type link struct {
+		url  string
+		from *opds.Entry // the navigation entry, nil for a next page
+	}
+	type step struct {
+		link
+		feed *opds.Feed // nil for a stub
 	}
 	seen := map[string]bool{c.CatalogURL: true}
 	entries := map[string]bool{}
-	queue := []*opds.Feed{root}
-	urls := []string{}
-	for len(queue) > 0 || len(urls) > 0 {
+	queue := []step{{feed: root}}
+	var links []link
+	for len(queue) > 0 || len(links) > 0 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -114,54 +175,88 @@ func walk(ctx context.Context, c *opds.Client, query string, visit func(opds.Ent
 			// book; fetch the next few in parallel, keeping their order. A
 			// broken link (gutenberg.org's author search answers 404) is
 			// skipped rather than hiding the rest of the catalog.
-			var batch []string
-			for len(urls) > 0 && len(batch) < 8 {
-				u := urls[0]
-				urls = urls[1:]
-				if !seen[u] {
-					seen[u] = true
-					batch = append(batch, u)
+			var batch []step
+			pick := func(take func(link) bool) {
+				var rest []link
+				for _, l := range links {
+					switch {
+					case len(batch) == 8 || !take(l):
+						rest = append(rest, l)
+					case !seen[l.url]:
+						seen[l.url] = true
+						batch = append(batch, step{link: l})
+					}
 				}
+				links = rest
 			}
-			feeds := make([]*opds.Feed, len(batch))
+			if shallow {
+				// Stubs answer at once; other links can wait for the details.
+				pick(func(l link) bool { return bookLink(l.from, l.url) })
+			}
+			if len(batch) == 0 {
+				pick(func(link) bool { return true })
+			}
+			ok := make([]bool, len(batch))
 			var wg sync.WaitGroup
-			for i, u := range batch {
-				wg.Go(func() { feeds[i], _ = c.GetFeed(ctx, u) })
+			for i := range batch {
+				wg.Go(func() {
+					b := &batch[i]
+					var err error
+					if shallow && bookLink(b.from, b.url) {
+						if b.feed, err = offline.GetFeed(ctx, b.url); errors.Is(err, opds.ErrNotCached) {
+							ok[i] = true
+							return
+						}
+					} else {
+						b.feed, err = c.GetFeed(ctx, b.url)
+					}
+					ok[i] = err == nil
+				})
 			}
 			wg.Wait()
-			for _, f := range feeds {
-				if f != nil {
-					queue = append(queue, f)
+			for i, b := range batch {
+				if ok[i] {
+					queue = append(queue, b)
 				}
 			}
 			continue
 		}
-		f := queue[0]
+		st := queue[0]
 		queue = queue[1:]
-		for _, e := range mergeEditions(f.Entries) {
-			if len(e.Acquisitions) > 0 {
-				key := e.ID
-				if key == "" {
-					key = e.Acquisitions[0].Href
-				}
+		var page []opds.Entry
+		if st.feed == nil {
+			page = []opds.Entry{*st.from}
+		} else if book, ok := complete(st.feed, st.from); ok {
+			c.SetKind(ctx, st.url, opds.KindBook)
+			page = []opds.Entry{book}
+		} else {
+			page = mergeEditions(st.feed.Entries)
+		}
+		for i := range page {
+			e := &page[i]
+			if len(e.Acquisitions) > 0 || st.feed == nil {
+				key := identity(*e)
 				if entries[key] {
 					continue
 				}
 				entries[key] = true
-				more, err := visit(e)
+				more, err := visit(*e)
 				if err != nil {
 					return err
 				}
 				if !more {
 					return nil
 				}
+				if st.feed == nil {
+					continue
+				}
 			}
-			for _, link := range e.Navigation {
-				urls = append(urls, link.Href)
+			for _, l := range e.Navigation {
+				links = append(links, link{l.Href, e})
 			}
 		}
-		if f.NextURL != "" {
-			urls = append([]string{f.NextURL}, urls...)
+		if st.feed != nil && st.feed.NextURL != "" {
+			links = append([]link{{url: st.feed.NextURL}}, links...)
 		}
 	}
 	return nil
@@ -175,7 +270,45 @@ func (s *Service) Add(ctx context.Context, userID, entry string, formatIndex int
 	if err != nil {
 		return ExternalBook{}, err
 	}
+	if e, err = s.fill(ctx, p, e, false); err != nil {
+		return ExternalBook{}, err
+	}
 	return s.publish(ctx, userID, p, e, formatIndex)
+}
+
+// fill completes a stub from its book's feed or, with refresh, reads the
+// entry again from its feed, and stores what it found. An entry missing from
+// the feed stays as it was.
+func (s *Service) fill(ctx context.Context, p provider, e opds.Entry, refresh bool) (opds.Entry, error) {
+	u, stub := e.Feed, len(e.Acquisitions) == 0 && len(e.Navigation) > 0
+	if stub {
+		u = e.Navigation[0].Href
+	} else if !refresh || u == "" {
+		return e, nil
+	}
+	c, err := s.client(p)
+	if err != nil {
+		return e, err
+	}
+	c.Refresh = refresh
+	f, err := c.GetFeed(ctx, u)
+	if err != nil {
+		return e, err
+	}
+	found, ok := complete(f, &e)
+	if ok && stub {
+		c.SetKind(ctx, u, opds.KindBook)
+	}
+	for _, m := range mergeEditions(f.Entries) {
+		if !ok && identity(m) == identity(e) {
+			found, ok = m, true
+		}
+	}
+	if !ok {
+		return e, nil
+	}
+	_, err = s.cache(ctx, p, found)
+	return found, err
 }
 func (s *Service) publish(ctx context.Context, userID string, p provider, e opds.Entry, formatIndex int) (ExternalBook, error) {
 	if formatIndex < 0 || formatIndex >= len(e.Acquisitions) {
@@ -266,7 +399,7 @@ func (s *Service) MirrorSource(ctx context.Context, sourceID string) error {
 	if err != nil {
 		return err
 	}
-	return walk(ctx, c, "", func(e opds.Entry) (bool, error) {
+	return walk(ctx, c, "", false, func(e opds.Entry) (bool, error) {
 		if _, err := s.cache(ctx, p, e); err != nil {
 			return false, err
 		}
@@ -279,6 +412,47 @@ func (s *Service) MirrorSource(ctx context.Context, sourceID string) error {
 		}
 		return true, nil
 	})
+}
+
+// Warm loads the first Store page of every catalogue and in-store source, so
+// the Store landing page never waits on a cold catalogue.
+func (s *Service) Warm(ctx context.Context) error {
+	var sources []Source
+	if err := s.DB.NewSelect().Model(&sources).Where("in_store = ?", true).Scan(ctx); err != nil {
+		return err
+	}
+	var catalogues []Catalogue
+	if err := s.DB.NewSelect().Model(&catalogues).Scan(ctx); err != nil {
+		return err
+	}
+	providers := make([]provider, 0, len(sources)+len(catalogues))
+	for _, p := range sources {
+		providers = append(providers, sourceProvider(p))
+	}
+	for _, p := range catalogues {
+		providers = append(providers, catalogueProvider(p))
+	}
+	var failures []error
+	for _, p := range providers {
+		c, err := s.client(p)
+		if err == nil {
+			n := 0
+			tctx, cancel := context.WithTimeout(ctx, time.Minute)
+			err = walk(tctx, c, "", false, func(e opds.Entry) (bool, error) {
+				n++
+				_, err := s.cache(tctx, p, e)
+				return n <= perPage, err
+			})
+			cancel()
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			failures = append(failures, fmt.Errorf("%s: %w", p.Name, err))
+		}
+	}
+	return errors.Join(failures...)
 }
 func (s *Service) MirrorAll(ctx context.Context) error {
 	var ids []string
