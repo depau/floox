@@ -22,19 +22,21 @@ export function quote(arg) {
 }
 
 /**
- * Runs the steps in order, starting at `from`. Throws SetupError for a step the tablet refused.
+ * Runs the steps in order, starting at `from`. Throws SetupError for a step the tablet refused;
+ * its step is "signature" when the app there has another signature, which only `replace` gets past.
  *
  * @param device { exec(command) => {output, exitCode}, push(path, bytes) }
  * @param options.apk      () => bytes of the companion APK, called only by the install step
  * @param options.server   this Floox server's address
  * @param options.code     pairing code
  * @param options.from     step to resume at, the install by default
+ * @param options.replace  uninstall the app that is on the tablet first
  * @param options.onStep   called with each step's name as it starts
  * @param options.sleep    (ms) => Promise
  */
-export async function setup(device, { apk, server, code, from = "install", onStep = () => {}, sleep }) {
+export async function setup(device, { apk, server, code, from = "install", replace = false, onStep = () => {}, sleep }) {
   const run = {
-    install: () => install(device, apk),
+    install: () => install(device, apk, replace),
     permissions: () => allowFiles(device),
     // When resuming here the launcher's freeze has already landed.
     unfreeze: () => unfreeze(device, sleep, from === "unfreeze" ? 0 : FREEZE_WAIT),
@@ -48,15 +50,20 @@ export async function setup(device, { apk, server, code, from = "install", onSte
   }
 }
 
-async function install(device, apk) {
+async function install(device, apk, replace) {
   await device.push(APK, await apk());
   let result;
   try {
+    if (replace) await device.exec(`pm uninstall ${PACKAGE}`); // a failure shows in the install
     result = await device.exec(`pm install -r ${APK}`);
   } finally {
     await device.exec(`rm -f ${APK}`).catch(() => {});
   }
-  if (result.exitCode !== 0 || !/^Success/m.test(result.output)) throw new SetupError("install", result.output.trim());
+  if (result.exitCode === 0 && /^Success/m.test(result.output)) return;
+  // The tablet has a newer app, which works with older servers too.
+  if (/INSTALL_FAILED_VERSION_DOWNGRADE/.test(result.output)) return;
+  const conflict = /INSTALL_FAILED_UPDATE_INCOMPATIBLE/.test(result.output);
+  throw new SetupError(conflict ? "signature" : "install", result.output.trim());
 }
 
 async function allowFiles(device) {

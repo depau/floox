@@ -68,6 +68,10 @@ function fail(step, error) {
   retry = step && adb ? () => run(step) : connect;
   if (kind === "busy" || kind === "denied") return show(kind);
   if (kind === "unfreeze") return show("frozen");
+  if (kind === "signature") {
+    retry = () => run("install", true);
+    return show("replace");
+  }
   const [title, text] = TEXTS[kind];
   document.getElementById("pair-usb-problem").textContent = title;
   document.getElementById("pair-usb-advice").textContent = text;
@@ -150,7 +154,7 @@ const tablet = {
     }),
 };
 
-async function run(from) {
+async function run(from, replace = false) {
   let step = from;
   const onStep = (name) => mark((step = name));
   hint(0);
@@ -158,7 +162,7 @@ async function run(from) {
   show("setup");
   try {
     const pairing = await issue();
-    await setup(tablet, { apk, sleep, from, onStep, server: pairing.server, code: pairing.code });
+    await setup(tablet, { apk, sleep, from, replace, onStep, server: pairing.server, code: pairing.code });
     await finish(await paired(pairing.statusURL));
   } catch (error) {
     fail(step, error);
@@ -228,7 +232,7 @@ async function finish(device) {
 
 function preview(state) {
   if (!root.querySelector(`[data-state="${CSS.escape(state)}"]`)) return false;
-  mark(state === "frozen" ? "unfreeze" : state === "failed" ? "install" : "pair");
+  mark(state === "frozen" ? "unfreeze" : state === "failed" || state === "replace" ? "install" : "pair");
   name("Note Air 2 Plus");
   hint(5_000);
   show(state);

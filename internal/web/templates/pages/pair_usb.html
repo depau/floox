@@ -95,6 +95,13 @@
 <div class="cable-actions"><button class="button" type="button" data-action="retry">Check again</button></div>
 </div>
 
+<div class="stack" data-state="replace" hidden>
+{{template "stepper" "setup"}}{{template "attention"}}
+<div><h2 tabindex="-1">Replace the app on the tablet?</h2><p class="cable-lead">The tablet has a different build of Floox Companion, and Android refuses to update one with the other.</p></div>
+<div class="stack cable-narrow"><aside class="notice">{{template "warning"}}<div><h3>What gets lost</h3><p>Replacing it erases the app's settings. If you unpair later, the tablet may go back to BOOX's default server instead of the one it used before. Books and notes stay.</p></div></aside></div>
+<div class="cable-actions"><button class="button" type="button" data-action="retry">Replace the app</button><a class="button button-link" href="/settings/devices">Cancel</a></div>
+</div>
+
 <div class="stack" data-state="failed" hidden>
 {{template "attention"}}
 <div><h2 tabindex="-1" id="pair-usb-problem">Setup stopped.</h2><p class="cable-lead" id="pair-usb-advice">Unplug the cable, plug it back in and try again.</p></div>

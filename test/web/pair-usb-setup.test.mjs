@@ -116,10 +116,31 @@ test("stops when file access is not granted", async () => {
   assert.ok(!tablet.ran("am start"));
 });
 
-test("reports a refused install and removes the file", async () => {
-  const output = "Failure [INSTALL_FAILED_VERSION_DOWNGRADE]\n";
+test("keeps a newer app and pairs with it", async () => {
+  const output = "Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected]\n";
   const tablet = new Tablet({ replies: { "pm install": { output, exitCode: 1 } } });
-  await assert.rejects(tablet.setup(), fails("install", /INSTALL_FAILED_VERSION_DOWNGRADE/));
+  await tablet.setup();
+  assert.ok(!tablet.ran("pm uninstall"));
+  assert.ok(tablet.ran("am start"));
+});
+
+test("uninstalls an app with another signature only when told to", async () => {
+  const output = "Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match]\n";
+  const tablet = new Tablet({ replies: { "pm install": { output, exitCode: 1 } } });
+  await assert.rejects(tablet.setup(), fails("signature", /signatures do not match/));
+  assert.ok(!tablet.ran("pm uninstall"));
+
+  tablet.replies = {};
+  tablet.log = [];
+  await tablet.setup({ replace: true });
+  assert.deepEqual(tablet.log.slice(0, 2), [`pm uninstall ${PACKAGE}`, `pm install -r ${APK}`]);
+  assert.ok(tablet.ran("am start"));
+});
+
+test("reports a refused install and removes the file", async () => {
+  const output = "Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]\n";
+  const tablet = new Tablet({ replies: { "pm install": { output, exitCode: 1 } } });
+  await assert.rejects(tablet.setup(), fails("install", /INSTALL_FAILED_INSUFFICIENT_STORAGE/));
   assert.equal(tablet.files.size, 0);
   assert.ok(!tablet.ran("appops"));
 });
