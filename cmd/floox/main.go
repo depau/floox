@@ -16,6 +16,7 @@ import (
 	"github.com/depau/floox/internal/gateway"
 	"github.com/depau/floox/internal/journal"
 	"github.com/depau/floox/internal/notes"
+	"github.com/depau/floox/internal/replicator"
 	"github.com/depau/floox/internal/store"
 	"github.com/depau/floox/internal/web"
 	"io"

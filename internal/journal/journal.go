@@ -89,8 +89,9 @@ var ErrUserNotFound = errors.New("journal: user not found")
 // the feed, the replicator (milestone 11) and Publish's own writes all go
 // through it.
 type Journal struct {
-	db *bun.DB
-	gw *gateway.Client
+	db   *bun.DB
+	gw   *gateway.Client
+	revs Revisions
 
 	mu        sync.Mutex
 	listeners []func(context.Context, Doc)

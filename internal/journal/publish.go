@@ -11,6 +11,18 @@ import (
 	"github.com/depau/floox/internal/gateway"
 )
 
+// Revisions stores documents in place of Sync Gateway; the replicator
+// (milestone 11) provides it. Current returns the live document with _id
+// and _rev, or nil when missing or deleted; Put writes doc (with the parent
+// _rev for an update) as a new revision and returns its rev.
+type Revisions interface {
+	Current(ctx context.Context, userID, docID string) (map[string]any, error)
+	Put(ctx context.Context, userID string, doc map[string]any) (string, error)
+}
+
+// UseRevisions makes Publish write through r instead of Sync Gateway.
+func (j *Journal) UseRevisions(r Revisions) { j.revs = r }
+
 // Publish writes a server-side document through the Sync Gateway admin
 // API under the given Floox user, on the user's channel and the channels of
 // each named database scope: scopes is a list of dbId suffixes such as
@@ -25,7 +37,8 @@ import (
 // with its current rev; a missing document is created. docID is forced as
 // _id, "user" and "dbId" are set from the arguments when absent, and
 // "updatedAt" is refreshed. The new rev is returned; the projection is
-// ingested immediately, not left for the next feed poll.
+// ingested immediately, not left for the next feed poll. With Revisions in
+// use (UseRevisions) the document is written there instead of the gateway.
 func (j *Journal) Publish(ctx context.Context, userID, docID string, body map[string]any, scopes ...string) (string, error) {
 	if userID == "" || docID == "" {
 		return "", errors.New("journal: user and doc id required")
@@ -44,8 +57,13 @@ func (j *Journal) Publish(ctx context.Context, userID, docID string, body map[st
 	}
 
 	var existing map[string]any
-	err = j.gw.Request(ctx, "GET", "/"+url.PathEscape(docID), nil, &existing)
+	if j.revs != nil {
+		existing, err = j.revs.Current(ctx, userID, docID)
+	} else {
+		err = j.gw.Request(ctx, "GET", "/"+url.PathEscape(docID), nil, &existing)
+	}
 	switch {
+	case err == nil && existing == nil:
 	case err == nil:
 		if rev, ok := existing["_rev"].(string); ok && rev != "" {
 			doc["_rev"] = rev
@@ -69,7 +87,12 @@ func (j *Journal) Publish(ctx context.Context, userID, docID string, body map[st
 	var ack struct {
 		Rev string `json:"rev"`
 	}
-	if err := j.gw.Request(ctx, "PUT", "/"+url.PathEscape(docID), doc, &ack); err != nil {
+	if j.revs != nil {
+		ack.Rev, err = j.revs.Put(ctx, userID, doc)
+	} else {
+		err = j.gw.Request(ctx, "PUT", "/"+url.PathEscape(docID), doc, &ack)
+	}
+	if err != nil {
 		return "", err
 	}
 	if ack.Rev == "" {
