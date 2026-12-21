@@ -408,7 +408,8 @@ The native variants above (download then adopt, or rewrite the shop record) stay
 - Store catalogues and a server-wide Google Translate key can come from the environment or the
   chart. Catalogues are named, not numbered, because books remember where they came from. They are
   locked in the UI and never become catalogue rows, but the Store's cache keeps links from their
-  feeds, like for any catalogue. A user's own Google key wins over the server's.
+  feeds, like for any catalogue. A user's own Google key wins over the server's. **Changed
+  2026-12-22:** with a server key, Google is on for everyone who didn't turn it off.
 - A mistake in these variables stops Floox at startup, naming the variable but not its value.
 - Library sources, kosync and the Onyx options stay per user.
 
@@ -551,7 +552,11 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
     adopts it when the user has none yet. **Extended 2026-12-22:** an account can have an ID before
     its first tablet, for example from adding a book on the web. While no other tablet is paired,
     Floox moves the whole library to the tablet's ID. When another tablet already uses the account,
-    the app stops before changing anything and asks whether to hide the notes;
+    the app stops before changing anything and asks whether to hide the notes. **Extended
+    2026-12-22:** it can also move them to the Floox account, on the tablet: the app marks them as
+    notes made while signed out, and BOOX takes those over at the next sign-in. Unpairing gives
+    them back to the account they came from. The first tablet still uses the server-side move,
+    which leaves its notes alone;
   - BOOX freezes every new app, so the notices say it *will* freeze it. Android blocks an app from
     leaving the freeze list by itself; the USB setup does it through ADB, for good. After pairing
     on the tablet, the app still shows the snowflake steps;
