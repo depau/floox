@@ -339,7 +339,11 @@ func (c *conn) proposeChanges(rq *blip.Message) {
 			out[i], last = 409, i
 		}
 	}
+	// LiteCore sends an empty change list as noreply to say it's caught up.
 	resp := rq.Response()
+	if resp == nil {
+		return
+	}
 	resp.Properties["maxHistory"] = strconv.Itoa(maxHistory)
 	_ = resp.SetJSONBody(out[:last+1])
 }
