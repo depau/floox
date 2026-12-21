@@ -57,6 +57,9 @@ type Grant struct {
 
 var ErrAuth = errors.New("invalid device capability")
 
+// errUIDTaken reports a well-formed native UID another Floox user already owns.
+var errUIDTaken = errors.New("native identity already owned")
+
 // TokenHash stores only the digest of long-lived capabilities.
 func TokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
@@ -88,12 +91,39 @@ type userRow struct {
 
 // EnsureUID assigns the user a boox_uid once; the returned value is never empty.
 func EnsureUID(ctx context.Context, db bun.IDB, userID string) (string, error) {
+	return ensureUID(ctx, db, userID, "")
+}
+
+// ensureUID adopts prefer as the user's boox_uid when the user has none yet
+// and no other user owns it; an empty prefer generates a fresh UID instead.
+func ensureUID(ctx context.Context, db bun.IDB, userID, prefer string) (string, error) {
 	uid, err := loadUID(ctx, db, userID)
 	if err != nil {
 		return "", err
 	}
 	if uid != "" {
 		return uid, nil
+	}
+	if prefer != "" {
+		owner, err := uidOwner(ctx, db, prefer)
+		if err != nil {
+			return "", err
+		}
+		if owner != "" {
+			return "", errUIDTaken
+		}
+		result, err := db.NewUpdate().Model((*userRow)(nil)).
+			Set("boox_uid = ?", prefer).
+			Where("id = ? AND (boox_uid IS NULL OR boox_uid = '')", userID).
+			Exec(ctx)
+		if err != nil {
+			return "", err
+		}
+		if n, _ := result.RowsAffected(); n == 1 {
+			return prefer, nil
+		}
+		// A concurrent enrollment of the same user won the assignment.
+		return loadUID(ctx, db, userID)
 	}
 	for attempt := 0; attempt < 5; attempt++ {
 		candidate := GeneratedUID()
@@ -126,12 +156,24 @@ func loadUID(ctx context.Context, db bun.IDB, userID string) (string, error) {
 	return row.BooxUID, err
 }
 
+// uidOwner returns the user id that owns uid, or "" when it is free.
+func uidOwner(ctx context.Context, db bun.IDB, uid string) (string, error) {
+	row := new(userRow)
+	err := db.NewSelect().Model(row).Column("id").Where("boox_uid = ?", uid).Limit(1).Scan(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return row.ID, err
+}
+
+// validNativeUID accepts exactly the account ID format Floox itself issues:
+// 24 lowercase hex characters.
 func validNativeUID(uid string) bool {
-	if len(uid) < 1 || len(uid) > 128 {
+	if len(uid) != 24 {
 		return false
 	}
 	for _, c := range uid {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
 			return false
 		}
 	}

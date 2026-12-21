@@ -159,22 +159,95 @@ func checkHex(s string) error {
 	return nil
 }
 
-func TestEnrollmentUIDMismatch(t *testing.T) {
-	s, userID := newTestService(t)
-	profile := enrollTest(t, s, userID, uuid.NewString())
-	uid := profile["nativeUid"].(string)
-	code, err := s.IssueCode(context.Background(), userID)
-	if err != nil {
-		t.Fatal(err)
+func TestEnrollmentNativeUID(t *testing.T) {
+	const (
+		tabletUID = "0123456789abcdef01234567"
+		otherUID  = "fedcba9876543210fedcba98"
+	)
+	type step struct {
+		nativeUID string
+		status    int
+		errorCode string
+		wantUID   string // "" checks only a 24-hex UID on success
 	}
-	w := request(t, s, "POST", "/api/v1/boox/enroll", map[string]string{
-		"code": code, "installationId": uuid.NewString(), "nativeDeviceId": "hint",
-		"nativeUid": "different-identity",
-	}, nil)
-	if w.Code != 409 {
-		t.Fatalf("mismatched nativeUid %d: %s", w.Code, w.Body.String())
+	cases := []struct {
+		name string
+		// otherOwns gives a second user otherUID before the steps run.
+		otherOwns bool
+		steps     []step
+	}{
+		{name: "adopt on first enrollment", steps: []step{{nativeUID: tabletUID, status: 200, wantUID: tabletUID}}},
+		{name: "second device same UID", steps: []step{
+			{nativeUID: tabletUID, status: 200, wantUID: tabletUID},
+			{nativeUID: tabletUID, status: 200, wantUID: tabletUID},
+			{nativeUID: "", status: 200, wantUID: tabletUID},
+		}},
+		{name: "different UID refused", steps: []step{
+			{nativeUID: tabletUID, status: 200, wantUID: tabletUID},
+			{nativeUID: otherUID, status: 409, errorCode: "native_identity_mismatch"},
+		}},
+		{name: "generated UID then tablet UID refused", steps: []step{
+			{nativeUID: "", status: 200},
+			{nativeUID: tabletUID, status: 409, errorCode: "native_identity_mismatch"},
+		}},
+		{name: "UID owned by another user", otherOwns: true, steps: []step{
+			{nativeUID: otherUID, status: 409, errorCode: "native_identity_taken"},
+			// The refusal left the user without a UID, so the tablet's own one is adopted.
+			{nativeUID: tabletUID, status: 200, wantUID: tabletUID},
+		}},
+		{name: "malformed uppercase", steps: []step{{nativeUID: "0123456789ABCDEF01234567", status: 400}}},
+		{name: "malformed short", steps: []step{{nativeUID: "0123456789abcdef", status: 400}}},
+		{name: "malformed non-hex", steps: []step{{nativeUID: "different-identity-xxxxxx", status: 400}}},
+		{name: "empty UID generates", steps: []step{{nativeUID: "", status: 200}}},
 	}
-	_ = uid
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, userID := newTestService(t)
+			if tc.otherOwns {
+				other, err := auth.AddUser(t.Context(), s.DB, "other@floox.test", "Other", false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = s.DB.ExecContext(t.Context(), `UPDATE users SET boox_uid = ? WHERE id = ?`, otherUID, other.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i, st := range tc.steps {
+				code, err := s.IssueCode(t.Context(), userID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				w := request(t, s, "POST", "/api/v1/boox/enroll", map[string]any{
+					"code": code, "installationId": uuid.NewString(), "nativeDeviceId": "hint",
+					"model": "NoteAir2P", "nativeUid": st.nativeUID, "preserveNativeIdentity": true,
+				}, nil)
+				if w.Code != st.status {
+					t.Fatalf("step %d: HTTP %d, want %d: %s", i, w.Code, st.status, w.Body.String())
+				}
+				var body map[string]any
+				if err = json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+					t.Fatal(err)
+				}
+				if st.errorCode != "" && body["error"] != st.errorCode {
+					t.Fatalf("step %d: error %v, want %q", i, body["error"], st.errorCode)
+				}
+				if st.status != 200 {
+					continue
+				}
+				stored, err := loadUID(t.Context(), s.DB, userID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				uid, _ := body["nativeUid"].(string)
+				if !validNativeUID(uid) || uid != stored {
+					t.Fatalf("step %d: profile uid %q, stored %q", i, uid, stored)
+				}
+				if st.wantUID != "" && uid != st.wantUID {
+					t.Fatalf("step %d: uid %q, want %q", i, uid, st.wantUID)
+				}
+			}
+		})
+	}
 }
 
 func TestAccountEndpoints(t *testing.T) {

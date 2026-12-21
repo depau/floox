@@ -74,6 +74,8 @@ var (
 
 // enroll implements PowerSync's redeem call. An empty nativeUid never fails
 // with 409: the user gets a generated boox_uid, whatever preserveNativeIdentity says.
+// A user without a boox_uid adopts the tablet's own account ID, unless another
+// user already owns it.
 func (s *Service) enroll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		reply(w, 405, map[string]string{"error": "method not allowed"})
@@ -100,6 +102,8 @@ func (s *Service) enroll(w http.ResponseWriter, r *http.Request) {
 			s.failure(w, "enroll", ErrAuth)
 		case errors.Is(err, errIdentityMismatch):
 			reply(w, 409, map[string]string{"error": "native_identity_mismatch"})
+		case errors.Is(err, errUIDTaken):
+			reply(w, 409, map[string]string{"error": "native_identity_taken"})
 		default:
 			s.failure(w, "enroll", err)
 		}
@@ -131,7 +135,7 @@ func (s *Service) redeem(r *http.Request, input enrollInput) (map[string]any, er
 		if n, _ := result.RowsAffected(); n != 1 {
 			return errCodeUsed
 		}
-		uid, err := EnsureUID(ctx, tx, code.UserID)
+		uid, err := ensureUID(ctx, tx, code.UserID, input.NativeUID)
 		if err != nil {
 			return err
 		}
