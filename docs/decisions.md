@@ -500,18 +500,22 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
 - **2026-12-21, ADB setup and serving the app:**
   - ADB setup grants every permission the app needs and unfreezes it when the tablet allows it;
     otherwise it shows the snowflake steps;
-  - Floox does not host the APK: the download link redirects to the GitHub release matching the
-    server's version, or the latest release when the version is unknown. The browser can't fetch
-    release files from another site, so the ADB page gets the same file through Floox.
+  - Floox does not host the APK: it fetches it from the GitHub release matching the server's
+    version (the `nightly` pre-release on nightly images) and serves it at `/companion.apk`. When
+    that file is missing, or the version is unknown, it uses the latest release instead, so the
+    app must stay compatible with older servers. (Revised the same day: a redirect first, then a
+    proxy, so a missing release can fall back.)
 - **2026-12-21, pairing pages and releases:**
   - the USB path is offered wherever the browser has WebUSB, phones included; the button is
     disabled only when WebUSB is missing (feature check, not a browser list);
   - BOOX tablets have no browser, so the on-tablet path first asks the user to install one
     (e.g. from Google Play);
-  - the short-address page also tells users who already have the app to open it and type the
-    code;
   - the companion's version is shown only when the server knows it;
   - links use `releases/latest/download/…`, so no GitHub API calls;
+  - the other device is never assumed to be a phone ("from this device"); the "already have the
+    app? type this code" hint is shown on that device's page, not on the tablet, whose link
+    already carries the code;
+  - the app's release key exists and is stored as repository secrets for CI;
   - CI builds the app; the release flow follows the same pattern as the owner's other app
     (nightly from `main`, tagged releases). The nightly Docker image points at the nightly app,
     chosen at build time;
