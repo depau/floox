@@ -146,7 +146,8 @@ controllers:
     strategy: Recreate # one replica: SQLite/local blobs, and background jobs must not run twice
     replicas: 1
     pod:
-      annotations: {{- toYaml $v.podAnnotations | nindent 8 }}
+      {{- /* restarts the pod between nightly charts, which share one moving image tag */}}
+      annotations: {{- toYaml (merge (dict "floox/chart-version" .Chart.Version) $v.podAnnotations) | nindent 8 }}
       labels: {{- toYaml $v.podLabels | nindent 8 }}
       securityContext: {{- include "floox.podSecurityContext" 65532 | nindent 8 }}
     containers:

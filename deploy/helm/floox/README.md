@@ -25,8 +25,8 @@ helm install floox oci://ghcr.io/depau/charts/floox --version 0.0.0-nightly.<n> 
 
 Nightlies sort below every release, and Helm skips them unless you ask for one. `--devel` instead
 of `--version` picks the newest chart of any kind: the latest nightly only while there is no
-release. All nightly charts use the same moving image tag, which is pulled whenever the pod starts:
-after upgrading from one nightly to another, run `kubectl rollout restart deploy/<fullname>`.
+release. All nightly charts use the same moving image tag; upgrading to another nightly chart
+restarts the pod, which pulls it again.
 
 From a checkout:
 
