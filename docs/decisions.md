@@ -271,7 +271,10 @@ not the shop. Shop downloads cannot become cloud books. So:
   Kavita library) or Floox's own uploads. Floox publishes every book in it as a cloud book, so
   every tablet lists it.
 - When a tablet opens a book, it fetches the OSS key. Floox streams the file from the source and
-  keeps no copy of external books.
+  keeps no copy of external books. **Changed 2026-12-21:** a book added from the Store is kept for
+  a day in the blob storage, so the tablet doesn't wait for a slow source a second time. Books
+  mirrored from a whole library source are still not copied. Downloads have no overall time limit;
+  they stop when the source is silent for 2 minutes.
 - Progress goes back to the source over kosync.
 - Books uploaded from a tablet (Upload source file) go to Floox's own storage. Forwarding them
   to the external source (for example Grimmory's bookdrop) is optional and later.
