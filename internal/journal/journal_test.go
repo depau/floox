@@ -309,3 +309,38 @@ func TestPublishShape(t *testing.T) {
 		t.Fatalf("updated projection = %+v", d)
 	}
 }
+
+// A library record alone is not enough for ksync: it syncs a document's data
+// (and finds its cloud file) after a commit point, and pulls on a message.
+func TestPublishLibraryAddsCommitAndMessage(t *testing.T) {
+	db, a, _ := fixture(t)
+	f := &fakeRevisions{docs: map[string]map[string]any{}}
+	j := New(db)
+	j.UseRevisions(f)
+	ctx := context.Background()
+	if _, err := j.Publish(ctx, a.ID, a.UID+"#cloud1", map[string]any{"uniqueId": "cloud1", "modeType": 4}, "READER_LIBRARY"); err != nil {
+		t.Fatal(err)
+	}
+	var commit, message map[string]any
+	for _, d := range f.docs {
+		switch {
+		case d["commitType"] != nil:
+			commit = d
+		case d["msgType"] != nil:
+			message = d
+		}
+	}
+	if commit == nil || commit["documentUniqueId"] != "cloud1" || commit["commitType"] != 4 || commit["dbId"] != a.UID+"-READER_LIBRARY" {
+		t.Fatalf("commit = %v", commit)
+	}
+	if message == nil || message["msgType"] != 6 || message["replicatorName"] != "READER_LIBRARY" || message["clusterLang"] != ClusterLang(a.UID) {
+		t.Fatalf("message = %v", message)
+	}
+	// Server messages carry the tablet's cluster, which ksync filters on.
+	if _, err := j.Publish(ctx, a.ID, "cfg", map[string]any{"msgType": 4}, "MESSAGE"); err != nil {
+		t.Fatal(err)
+	}
+	if f.docs["cfg"]["clusterLang"] != ClusterLang(a.UID) {
+		t.Fatalf("config clusterLang = %v", f.docs["cfg"]["clusterLang"])
+	}
+}

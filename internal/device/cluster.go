@@ -4,6 +4,8 @@ package device
 import (
 	"net/url"
 	"strings"
+
+	"github.com/depau/floox/internal/journal"
 )
 
 // ClusterConfig carries the hosts tablets are pointed at.
@@ -54,7 +56,7 @@ func (s *Service) Cluster(uid string) map[string]any {
 	for _, k := range []string{"ossNoteBucket", "ossDeprecatedBucket", "ossAIBucket", "ossLogBucket", "ossTestBucket"} {
 		o[k] = bucket
 	}
-	cluster := "powersync_" + uid[:16]
+	cluster := journal.ClusterLang(uid)
 	return map[string]any{
 		"clusterId": cluster, "lang": cluster, "name": "Floox", "region": "self-hosted",
 		"clusterHost": h, "ossConfig": o,

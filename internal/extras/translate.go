@@ -80,7 +80,7 @@ func translateDoc(userID, key string, active bool, secret string) (string, map[s
 		status = 1
 	}
 	content, _ := json.Marshal(map[string]string{"AppId": "", "SecretKey": secret})
-	return id, map[string]any{"uniqueId": id, "msgType": 4, "msgStatus": 0, "clusterLang": "floox", "type": 4,
+	return id, map[string]any{"uniqueId": id, "msgType": 4, "msgStatus": 0, "type": 4,
 		"configType": "translate", "key": key, "configStatus": status, "active": status,
 		"content": string(content), "createdAt": now()}
 }
