@@ -137,6 +137,8 @@ func mergeEditions(entries []opds.Entry) []opds.Entry {
 }
 
 // walk visits acquisition entries once, traversing navigation feeds and next links.
+// Without a query it also follows the sections feeds link themselves; on search
+// results those lead to books that do not match.
 // Returning false stops early; the Store can fetch only enough results for its page.
 // A shallow walk does not download book feeds missing from the cache: it
 // visits the navigation entry linking to it instead, a stub without
@@ -224,6 +226,7 @@ func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit
 		st := queue[0]
 		queue = queue[1:]
 		var page []opds.Entry
+		var sections []opds.Link
 		if st.feed == nil {
 			page = []opds.Entry{*st.from}
 		} else if book, ok := complete(st.feed, st.from); ok {
@@ -231,6 +234,9 @@ func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit
 			page = []opds.Entry{book}
 		} else {
 			page = mergeEditions(st.feed.Entries)
+			if query == "" {
+				sections = st.feed.Navigation
+			}
 		}
 		for i := range page {
 			e := &page[i]
@@ -254,6 +260,9 @@ func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit
 			for _, l := range e.Navigation {
 				links = append(links, link{l.Href, e})
 			}
+		}
+		for _, l := range sections {
+			links = append(links, link{url: l.Href})
 		}
 		if st.feed != nil && st.feed.NextURL != "" {
 			links = append([]link{{url: st.feed.NextURL}}, links...)

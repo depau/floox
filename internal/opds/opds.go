@@ -31,6 +31,7 @@ const (
 	relNext        = "next"
 	relSearch      = "search"
 	relSelf        = "self"
+	relSubsection  = "subsection"
 )
 
 // Client fetches OPDS feeds from one catalog with optional Basic auth.
@@ -313,6 +314,9 @@ type Feed struct {
 	TotalResults int
 	// SelfURL is the feed's rel="self" link, empty when absent.
 	SelfURL string
+	// Navigation contains the feed's own rel="subsection" links to other Atom
+	// feeds; a root feed may offer its sections this way, without entries.
+	Navigation []Link
 }
 
 func parseFeed(base *url.URL, rf rawFeed) (*Feed, error) {
@@ -331,6 +335,11 @@ func parseFeed(base *url.URL, rf rawFeed) (*Feed, error) {
 			f.SearchURL = abs
 		case relSelf:
 			f.SelfURL = abs
+		case relSubsection:
+			if strings.Contains(l.Type, "application/atom+xml") {
+				l.Href = abs
+				f.Navigation = append(f.Navigation, l)
+			}
 		}
 	}
 	for _, re := range rf.Entries {
@@ -399,7 +408,7 @@ func parseEntry(base *url.URL, re rawEntry) *Entry {
 				e.Thumbnail = abs
 			}
 		}
-		if strings.Contains(l.Type, "application/atom+xml") && (l.Rel == "" || l.Rel == "subsection") {
+		if strings.Contains(l.Type, "application/atom+xml") && (l.Rel == "" || l.Rel == relSubsection) {
 			l.Href = abs
 			e.Navigation = append(e.Navigation, l)
 		}

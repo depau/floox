@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/depau/floox/internal/opds"
 )
 
 // gutenberg is a synthetic catalogue shaped like gutenberg.org: search
@@ -107,6 +109,39 @@ func TestStoreShowsCardsBeforeBookFeeds(t *testing.T) {
 	before := g.books.Load()
 	if body = h.do("GET", "/store?q=walden&fragment=1", nil, h.cookie).Body.String(); strings.Contains(body, "skeleton") || g.books.Load() != before {
 		t.Fatalf("cached first fragment fetched %d book feeds: %s", g.books.Load()-before, body)
+	}
+}
+
+// A root feed may have no entries and link its sections itself.
+func TestWalkFollowsFeedSections(t *testing.T) {
+	const sections = `<link rel="search" type="application/opensearchdescription+xml" href="/osd.xml"/><link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=acquisition" title="Popular" href="/popular"/>`
+	book := func(id string) string {
+		return `<entry><id>` + id + `</id><title>` + id + `</title><link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/files/` + id + `.epub"/></entry>`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/opds":
+			fmt.Fprintf(w, acquisition, "root", sections)
+		case "/osd.xml":
+			fmt.Fprint(w, `<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/"><Url type="application/atom+xml" template="/search?q={searchTerms}"/></OpenSearchDescription>`)
+		case "/search":
+			fmt.Fprintf(w, acquisition, "results", sections+book("match"))
+		case "/popular": // links back to itself
+			fmt.Fprintf(w, acquisition, "popular", sections+book("popular-1")+book("popular-2"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	for query, want := range map[string]string{"": "popular-1 popular-2", "x": "match"} {
+		var got []string
+		err := walk(t.Context(), opds.New(srv.URL+"/opds", "", ""), query, false, func(e opds.Entry) (bool, error) {
+			got = append(got, e.Title)
+			return true, nil
+		})
+		if err != nil || strings.Join(got, " ") != want {
+			t.Errorf("query %q: got %q, want %q (%v)", query, got, want, err)
+		}
 	}
 }
 
