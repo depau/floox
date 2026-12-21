@@ -15,3 +15,20 @@ Floox is a reduced rebuild of
 [Aragonite Alexandria Server](https://github.com/jdkruzr/AragoniteAlexandriaServer) (Apache-2.0),
 and uses [PowerSync](https://github.com/jdkruzr/AragonitePowerSync) (Apache-2.0) to point the
 tablet at the server.
+
+## Running
+
+`deploy/compose/compose.yml` runs Floox with a bundled dex:
+
+```sh
+FLOOX_PUBLIC_URL=https://floox.example FLOOX_OIDC_CLIENT_SECRET=$(openssl rand -hex 32) \
+  docker compose -f deploy/compose/compose.yml up -d
+```
+
+Tablets replicate with Floox itself; no Sync Gateway or Couchbase is needed. To move a library
+from an existing Sync Gateway, run once:
+
+```sh
+floox import-gateway --gateway-admin-url http://sync-gateway:4985 --username Administrator \
+  --password … --database floox
+```
