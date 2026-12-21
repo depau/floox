@@ -11,6 +11,7 @@ import (
 	"github.com/depau/floox/internal/config"
 	"github.com/depau/floox/internal/db"
 	"github.com/depau/floox/internal/device"
+	"github.com/depau/floox/internal/extras"
 	"github.com/depau/floox/internal/gateway"
 	"github.com/depau/floox/internal/journal"
 	"github.com/depau/floox/internal/notes"
@@ -90,6 +91,7 @@ func run(args []string) error {
 		}
 		noteService := notes.Register(webServer, journalLoop, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), cfg.DataDir)
 		defer noteService.Close()
+		extras.Register(webServer, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), sealer, journalLoop)
 		if journalLoop != nil {
 			go func() {
 				ticker := time.NewTicker(time.Second)
