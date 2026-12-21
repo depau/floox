@@ -470,6 +470,16 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
   2. a Floox page in a Chromium browser on a computer, over WebUSB (ADB): explains how to
      enable USB debugging, installs the app, passes address and code, and applies the BOOX
      fixes (freezer, battery). ADB is for setup and repairs only.
+- **2026-12-21, follow-ups:**
+  - a tablet already signed in to an Onyx account keeps its account ID: Floox adopts it when
+    the user has none yet, so existing notebooks stay in the library;
+  - the BOOX freezer: setup asks the user to exempt the app in the BOOX freeze settings, and the
+    app warns while it is frozen; Floox never turns auto-freeze off device-wide;
+  - `http://` server addresses are accepted, with a warning;
+  - debug signing for now; the release key is decided before the first public release;
+  - UI mockups on the design canvas first (Pair, Paired, Needs attention), in the e-ink style of
+    the Store banners; the app lives in `companion/` in this repository so Floox serves the
+    matching APK.
 
 ### Optional, small, later
 
