@@ -269,7 +269,8 @@ func (s *Service) assetFile(w http.ResponseWriter, r *http.Request) {
 }
 
 // tabletFile serves template downloads; the random asset id is the capability,
-// since template downloads carry no account header.
+// since the notes app's downloader sends no account header (it adds only Basic
+// credentials, which template downloads never set).
 func (s *Service) tabletFile(w http.ResponseWriter, r *http.Request) {
 	var a asset
 	if err := s.db.NewSelect().Model(&a).Where("id = ? AND kind = 'template'", r.PathValue("id")).Scan(r.Context()); err != nil {
@@ -401,6 +402,40 @@ func (s *Service) resourceItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, 200, map[string]any{"result_code": 0, "data": map[string]any{"items": []any{}}})
+}
+
+// hubTemplates lists the user's templates for the Template Hub page's script,
+// each with the notes app's LibraryBean payload for native.downloadLibrary.
+// The page loads without credentials, so the script sends the bearer it reads
+// from native.getHeaders().
+func (s *Service) hubTemplates(w http.ResponseWriter, r *http.Request) {
+	userID, _, ok := s.tabletUser(r)
+	if !ok {
+		failure(w, 401)
+		return
+	}
+	var items []asset
+	if err := s.db.NewSelect().Model(&items).Where("user_id = ? AND kind = 'template'", userID).Order("created_at DESC", "id").Limit(200).Scan(r.Context()); err != nil {
+		failure(w, 503)
+		return
+	}
+	data := make([]any, 0, len(items))
+	for _, a := range items {
+		file := s.server.Config.PublicURL + "/api/v1/boox/files/" + a.ID
+		preview := ""
+		if a.Image() {
+			preview = file
+		}
+		title := []map[string]string{{"locale": "en", "value": a.Name}}
+		// Type 2 is a paper template; the app imports only TEMPLATE libraries of
+		// type 2 or 3. The attachment name is the downloaded file's name, and the
+		// md5 is checked after the download.
+		data = append(data, map[string]any{"name": a.Name, "meta": a.Meta(), "preview": preview, "format": a.Format,
+			"library": map[string]any{"id": a.ID, "name": a.Name, "type": 2, "resourceType": "TEMPLATE", "version": 1, "groupName": title,
+				"attachments": []any{map[string]any{"uniqueId": a.ID, "name": a.Name + "." + a.Format, "format": a.Format,
+					"value": file, "md5": a.MD5, "size": a.Bytes, "displayName": title}}}})
+	}
+	reply(w, 200, map[string]any{"data": data})
 }
 
 // templateHub is the notes app's Template Hub page, shown on the tablet.

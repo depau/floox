@@ -77,6 +77,7 @@ func Register(srv *web.Server, devices *device.Service, blobs blob.Store, sealer
 		web.Route{Pattern: "POST /api/v2/boox/resource/batchUpdate", Handler: tablet(s.resourceItems)},
 		web.Route{Pattern: "GET /api/v2/boox/user/template/{id}/attachment", Handler: tablet(s.resourceItems)},
 		web.Route{Pattern: "GET /api/v1/boox/template-hub", Handler: tablet(s.templateHub)},
+		web.Route{Pattern: "GET /api/v1/boox/template-hub/templates", Handler: tablet(s.hubTemplates)},
 		web.Route{Pattern: "GET /api/v1/boox/files/{id}", Handler: tablet(s.tabletFile)},
 		web.Route{Pattern: "GET /api/1/faqs/category/list", Handler: tablet(s.faqCategories)},
 		web.Route{Pattern: "GET /api/1/faqs", Handler: tablet(s.faqList)},

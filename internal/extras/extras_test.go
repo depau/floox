@@ -3,6 +3,8 @@ package extras
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"encoding/json"
 	"image"
 	"image/png"
@@ -14,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/depau/floox/internal/auth"
 	"github.com/depau/floox/internal/blob"
@@ -303,6 +306,81 @@ func TestTemplates(t *testing.T) {
 	}
 	if w := h.do("GET", u.Path, nil, "", -1, ""); w.Code != 404 {
 		t.Fatalf("deleted download: %d", w.Code)
+	}
+}
+
+func TestTemplateHub(t *testing.T) {
+	h := setup(t)
+	ctx := context.Background()
+	raw := pngBytes(t, 1404, 1872)
+	if w := h.upload("/settings/templates", 0, "file", "Lined.png", raw, map[string]string{"action": "upload"}, ""); w.Code != 303 {
+		t.Fatalf("upload: %d %s", w.Code, w.Body)
+	}
+	if w := h.upload("/settings/screensavers", 0, "file", "Ridge.png", raw, map[string]string{"action": "upload"}, ""); w.Code != 303 {
+		t.Fatalf("screensaver upload: %d %s", w.Code, w.Body)
+	}
+	expires := map[string]int64{"alice": time.Now().Add(time.Hour).UnixMilli(), "bob": time.Now().Add(-time.Hour).UnixMilli()}
+	for id, exp := range expires {
+		if _, err := h.s.db.NewUpdate().Table("devices").Set("bearer_hash = ?", device.TokenHash("tok-"+id)).Set("bearer_expires = ?", exp).Where("id = ?", "dev-"+id).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func(authorization string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/api/v1/boox/template-hub/templates", nil)
+		if authorization != "" {
+			r.Header.Set("Authorization", authorization)
+		}
+		w := httptest.NewRecorder()
+		h.handler.ServeHTTP(w, r)
+		return w
+	}
+
+	// The page loads without credentials on the tablet; the script fetches the list.
+	if w := h.do("GET", "/api/v1/boox/template-hub", nil, "", -1, ""); w.Code != 200 || !strings.Contains(w.Body.String(), "templatehub.js") || strings.Contains(w.Body.String(), "Lined") {
+		t.Fatalf("anonymous hub: %d", w.Code)
+	}
+	for _, auth := range []string{"", "Bearer ", "Bearer nope", "Bearer tok-bob"} {
+		if w := list(auth); w.Code != 401 {
+			t.Fatalf("%q: %d %s", auth, w.Code, w.Body)
+		}
+	}
+	// An authenticated device sees only its own user's templates.
+	if _, err := h.s.db.NewUpdate().Table("devices").Set("bearer_expires = ?", expires["alice"]).Where("id = ?", "dev-bob").Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if l := decode(t, list("Bearer tok-bob"))["data"].([]any); len(l) != 0 {
+		t.Fatalf("bob sees %v", l)
+	}
+	l := decode(t, list("Bearer tok-alice"))["data"].([]any)
+	if len(l) != 1 {
+		t.Fatalf("alice sees %v", l)
+	}
+	item := l[0].(map[string]any)
+	lib := item["library"].(map[string]any)
+	att := lib["attachments"].([]any)[0].(map[string]any)
+	sum := md5.Sum(raw)
+	if item["name"] != "Lined" || lib["resourceType"] != "TEMPLATE" || lib["type"] != 2.0 || att["name"] != "Lined.png" ||
+		att["md5"] != hex.EncodeToString(sum[:]) || att["size"] != float64(len(raw)) || att["format"] != "png" || att["uniqueId"] != lib["id"] {
+		t.Fatalf("item %v", item)
+	}
+	u, err := url.Parse(att["value"].(string))
+	if err != nil || u.Scheme != "https" || u.Host != "floox.test" {
+		t.Fatalf("attachment url %v", att["value"])
+	}
+
+	// The downloader sends no credentials: the asset's random id is the capability,
+	// and it opens templates only.
+	if w := h.do("GET", u.Path, nil, "", -1, ""); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), raw) {
+		t.Fatalf("download: %d", w.Code)
+	}
+	var screensaver string
+	if err := h.s.db.NewSelect().Table("extras_assets").Column("id").Where("kind = 'screensaver'").Scan(ctx, &screensaver); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{screensaver, randomID()} {
+		if w := h.do("GET", "/api/v1/boox/files/"+id, nil, "", -1, ""); w.Code != 404 {
+			t.Fatalf("%s: %d", id, w.Code)
+		}
 	}
 }
 
