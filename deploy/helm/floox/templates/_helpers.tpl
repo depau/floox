@@ -132,6 +132,7 @@ startup:
 global:
   nameOverride: {{ include "floox.name" . }}
   fullnameOverride: {{ $fn }}
+  createDefaultServiceAccount: false # Floox and dex don't call the Kubernetes API
 defaultPodOptions:
   imagePullSecrets: {{- toYaml $v.imagePullSecrets | nindent 4 }}
   nodeSelector: {{- toYaml $v.nodeSelector | nindent 4 }}
