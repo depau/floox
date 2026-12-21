@@ -1,0 +1,312 @@
+package eu.depau.floox.companion;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+public class PairingMachineTest {
+    static final String SERVER = "http://floox.test:18080";
+    static final String ONYX_UID = "aaaaaaaaaaaaaaaaaaaaaaaa";
+    static final String FLOOX_CLUSTER = "powersync_aaaaaaaaaaaaaaaa";
+    /** An unrelated marker entry with odd formatting: unpairing must restore these exact bytes. */
+    static final byte[] LAB_MARKER = ("[ {\"serverId\":\"lab\",\"lang\":\"lab\",\"name\":\"Lab\",\"region\":\"x\",\n"
+            + "   \"host\":{\"onyxHostBaseUrl\":\"https://lab.example\"},\"ossConfig\":{}} ]\n").getBytes(StandardCharsets.UTF_8);
+
+    @Rule public TemporaryFolder tmp = new TemporaryFolder();
+
+    /** A tablet on the stock "en" cluster, signed in to BOOX, sync on, with an unrelated marker entry. */
+    static final class World {
+        final FakeTablet tablet;
+        final FakeTablet.Floox floox;
+        final FakeTablet.MemoryStore store = new FakeTablet.MemoryStore();
+        final String clusterBefore;
+
+        World() throws Exception { this(true); }
+
+        World(boolean signedIn) throws Exception {
+            JSONObject stock = new JSONObject()
+                    .put("en", new JSONObject().put("clusterId", "en").put("lang", "en").put("name", "International").put("region", "us")
+                            .put("clusterHost", new JSONObject().put("onyxHostBaseUrl", "https://cloud.example")))
+                    .put("cn", new JSONObject().put("clusterId", "cn").put("lang", "zh").put("name", "China").put("region", "cn")
+                            .put("clusterHost", new JSONObject().put("onyxHostBaseUrl", "https://cloud.example.cn")));
+            tablet = new FakeTablet(stock, "en");
+            tablet.marker = LAB_MARKER.clone();
+            tablet.refreshClusters(); // ksync has merged the marker before
+            if (signedIn) tablet.account = new NativeBridge.Account(true, ONYX_UID, "en");
+            tablet.mutations = 0;
+            floox = new FakeTablet.Floox(tablet);
+            floox.codes.addAll(Arrays.asList("ABCD2345", "WXYZ7892", "HJKM3456"));
+            clusterBefore = NativeConfig.canonical(tablet.cluster);
+        }
+
+        PairingMachine machine() { return new PairingMachine(tablet, store, floox); }
+    }
+
+    static void assertPaired(World w) throws Exception {
+        PairingMachine.Status st = w.machine().status();
+        assertTrue(st.paired);
+        assertNull(st.operation);
+        assertEquals(SERVER, st.server);
+        assertTrue(st.insecure);
+        assertEquals(FLOOX_CLUSTER, w.tablet.cluster.getString("curClusterId"));
+        assertEquals(ONYX_UID, w.tablet.account.uid);
+        JSONObject flags = w.tablet.system.getJSONObject("configMap");
+        assertEquals("true", flags.getString(PairingMachine.NOTES));
+        assertEquals("true", flags.getString(PairingMachine.READER));
+        JSONArray marker = PairingMachine.parseMarker(w.tablet.marker);
+        int ours = 0;
+        for (int i = 0; i < marker.length(); i++) if (FLOOX_CLUSTER.equals(marker.getJSONObject(i).getString("serverId"))) ours++;
+        assertEquals(1, ours);
+    }
+
+    /** Back on the pre-pairing server list and marker bytes, with no Floox trace and no stored operation. */
+    static void assertBaseline(World w) throws Exception {
+        assertEquals(w.clusterBefore, NativeConfig.canonical(w.tablet.cluster));
+        assertArrayEquals(LAB_MARKER, w.tablet.marker);
+        assertTrue(w.tablet.ownedEverywhere().isEmpty());
+        assertNull(w.store.read(PairingMachine.STATE));
+        PairingMachine.Status st = w.machine().status();
+        assertFalse(st.paired);
+        assertNull(st.operation);
+        assertFalse(st.canUnpair);
+        assertFalse(EnrollmentProfile.owned(w.tablet.account.clusterId));
+    }
+
+    @Test
+    public void pairThenUnpairReturnsToBaseline() throws Exception {
+        World w = new World();
+        PairingMachine m = w.machine();
+        assertFalse(m.status().paired);
+        m.pair(SERVER, "abcd2345");
+        assertEquals(ONYX_UID, w.floox.lastBody.getString("nativeUid"));
+        assertTrue(w.floox.lastBody.getBoolean("preserveNativeIdentity"));
+        assertEquals("fake-device-1", w.floox.lastBody.getString("nativeDeviceId"));
+        assertPaired(w);
+        m.unpair();
+        assertBaseline(w);
+        // The Onyx account was signed out by the switch: only a hint, never a blocking state.
+        PairingMachine.Status st = m.status();
+        assertFalse(st.onyxSignedIn);
+        assertEquals("false", w.tablet.system.getJSONObject("configMap").getString(PairingMachine.NOTES));
+    }
+
+    @Test
+    public void crashAfterEveryPairStepThenResume() throws Exception {
+        int points = 0;
+        for (int n = 1; ; n++) {
+            World w = new World();
+            w.tablet.crashAt = n;
+            try {
+                w.machine().pair(SERVER, "ABCD2345");
+                break; // ran past the last native change without crashing
+            } catch (FakeTablet.Crash expected) {
+                points++;
+            }
+            w.tablet.crashAt = 0;
+            PairingMachine restarted = w.machine();
+            PairingMachine.Status st = restarted.status();
+            assertEquals("pair", st.operation);
+            assertFalse(st.paired);
+            assertTrue(st.canUnpair);
+            restarted.resume();
+            assertPaired(w);
+            restarted.unpair();
+            assertBaseline(w);
+        }
+        assertEquals(PairingMachine.PairStep.values().length, points);
+    }
+
+    @Test
+    public void crashAfterEveryPairStepThenUnpairReturnsToBaseline() throws Exception {
+        for (int n = 1; n <= PairingMachine.PairStep.values().length; n++) {
+            World w = new World();
+            w.tablet.crashAt = n;
+            assertThrows(FakeTablet.Crash.class, () -> w.machine().pair(SERVER, "ABCD2345"));
+            w.tablet.crashAt = 0;
+            w.machine().unpair();
+            assertBaseline(w);
+            if (w.tablet.account.loggedIn) {
+                // Interrupted before the switch: the BOOX account kept its sync settings.
+                assertEquals("true", w.tablet.system.getJSONObject("configMap").getString(PairingMachine.NOTES));
+            }
+        }
+    }
+
+    @Test
+    public void crashAfterEveryUnpairStepThenResume() throws Exception {
+        int points = 0;
+        for (int n = 1; ; n++) {
+            World w = new World();
+            w.machine().pair(SERVER, "ABCD2345");
+            w.tablet.crashAt = w.tablet.mutations + n;
+            try {
+                w.machine().unpair();
+                break;
+            } catch (FakeTablet.Crash expected) {
+                points++;
+            }
+            w.tablet.crashAt = 0;
+            PairingMachine restarted = w.machine();
+            assertEquals("unpair", restarted.status().operation);
+            if (n % 2 == 0) restarted.resume(); else restarted.unpair();
+            assertBaseline(w);
+        }
+        assertTrue("unpair crash points: " + points, points >= 5);
+    }
+
+    @Test
+    public void rePairOverLeftoverEntry() throws Exception {
+        World w = new World();
+        // A Floox entry left behind by an earlier install (data cleared): selected and signed in.
+        JSONObject stale = new JSONObject().put("serverId", FLOOX_CLUSTER).put("lang", FLOOX_CLUSTER).put("name", "Floox")
+                .put("region", "self-hosted").put("host", new JSONObject().put("onyxHostBaseUrl", "http://old.test")).put("ossConfig", new JSONObject());
+        JSONArray marker = new JSONArray(new String(LAB_MARKER, StandardCharsets.UTF_8)).put(stale);
+        w.tablet.marker = marker.toString().getBytes(StandardCharsets.UTF_8);
+        w.tablet.refreshClusters();
+        w.tablet.switchCluster(FLOOX_CLUSTER);
+        w.tablet.account = new NativeBridge.Account(true, ONYX_UID, FLOOX_CLUSTER);
+        w.tablet.mutations = 0;
+
+        PairingMachine m = w.machine();
+        PairingMachine.Status before = m.status();
+        assertFalse(before.paired);
+        assertTrue(before.flooxEntries);
+        assertTrue(before.canUnpair);
+
+        m.pair(SERVER, "ABCD2345");
+        assertPaired(w);
+        assertEquals(SERVER, w.tablet.cluster.getJSONObject("clusterMap").getJSONObject(FLOOX_CLUSTER)
+                .getJSONObject("clusterHost").getString("onyxHostBaseUrl"));
+
+        m.unpair();
+        assertTrue(w.tablet.ownedEverywhere().isEmpty());
+        assertEquals("en", w.tablet.cluster.getString("curClusterId"));
+        assertEquals(NativeConfig.canonical(new JSONArray(new String(LAB_MARKER, StandardCharsets.UTF_8))),
+                NativeConfig.canonical(PairingMachine.parseMarker(w.tablet.marker)));
+        assertNull(w.store.read(PairingMachine.STATE));
+    }
+
+    @Test
+    public void leftoverWithoutAnyStateCanBeUnpaired() throws Exception {
+        World w = new World();
+        new PairingMachine(w.tablet, w.store, w.floox).pair(SERVER, "ABCD2345");
+        w.store.records.clear(); // app data cleared while paired
+        PairingMachine m = w.machine();
+        PairingMachine.Status st = m.status();
+        assertFalse(st.paired);
+        assertTrue(st.canUnpair);
+        m.unpair();
+        // Without the saved baseline the marker is rewritten without Floox entries, not byte-restored.
+        assertEquals(w.clusterBefore, NativeConfig.canonical(w.tablet.cluster));
+        assertEquals(NativeConfig.canonical(new JSONArray(new String(LAB_MARKER, StandardCharsets.UTF_8))),
+                NativeConfig.canonical(PairingMachine.parseMarker(w.tablet.marker)));
+        assertTrue(w.tablet.ownedEverywhere().isEmpty());
+        assertFalse(m.status().canUnpair);
+    }
+
+    @Test
+    public void pairingAgainWhilePairedKeepsTheOriginalBaseline() throws Exception {
+        World w = new World();
+        PairingMachine m = w.machine();
+        m.pair(SERVER, "ABCD2345");
+        m.pair(SERVER, "WXYZ7892");
+        assertPaired(w);
+        assertEquals(2, w.floox.issued);
+        m.unpair();
+        assertBaseline(w);
+    }
+
+    @Test
+    public void ambiguousEnrollmentNeedsAFreshCode() throws Exception {
+        World w = new World();
+        w.floox.dropReplyOnce = true;
+        PairingMachine m = w.machine();
+        IOException e = assertThrows(IOException.class, () -> m.pair(SERVER, "ABCD2345"));
+        assertFalse(e instanceof FlooxApi.HttpStatus);
+        assertEquals(0, w.tablet.mutations);
+        assertThrows(PairingMachine.FreshCodeRequired.class, () -> m.pair(SERVER, "abcd2345"));
+        m.pair(SERVER, "WXYZ7892");
+        assertPaired(w);
+    }
+
+    @Test
+    public void wrongCodeAndIdentityConflictLeaveTheTabletAlone() throws Exception {
+        World w = new World();
+        FlooxApi.HttpStatus bad = assertThrows(FlooxApi.HttpStatus.class, () -> w.machine().pair(SERVER, "QQQQQQQQ"));
+        assertEquals(401, bad.status);
+        w.floox.uid = "bbbbbbbbbbbbbbbbbbbbbbbb"; // the Floox user already has another library identity
+        FlooxApi.HttpStatus conflict = assertThrows(FlooxApi.HttpStatus.class, () -> w.machine().pair(SERVER, "ABCD2345"));
+        assertEquals(409, conflict.status);
+        assertEquals(0, w.tablet.mutations);
+        assertEquals(w.clusterBefore, NativeConfig.canonical(w.tablet.cluster));
+    }
+
+    @Test
+    public void signedOutTabletGetsAGeneratedIdentity() throws Exception {
+        World w = new World(false);
+        w.machine().pair(SERVER, "ABCD2345");
+        assertEquals("", w.floox.lastBody.getString("nativeUid"));
+        assertFalse(w.floox.lastBody.getBoolean("preserveNativeIdentity"));
+        assertTrue(w.machine().status().paired);
+        assertEquals("0123456789abcdef01234567", w.tablet.account.uid);
+    }
+
+    @Test
+    public void removedInFlooxShowsRemovedAndUnpairs() throws Exception {
+        World w = new World();
+        PairingMachine m = w.machine();
+        m.pair(SERVER, "ABCD2345");
+        w.floox.status = 401;
+        PairingMachine.Status st = m.status();
+        assertTrue(st.removed);
+        assertTrue(st.canUnpair);
+        m.unpair();
+        assertBaseline(w);
+    }
+
+    @Test
+    public void unpairWithNothingToUndoChangesNothing() throws Exception {
+        World w = new World();
+        w.machine().unpair();
+        assertEquals(0, w.tablet.mutations);
+        assertTrue(w.tablet.account.loggedIn);
+    }
+
+    @Test
+    public void unpairingFromEveryStockSelectionFallsBackSensibly() throws Exception {
+        JSONObject map = new JSONObject().put("curClusterId", FLOOX_CLUSTER).put("clusterMap", new JSONObject()
+                .put("cn", new JSONObject()).put("jp", new JSONObject()).put(FLOOX_CLUSTER, new JSONObject()));
+        assertEquals("cn", PairingMachine.target(map, null));
+        map.getJSONObject("clusterMap").put("en", new JSONObject());
+        assertEquals("en", PairingMachine.target(map, null));
+        assertEquals("jp", PairingMachine.target(map, new JSONObject().put("clusterId", "jp")));
+        map.put("clusterMap", new JSONObject().put(FLOOX_CLUSTER, new JSONObject()));
+        assertThrows(IOException.class, () -> PairingMachine.target(map, null));
+    }
+
+    @Test
+    public void fileStoreReplacesRecordsAtomically() throws Exception {
+        StateStore s = new StateStore.FileStore(tmp.getRoot());
+        assertNull(s.read("pairing"));
+        s.write("pairing", new JSONObject().put("a", 1));
+        s.write("pairing", new JSONObject().put("a", 2));
+        assertEquals(2, s.read("pairing").getInt("a"));
+        assertEquals(1, tmp.getRoot().list().length);
+        s.delete("pairing");
+        assertNull(s.read("pairing"));
+        s.delete("pairing");
+    }
+}
