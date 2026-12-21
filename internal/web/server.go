@@ -71,6 +71,7 @@ func New(ctx context.Context, cfg config.Config, database *bun.DB, sealer *confi
 	s.Mux.Handle("GET /settings/account", s.Require(http.HandlerFunc(s.account)))
 	s.Mux.Handle("POST /settings/account", s.Require(http.HandlerFunc(s.saveAccount)))
 	s.Mux.Handle("POST /settings/account/delete", s.Require(http.HandlerFunc(s.deleteAccount)))
+	s.Mux.Handle("POST /settings/account/appearance", s.Require(http.HandlerFunc(s.saveAppearance)))
 	// The account menu's canonical short link reaches the account settings page.
 	s.Mux.Handle("GET /account", s.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/settings/account", 303) })))
 	s.Mux.Handle("GET /settings/users", s.Admin(http.HandlerFunc(s.users)))
@@ -147,6 +148,7 @@ func (s *Server) Page(r *http.Request, title, nav string, data any) *Page {
 		u := session.User
 		p.User = &UserView{ID: u.ID, Name: u.Name, Email: u.Email, IsAdmin: u.IsAdmin}
 		p.CSRF = session.CSRF
+		p.Theme = u.Appearance
 		if nav == "settings" || nav == "account" {
 			// The account page is also a settings tab, so it renders the tab
 			// navigation while the account button stays highlighted in the rail.

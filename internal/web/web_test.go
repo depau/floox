@@ -183,6 +183,22 @@ func TestExpiredSession(t *testing.T) {
 		t.Fatal("expired session not redirected")
 	}
 }
+func TestAppearance(t *testing.T) {
+	s, cookie, csrf := testServer(t, false)
+	s.Mux.Handle("GET /settings/account", s.Require(http.HandlerFunc(s.account)))
+	s.Mux.Handle("POST /settings/account/appearance", s.Require(http.HandlerFunc(s.saveAppearance)))
+	for _, tc := range []struct{ value, class string }{{"dark", "theme-dark"}, {"light", "theme-light"}, {"", "theme-system"}} {
+		if w := request(s, "POST", "/settings/account/appearance", url.Values{"csrf": {csrf}, "appearance": {tc.value}}, cookie); w.Code != 303 {
+			t.Fatalf("%q: %d %s", tc.value, w.Code, w.Body.String())
+		}
+		if w := request(s, "GET", "/settings/account", nil, cookie); !strings.Contains(w.Body.String(), `<html lang="en" class="`+tc.class+`">`) {
+			t.Fatalf("%q: no %s in %s", tc.value, tc.class, w.Body.String())
+		}
+	}
+	if w := request(s, "POST", "/settings/account/appearance", url.Values{"csrf": {csrf}, "appearance": {"sepia"}}, cookie); w.Code != 400 {
+		t.Fatalf("unknown appearance: %d", w.Code)
+	}
+}
 func TestUsersAndAccount(t *testing.T) {
 	s, cookie, csrf := testServer(t, true)
 	s.Mux.Handle("GET /settings/users", s.Admin(http.HandlerFunc(s.users)))

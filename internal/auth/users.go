@@ -22,6 +22,7 @@ type User struct {
 	OIDCSubject   string `bun:",nullzero"`
 	BooxUID       string `bun:",nullzero"`
 	UploadTarget  string `bun:",nullzero"`
+	Appearance    string // "", "light" or "dark"; "" follows the browser
 	CreatedAt     int64
 	UpdatedAt     int64
 }

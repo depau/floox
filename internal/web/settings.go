@@ -43,6 +43,20 @@ func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, status int,
 	p.Crumbs = []Crumb{{Label: "Account"}, {Label: UserFrom(r.Context()).Name}}
 	Render(w, status, "account", p)
 }
+func (s *Server) saveAppearance(w http.ResponseWriter, r *http.Request) {
+	appearance := r.PostForm.Get("appearance")
+	if appearance != "" && appearance != "light" && appearance != "dark" {
+		http.Error(w, "Unknown appearance.", 400)
+		return
+	}
+	user := UserFrom(r.Context())
+	user.Appearance = appearance
+	if _, err := s.DB.NewUpdate().Model(user).Column("appearance").WherePK().Exec(r.Context()); err != nil {
+		http.Error(w, "Could not save appearance.", 500)
+		return
+	}
+	http.Redirect(w, r, "/settings/account", 303)
+}
 func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request) {
 	if s.Dex == nil {
 		http.Error(w, "Your identity provider manages this account.", 403)
