@@ -32,7 +32,10 @@ func Purge(ctx context.Context, db *bun.DB, blobs blob.Store, dataDir string, de
 	}
 	// Every other per-user table cascades from users.
 	err := db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
-		for _, q := range []string{"DELETE FROM objects WHERE user_id = ?", "DELETE FROM store_entries WHERE owner_id = ?", "DELETE FROM users WHERE id = ?"} {
+		for _, q := range []string{"DELETE FROM objects WHERE user_id = ?", "DELETE FROM store_entries WHERE owner_id = ?",
+			// Cached feeds of the user's own sources, fetched with their credentials.
+			"DELETE FROM opds_cache WHERE scope IN (SELECT id FROM sources WHERE user_id = ?)",
+			"DELETE FROM users WHERE id = ?"} {
 			if _, err := tx.ExecContext(ctx, q, u.ID); err != nil {
 				return err
 			}
