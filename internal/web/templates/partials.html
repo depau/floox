@@ -4,7 +4,7 @@
 {{else}}<p class="muted">No books found.</p>{{end}}
 </section>
 {{if gt .Pager.Pages 1}}{{template "pager" .Pager}}{{end}}{{end}}{{end}}
-{{define "store-skeleton"}}<section class="page stack" aria-hidden="true"><div class="book-grid store-grid skeleton-grid">{{range 12}}<div class="book-card"><span class="cover skeleton"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span></div>{{end}}</div></section>{{end}}
+{{define "store-skeleton"}}<section class="page stack"><p class="loading" role="status"><span class="loading-bar" aria-hidden="true"></span>Loading catalogues…</p><div aria-hidden="true" class="book-grid store-grid skeleton-grid">{{range 12}}<div class="book-card"><span class="cover skeleton"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span></div>{{end}}</div></section>{{end}}
 
 {{define "rail"}}<aside class="rail" aria-label="Floox">
 <a class="rail-brand" href="/">Floox</a>

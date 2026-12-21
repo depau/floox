@@ -49,6 +49,45 @@ func (s *Service) cache(ctx context.Context, p provider, e opds.Entry) (entryRow
 	return row, err
 }
 
+// mergeEditions folds entries of one feed that are the same book (same title
+// and first author) into one, keeping the entry with the most formats and
+// adding the others' formats; gutenberg.org lists every book twice, with and
+// without images.
+func mergeEditions(entries []opds.Entry) []opds.Entry {
+	out := make([]opds.Entry, 0, len(entries))
+	at := map[string]int{}
+	for _, e := range entries {
+		if len(e.Acquisitions) == 0 {
+			out = append(out, e)
+			continue
+		}
+		key := matchKey(e)
+		i, ok := at[key]
+		if !ok {
+			at[key] = len(out)
+			out = append(out, e)
+			continue
+		}
+		base, other := out[i], e
+		if len(other.Acquisitions) > len(base.Acquisitions) {
+			base, other = other, base
+		}
+		have := map[string]bool{}
+		for _, a := range base.Acquisitions {
+			have[a.Href] = true
+		}
+		acq := append([]opds.Acquisition(nil), base.Acquisitions...)
+		for _, a := range other.Acquisitions {
+			if !have[a.Href] {
+				acq = append(acq, a)
+			}
+		}
+		base.Acquisitions = acq
+		out[i] = base
+	}
+	return out
+}
+
 // walk visits acquisition entries once, traversing navigation feeds and next links.
 // Returning false stops early; the Store can fetch only enough results for its page.
 func walk(ctx context.Context, c *opds.Client, query string, visit func(opds.Entry) (bool, error)) error {
@@ -99,7 +138,7 @@ func walk(ctx context.Context, c *opds.Client, query string, visit func(opds.Ent
 		}
 		f := queue[0]
 		queue = queue[1:]
-		for _, e := range f.Entries {
+		for _, e := range mergeEditions(f.Entries) {
 			if len(e.Acquisitions) > 0 {
 				key := e.ID
 				if key == "" {

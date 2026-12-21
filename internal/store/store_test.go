@@ -22,6 +22,7 @@ import (
 	"github.com/depau/floox/internal/dbtest"
 	"github.com/depau/floox/internal/device"
 	"github.com/depau/floox/internal/journal"
+	"github.com/depau/floox/internal/opds"
 	"github.com/depau/floox/internal/replicator"
 	"github.com/depau/floox/internal/web"
 )
@@ -266,5 +267,20 @@ func TestTabletBannerOpensEinkStore(t *testing.T) {
 	}
 	if w = h.do("GET", target, nil, nil); w.Code != http.StatusGone {
 		t.Fatalf("reused link = %d", w.Code)
+	}
+}
+
+func TestMergeEditionsFoldsSameBook(t *testing.T) {
+	a := func(h string) opds.Acquisition { return opds.Acquisition{Href: h} }
+	got := mergeEditions([]opds.Entry{
+		{ID: "urn:1:2", Title: "Walden", Authors: []string{"Thoreau"}, Acquisitions: []opds.Acquisition{a("noimages.epub")}},
+		{ID: "urn:2", Title: "Other", Authors: []string{"X"}, Acquisitions: []opds.Acquisition{a("other.epub")}},
+		{ID: "urn:1:3", Title: "Walden", Authors: []string{"Thoreau"}, Acquisitions: []opds.Acquisition{a("images.epub"), a("images.kf8"), a("noimages.epub")}},
+	})
+	if len(got) != 2 || got[0].ID != "urn:1:3" || got[1].ID != "urn:2" {
+		t.Fatalf("merged = %+v", got)
+	}
+	if n := len(got[0].Acquisitions); n != 3 || got[0].Acquisitions[0].Href != "images.epub" {
+		t.Fatalf("acquisitions = %+v", got[0].Acquisitions)
 	}
 }
