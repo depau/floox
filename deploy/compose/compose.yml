@@ -1,0 +1,44 @@
+services:
+  floox:
+    build:
+      context: ../..
+    image: ${FLOOX_IMAGE:-floox:local}
+    restart: unless-stopped
+    ports:
+      - "${FLOOX_BIND:-127.0.0.1:8080}:8080"
+    environment:
+      FLOOX_LISTEN: :8080
+      FLOOX_PUBLIC_URL: ${FLOOX_PUBLIC_URL:?Set FLOOX_PUBLIC_URL}
+      FLOOX_DATABASE_URL: ${FLOOX_DATABASE_URL:-sqlite:///var/lib/floox/floox.db}
+      FLOOX_DATA_DIR: /var/lib/floox
+      FLOOX_OIDC_ISSUER: ${FLOOX_PUBLIC_URL}/dex
+      FLOOX_OIDC_CLIENT_ID: floox
+      FLOOX_OIDC_CLIENT_SECRET: ${FLOOX_OIDC_CLIENT_SECRET:?Set FLOOX_OIDC_CLIENT_SECRET}
+      FLOOX_OIDC_INTERNAL_URL: http://dex:5556/dex
+      FLOOX_OIDC_PROVIDER_NAME: ${FLOOX_OIDC_PROVIDER_NAME:-}
+      FLOOX_DEX_GRPC_ADDR: dex:5557
+      FLOOX_DEX_PROXY_URL: http://dex:5556
+      FLOOX_BOOTSTRAP_ADMIN_EMAIL: ${FLOOX_BOOTSTRAP_ADMIN_EMAIL:-}
+    volumes:
+      - floox-data:/var/lib/floox
+    depends_on:
+      dex:
+        condition: service_healthy
+  dex:
+    image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+    command: ["dex", "serve", "/etc/dex/config.yaml.tmpl"]
+    restart: unless-stopped
+    environment:
+      FLOOX_PUBLIC_URL: ${FLOOX_PUBLIC_URL:?Set FLOOX_PUBLIC_URL}
+      FLOOX_OIDC_CLIENT_SECRET: ${FLOOX_OIDC_CLIENT_SECRET:?Set FLOOX_OIDC_CLIENT_SECRET}
+    volumes:
+      - ./dex.yaml.tmpl:/etc/dex/config.yaml.tmpl:ro
+      - dex-data:/var/dex
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5556/dex/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+volumes:
+  floox-data:
+  dex-data:

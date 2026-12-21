@@ -1,0 +1,6 @@
+.git
+.env
+*.env
+deploy/compose/dex.yaml
+floox
+coverage.out

@@ -1,0 +1,5 @@
+/floox
+.env
+*.env
+/deploy/compose/dex.yaml
+coverage.out

@@ -1,0 +1,18 @@
+issuer: {{ printf "%s/dex" (getenv "FLOOX_PUBLIC_URL") | quote }}
+storage:
+  type: sqlite3
+  config:
+    file: /var/dex/dex.db
+web:
+  http: 0.0.0.0:5556
+grpc:
+  addr: 0.0.0.0:5557
+enablePasswordDB: true
+oauth2:
+  skipApprovalScreen: true
+staticClients:
+  - id: floox
+    name: Floox
+    secret: {{ getenv "FLOOX_OIDC_CLIENT_SECRET" | quote }}
+    redirectURIs:
+      - {{ printf "%s/auth/callback" (getenv "FLOOX_PUBLIC_URL") | quote }}
