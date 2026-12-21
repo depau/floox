@@ -44,7 +44,11 @@ func Preview(p *Page, load Load) (image.Image, []string, error) {
 	}
 	return dc.Image(), warnings, nil
 }
-func drawTemplate(dc *gg.Context, raw []byte, load Load) error {
+
+// errRaster refuses a template that only draws on a raster canvas.
+var errRaster = errors.New("template needs a raster canvas")
+
+func drawTemplate(dc canvas, raw []byte, load Load) error {
 	var t struct {
 		DisplayFillColor int32
 		Properties       struct {
@@ -66,25 +70,38 @@ func drawTemplate(dc *gg.Context, raw []byte, load Load) error {
 	if m.Degree != 0 || t.Properties.UseFixedRatio {
 		return fmt.Errorf("This template layout is not supported yet.")
 	}
+	path := t.Properties.ImageAttr.RelativePath
+	name, svg, hasSVG := "", []byte(nil), false
+	if path == "" && t.Properties.LayoutType == "LayoutResVector" {
+		name = t.Properties.ResourceAttr.ResName
+		if t.Properties.ResourceAttr.AssetsResName != "" {
+			name = t.Properties.ResourceAttr.AssetsResName
+		}
+		name = name[strings.LastIndex(name, "/")+1:]
+		if name != "" {
+			var e error
+			svg, e = load("note/templateRes/" + name + ".svg")
+			hasSVG = e == nil
+		}
+	}
+	// SVG and image templates rasterise; refuse them before drawing anything.
+	g, raster := dc.(*gg.Context)
+	if !raster && (path != "" || hasSVG) {
+		return errRaster
+	}
 	if t.DisplayFillColor != 0 {
 		r, g, b, a := decodeARGB(t.DisplayFillColor)
 		dc.SetRGBA(r, g, b, a)
 		dc.DrawRectangle(0, 0, float64(dc.Width()), float64(dc.Height()))
 		dc.Fill()
 	}
-	path := t.Properties.ImageAttr.RelativePath
 	if path == "" {
 		if t.Properties.LayoutType == "LayoutResVector" {
-			name := t.Properties.ResourceAttr.ResName
-			if t.Properties.ResourceAttr.AssetsResName != "" {
-				name = t.Properties.ResourceAttr.AssetsResName
-			}
-			name = name[strings.LastIndex(name, "/")+1:]
 			if name == "" {
 				return nil
 			} // Native empty resource selection is plain paper.
-			if b, e := load("note/templateRes/" + name + ".svg"); e == nil {
-				return drawSVG(dc, b)
+			if hasSVG {
+				return drawSVG(g, svg)
 			}
 			return drawBuiltin(dc, name)
 		}
@@ -104,7 +121,7 @@ func drawTemplate(dc *gg.Context, raw []byte, load Load) error {
 		return fmt.Errorf("The template image has not arrived or failed verification.")
 	}
 	if strings.HasSuffix(strings.ToLower(path), ".svg") {
-		return drawSVG(dc, b)
+		return drawSVG(g, b)
 	}
 	config, _, e := image.DecodeConfig(bytes.NewReader(b))
 	if e != nil || config.Width <= 0 || config.Height <= 0 || int64(config.Width)*int64(config.Height) > 20e6 {
@@ -114,10 +131,10 @@ func drawTemplate(dc *gg.Context, raw []byte, load Load) error {
 	if e != nil {
 		return fmt.Errorf("Template image is unreadable.")
 	}
-	dc.Push()
-	defer dc.Pop()
-	dc.Scale(float64(dc.Width())/float64(config.Width), float64(dc.Height())/float64(config.Height))
-	dc.DrawImage(img, 0, 0)
+	g.Push()
+	defer g.Pop()
+	g.Scale(float64(g.Width())/float64(config.Width), float64(g.Height())/float64(config.Height))
+	g.DrawImage(img, 0, 0)
 	return nil
 }
 

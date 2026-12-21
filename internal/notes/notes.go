@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -34,6 +36,7 @@ func Register(srv *web.Server, j *journal.Journal, devices *device.Service, blob
 	srv.Register(web.RailItem{Key: "notes", Label: "Notes", URL: "/notes"},
 		web.Route{Pattern: "GET /notes", Handler: srv.Require(http.HandlerFunc(s.list))},
 		web.Route{Pattern: "GET /notes/{id}", Handler: srv.Require(http.HandlerFunc(s.viewer))},
+		web.Route{Pattern: "GET /notes/{id}/download.pdf", Handler: srv.Require(http.HandlerFunc(s.download))},
 		web.Route{Pattern: "GET /notes/{id}/pages/{file}", Handler: srv.Require(http.HandlerFunc(s.image))})
 	return s
 }
@@ -53,9 +56,10 @@ type thumb struct {
 	Current    bool
 }
 type notebook struct {
-	Title, Image string
-	Thumbs       []thumb
-	Pager        web.Pager
+	Title, Image, Download string
+	Thumbs                 []thumb
+	Pager                  web.Pager
+	PDFBackground          bool
 }
 
 func pageNumber(r *http.Request) int {
@@ -226,6 +230,8 @@ func (s *Service) viewer(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(n.ids) > 0 {
 		data.Image = imageURL(n.id, current, 936, n.version)
+		data.Download = base + "/download.pdf"
+		data.PDFBackground = page.HasPDFBackground(n.meta, n.ids, n.keys, n.load)
 	}
 	for i := range n.ids {
 		data.Thumbs = append(data.Thumbs, thumb{Number: i + 1, URL: base + "?page=" + strconv.Itoa(i+1), Image: imageURL(n.id, i+1, 468, n.version), Current: i+1 == current})
@@ -279,6 +285,69 @@ func (s *Service) image(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("ETag", `"`+n.version+`"`)
 	http.ServeContent(w, r, file, info.ModTime(), f)
 }
+
+// download answers the notebook as one PDF; background=0 leaves out page
+// backgrounds. The PDF is written to a temporary file so the renderer is
+// free again before a slow client has read it.
+func (s *Service) download(w http.ResponseWriter, r *http.Request) {
+	n, err := s.snapshot(r.Context(), web.UserFrom(r.Context()).ID, r.PathValue("id"))
+	if err == nil && len(n.ids) == 0 {
+		err = sql.ErrNoRows
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if err = os.MkdirAll(s.root, 0700); err != nil {
+		http.Error(w, "Could not create the PDF.", 500)
+		return
+	}
+	f, err := os.CreateTemp(s.root, ".export-*.pdf")
+	if err != nil {
+		http.Error(w, "Could not create the PDF.", 500)
+		return
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	s.renderMu.Lock()
+	err = page.WritePDF(f, n.meta, n.ids, n.keys, n.load, r.URL.Query().Get("background") != "0")
+	s.renderMu.Unlock()
+	var size int64
+	if err == nil {
+		size, err = f.Seek(0, io.SeekCurrent)
+	}
+	if err == nil {
+		_, err = f.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		http.Error(w, "Could not create the PDF.", 503)
+		return
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename(n.meta.Title) + ".pdf"}))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	io.Copy(w, f)
+}
+
+// filename keeps a title usable as a file name on any system.
+func filename(title string) string {
+	name := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(`/\:*?"<>|`, r) {
+			return '_'
+		}
+		return r
+	}, strings.TrimSpace(title))
+	if runes := []rune(name); len(runes) > 100 {
+		name = string(runes[:100])
+	}
+	name = strings.Trim(name, ". ")
+	if name == "" {
+		return "Notebook"
+	}
+	return name
+}
+
 func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		http.NotFound(w, r)

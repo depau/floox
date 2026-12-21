@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"net/url"
 	"path"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/depau/floox/internal/device"
@@ -38,6 +41,7 @@ func Register(srv *web.Server, j *journal.Journal, devices *device.Service) *Ser
 		web.Route{Pattern: "GET /library/{id}", Handler: srv.Require(http.HandlerFunc(s.book))},
 		web.Route{Pattern: "POST /library/{id}", Handler: srv.Require(http.HandlerFunc(s.change))},
 		web.Route{Pattern: "GET /library/{id}/download", Handler: srv.Require(http.HandlerFunc(s.download))},
+		web.Route{Pattern: "GET /library/{id}/annotations.md", Handler: srv.Require(http.HandlerFunc(s.annotations))},
 		web.Route{Pattern: "GET /library/{id}/cover", Handler: srv.Require(http.HandlerFunc(s.coverImage))})
 	s.server = srv
 	return s
@@ -186,6 +190,100 @@ func (s *Service) marks(ctx context.Context, userID, book, mode string, page int
 		out = append(out, mark{Quote: text(m, "quote"), Note: text(m, "note"), Title: text(m, "title"), Meta: meta})
 	}
 	return out, total, rows.Err()
+}
+
+// annotations answers the book's highlights, notes and bookmarks as
+// Markdown, in page order.
+func (s *Service) annotations(w http.ResponseWriter, r *http.Request) {
+	ctx, user := r.Context(), web.UserFrom(r.Context()).ID
+	b, err := s.get(ctx, user, r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT body FROM docs WHERE user_id = ? AND parent = ? AND "+s.live("docs", "1", "2"), user, b.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	defer rows.Close()
+	var marks []map[string]any
+	for rows.Next() {
+		var raw string
+		if err = rows.Scan(&raw); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		m, err := decode([]byte(raw))
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		marks = append(marks, m)
+	}
+	if err = rows.Err(); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	at := func(m map[string]any) int64 {
+		if t := number(m, "createdAt"); t > 0 {
+			return t
+		}
+		return number(m, "updatedAt")
+	}
+	sort.SliceStable(marks, func(i, j int) bool {
+		if a, b := number(marks[i], "pageNumber"), number(marks[j], "pageNumber"); a != b {
+			return a < b
+		}
+		return at(marks[i]) < at(marks[j])
+	})
+	meta := func(m map[string]any, first string) string {
+		var parts []string
+		for _, p := range []string{first, text(m, "chapter")} {
+			if p != "" && (len(parts) == 0 || parts[0] != p) {
+				parts = append(parts, p)
+			}
+		}
+		if p := text(m, "pageNumber"); p != "" {
+			parts = append(parts, "p. "+p)
+		}
+		if t := at(m); t > 0 {
+			parts = append(parts, time.UnixMilli(t).Format("2 Jan 2006"))
+		}
+		return strings.Join(parts, " · ")
+	}
+	var out, bookmarks strings.Builder
+	fmt.Fprintf(&out, "# %s\n\n", b.Title)
+	if b.Author != "" {
+		fmt.Fprintf(&out, "%s\n\n", b.Author)
+	}
+	highlights := false
+	for _, m := range marks {
+		if text(m, "modeType") == "2" {
+			fmt.Fprintf(&bookmarks, "- %s\n", meta(m, text(m, "title")))
+			continue
+		}
+		if !highlights {
+			out.WriteString("## Highlights\n\n")
+			highlights = true
+		}
+		if q := strings.TrimSpace(text(m, "quote")); q != "" {
+			fmt.Fprintf(&out, "> %s\n\n", strings.ReplaceAll(q, "\n", "\n> "))
+		}
+		if n := strings.TrimSpace(text(m, "note")); n != "" {
+			fmt.Fprintf(&out, "%s\n\n", n)
+		}
+		if line := meta(m, ""); line != "" {
+			fmt.Fprintf(&out, "*%s*\n\n", line)
+		}
+	}
+	if bookmarks.Len() > 0 {
+		fmt.Fprintf(&out, "## Bookmarks\n\n%s", bookmarks.String())
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": strings.NewReplacer("/", "_", "\\", "_").Replace(b.Title) + ".md"}))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	io.WriteString(w, out.String())
 }
 
 func (s *Service) change(w http.ResponseWriter, r *http.Request) {

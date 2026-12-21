@@ -15,7 +15,7 @@ func tp(mat *booxMatrix, x, y float64) (float64, float64) {
 	return mat.transformPoint(x, y)
 }
 
-func renderGeometric(dc *gg.Context, s *Shape) {
+func renderGeometric(dc canvas, s *Shape) {
 	if s.BoundingRect == nil {
 		return // no geometry data
 	}

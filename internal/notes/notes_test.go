@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -21,7 +23,9 @@ import (
 	"github.com/depau/floox/internal/device"
 	"github.com/depau/floox/internal/journal"
 	"github.com/depau/floox/internal/page/fixturegen"
+	pb "github.com/depau/floox/internal/page/proto"
 	"github.com/depau/floox/internal/web"
+	"google.golang.org/protobuf/proto"
 )
 
 type harness struct {
@@ -283,6 +287,89 @@ func TestFiftyPageNotebookLatency(t *testing.T) {
 		t.Logf("%s median %s", target, durations[2])
 		if durations[2] >= 300*time.Millisecond {
 			t.Fatalf("median %s exceeds 300ms", durations[2])
+		}
+	}
+}
+
+// onePagePDF is a one-page PDF with one thick black line.
+func onePagePDF() []byte {
+	content := "20 w 0 0 m 1404 936 l S\n"
+	objs := []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 1404 1872] /Contents 4 0 R >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%sendstream", len(content), content),
+	}
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.7\n")
+	var xref strings.Builder
+	for i, o := range objs {
+		fmt.Fprintf(&xref, "%010d 00000 n \n", b.Len())
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	start := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n%strailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(objs)+1, xref.String(), len(objs)+1, start)
+	return b.Bytes()
+}
+
+func TestNotebookPDF(t *testing.T) {
+	h := setup(t)
+	h.ingest(t, 7, 3)
+	ctx := context.Background()
+	pdfPages := regexp.MustCompile(`/Type\s*/Page[^s]`)
+	download := func(query string) *httptest.ResponseRecorder {
+		t.Helper()
+		got := h.get("/notes/fixture-7/download.pdf"+query, 0)
+		if got.Code != 200 || got.Header().Get("Content-Type") != "application/pdf" || !bytes.HasPrefix(got.Body.Bytes(), []byte("%PDF-")) {
+			t.Fatalf("download%s: %d %s", query, got.Code, got.Header().Get("Content-Type"))
+		}
+		if n := len(pdfPages.FindAll(got.Body.Bytes(), -1)); n != 3 {
+			t.Fatalf("download%s: %d pages", query, n)
+		}
+		return got
+	}
+	got := download("")
+	if d := got.Header().Get("Content-Disposition"); d != `attachment; filename="Fixture Notebook 7.pdf"` {
+		t.Fatalf("disposition %q", d)
+	}
+	if body := h.get("/notes/fixture-7", 0).Body.String(); !strings.Contains(body, "/notes/fixture-7/download.pdf") || strings.Contains(body, "without background") {
+		t.Fatal("viewer: want one download, no background choice")
+	}
+	// Draw the second page over a PDF.
+	n, err := h.notes.snapshot(ctx, "alice", "fixture-7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages, err := proto.Marshal(&pb.VirtualPageList{Proto: []*pb.VirtualPage{
+		{PageId: "p1", OrderIndex: 0}, {PageId: "p3", OrderIndex: 2},
+		{PageId: "p2", OrderIndex: 1, ContentType: "import_pdf", ContentRelativePath: "document/fixture-7/bg.pdf", ContentPageId: `{"pageIndex":0}`},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, raw := range map[string][]byte{"bg.pdf": onePagePDF(), "virtual/page/pb/v1": pages} {
+		if err = h.devices.PutObject(ctx, "alice", n.prefix+key, "", raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if body := h.get("/notes/fixture-7", 0).Body.String(); !strings.Contains(body, "/notes/fixture-7/download.pdf?background=0") {
+		t.Fatal("viewer: no background choice")
+	}
+	with, without := download(""), download("?background=0")
+	if with.Body.Len() <= without.Body.Len() {
+		t.Fatalf("background adds nothing: %d <= %d bytes", with.Body.Len(), without.Body.Len())
+	}
+	for _, path := range []string{"/notes/fixture-7/download.pdf", "/notes/nope/download.pdf"} {
+		if got := h.get(path, 1); got.Code != 404 {
+			t.Fatalf("%s for bob: %d", path, got.Code)
+		}
+	}
+}
+
+func TestFilename(t *testing.T) {
+	for title, want := range map[string]string{"": "Notebook", " ../a/b: c?.": "_a_b_ c_", "Ünïcode \x00x": "Ünïcode _x"} {
+		if got := filename(title); got != want {
+			t.Errorf("filename(%q) = %q, want %q", title, got, want)
 		}
 	}
 }

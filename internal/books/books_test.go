@@ -433,3 +433,26 @@ func TestTabletUploadLandsOrForwards(t *testing.T) {
 		t.Fatalf("forwarded = %v", forwarded)
 	}
 }
+
+func TestAnnotationsMarkdown(t *testing.T) {
+	h := setup(t)
+	h.ingest("w1", map[string]any{"modeType": 4, "title": "Walden", "authors": "Henry David Thoreau", "status": 0, "fetchSource": 0})
+	const jan1, jan2 = 1767268800000, 1767355200000 // noon UTC
+	h.ingest("hl1", map[string]any{"modeType": 1, "documentId": "w1", "quote": "I went to the woods.", "chapter": "Where I Lived", "pageNumber": 90, "createdAt": jan1, "status": 0})
+	h.ingest("hl2", map[string]any{"modeType": 1, "documentId": "w1", "quote": "Simplify,\nsimplify.", "note": "Thoreau's motto.", "chapter": "Economy", "pageNumber": 12, "createdAt": jan2, "status": 0})
+	h.ingest("bm1", map[string]any{"modeType": 2, "documentId": "w1", "title": "Economy", "pageNumber": 3, "createdAt": jan1, "status": 0})
+	if page := h.get(0, "/library/w1").Body.String(); !strings.Contains(page, "/library/w1/annotations.md") {
+		t.Fatal("book page has no annotations download")
+	}
+	got := h.get(0, "/library/w1/annotations.md")
+	want := "# Walden\n\nHenry David Thoreau\n\n## Highlights\n\n" +
+		"> Simplify,\n> simplify.\n\nThoreau's motto.\n\n*Economy · p. 12 · 2 Jan 2026*\n\n" +
+		"> I went to the woods.\n\n*Where I Lived · p. 90 · 1 Jan 2026*\n\n" +
+		"## Bookmarks\n\n- Economy · p. 3 · 1 Jan 2026\n"
+	if got.Code != 200 || got.Body.String() != want || got.Header().Get("Content-Disposition") != `attachment; filename=Walden.md` {
+		t.Fatalf("%d %q\n%s", got.Code, got.Header().Get("Content-Disposition"), got.Body.String())
+	}
+	if got := h.get(1, "/library/w1/annotations.md"); got.Code != 404 {
+		t.Fatalf("bob: %d", got.Code)
+	}
+}

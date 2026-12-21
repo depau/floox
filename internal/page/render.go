@@ -32,13 +32,47 @@ const shapeMarker = 15
 // count isn't stored: type 24 is always the firmware's default pentagon.
 var polygonSides = map[int32]int{24: 5, 27: 6}
 
+// canvas is the part of gg.Context the vector shapes draw with; the PDF
+// export implements it with PDF path objects.
+type canvas interface {
+	Width() int
+	Height() int
+	Scale(x, y float64)
+	SetRGB(r, g, b float64)
+	SetRGBA(r, g, b, a float64)
+	SetLineWidth(w float64)
+	SetLineCap(c gg.LineCap)
+	SetLineJoin(j gg.LineJoin)
+	SetDash(dashes ...float64)
+	MoveTo(x, y float64)
+	LineTo(x, y float64)
+	QuadraticTo(x1, y1, x2, y2 float64)
+	ClosePath()
+	ClearPath()
+	DrawCircle(x, y, r float64)
+	DrawLine(x1, y1, x2, y2 float64)
+	DrawRectangle(x, y, w, h float64)
+	Stroke()
+	Fill()
+	FillPreserve()
+	Push()
+	Pop()
+}
+
 func renderShape(dc *gg.Context, s *Shape) {
+	if s.ShapeType == shapeMarker && s.UnderContent {
+		renderMarker(dc, s)
+	} else {
+		drawShape(dc, s)
+	}
+}
+
+// drawShape draws every vector shape but an under-content marker.
+func drawShape(dc canvas, s *Shape) {
 	if s.ShapeType == 37 {
 		renderFill(dc, s)
 	} else if s.ShapeType == 40 {
 		renderUniversal(dc, s)
-	} else if s.ShapeType == shapeMarker && s.UnderContent {
-		renderMarker(dc, s)
 	} else if scribbleTypes[s.ShapeType] {
 		renderScribble(dc, s)
 	} else if geometricTypes[s.ShapeType] {
@@ -52,7 +86,7 @@ func renderShape(dc *gg.Context, s *Shape) {
 // within a stroke is averaged away rather than drawn segment by segment:
 // the preview keeps the stroke's overall weight, which reads as the same
 // handwriting at a fraction of the raster work.
-func renderScribble(dc *gg.Context, s *Shape) {
+func renderScribble(dc canvas, s *Shape) {
 	if len(s.Points) == 0 {
 		return // AC2.7: skip shapes with empty/insufficient point data
 	}
@@ -107,7 +141,7 @@ func pressureToWidth(pressure, thickness float64, ps penStyle) float64 {
 }
 
 // Native fills store pairs of opposite corners, not pressure-sensitive ink.
-func renderFill(dc *gg.Context, s *Shape) {
+func renderFill(dc canvas, s *Shape) {
 	dc.Push()
 	defer dc.Pop()
 	dc.ClearPath()

@@ -3,14 +3,13 @@ package page
 
 import (
 	"fmt"
-	"github.com/fogleman/gg"
 	"math"
 	"strings"
 )
 
 // These are procedural equivalents of simple native stationery, not bundled
 // firmware artwork. Unknown resource names remain explicit unsupported content.
-func drawBuiltin(dc *gg.Context, name string) error {
+func drawBuiltin(dc canvas, name string) error {
 	color := false
 	if strings.HasPrefix(name, "cfa_") {
 		color = true
@@ -107,7 +106,7 @@ func drawBuiltin(dc *gg.Context, name string) error {
 	}
 	return nil
 }
-func drawProcedural(dc *gg.Context, kind string, spacing, left, top, right, bottom float64, color int32, width float64) error {
+func drawProcedural(dc canvas, kind string, spacing, left, top, right, bottom float64, color int32, width float64) error {
 	if kind != "LayoutFittedHorizontalLine" && kind != "LayoutFittedVerticalLine" && kind != "LayoutFittedGrid" {
 		return fmt.Errorf("This procedural template is not supported yet.")
 	}

@@ -73,19 +73,36 @@ func backgroundFor(meta Metadata, id string, keys []string, load Load) (*Backgro
 	}
 	return bg, nil
 }
-func drawBackground(dc *gg.Context, p *Page, load Load) error {
-	if p.Background != nil && (p.Background.Kind == "pdf" || p.Background.Kind == "import_pdf") {
-		raw, e := load(p.Background.Path)
-		if e != nil && strings.HasPrefix(p.Background.Path, "resource/data/") {
-			// PDF templates are stored with the notebook's templates, though the
-			// page still names them as a resource.
-			raw, e = load("note/templateRes/" + path.Base(p.Background.Path))
+
+// isPDF reports whether the page is drawn over a page of a PDF.
+func (b *Background) isPDF() bool {
+	return b != nil && (b.Kind == "pdf" || b.Kind == "import_pdf")
+}
+
+func (b *Background) loadPDF(load Load) ([]byte, error) {
+	raw, e := load(b.Path)
+	if e != nil && strings.HasPrefix(b.Path, "resource/data/") {
+		// PDF templates are stored with the notebook's templates, though the
+		// page still names them as a resource.
+		raw, e = load("note/templateRes/" + path.Base(b.Path))
+	}
+	return raw, e
+}
+
+// drawBackground draws the page's PDF page (on a raster canvas only) or its
+// template.
+func drawBackground(dc canvas, p *Page, load Load) error {
+	if p.Background.isPDF() {
+		g, ok := dc.(*gg.Context)
+		if !ok {
+			return errRaster
 		}
+		raw, e := p.Background.loadPDF(load)
 		if e != nil {
 			p.Notices = append(p.Notices, "The page PDF has not arrived; the page is drawn without its background.")
 			return nil
 		}
-		if e = drawPDF(dc, raw, p.Background.Index); e != nil {
+		if e = drawPDF(g, raw, p.Background.Index); e != nil {
 			p.Notices = append(p.Notices, e.Error()+"; the page is drawn without its background.")
 		}
 		return nil

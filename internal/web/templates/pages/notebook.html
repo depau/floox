@@ -1,5 +1,5 @@
 {{define "content"}}{{$p := .Data.Pager}}
-<header class="page-header">{{template "heading" .}}</header>
+<header class="page-header">{{template "heading" .}}{{with .Data.Download}}<div class="actions"><a class="button button-secondary" href="{{.}}" download>{{template "icon" "download"}}Download PDF</a>{{if $.Data.PDFBackground}}<a class="button button-link" href="{{.}}?background=0" download>PDF without background</a>{{end}}</div>{{end}}</header>
 {{if .Data.Image}}<section class="page viewer" aria-label="Notebook page">
 {{if $p.PrevURL}}<a class="button button-secondary" href="{{$p.PrevURL}}">{{template "icon" "left"}}Previous</a>{{else}}<span class="button button-secondary" aria-disabled="true">{{template "icon" "left"}}Previous</span>{{end}}
 <figure class="stack"><div class="notebook-page"><img src="{{.Data.Image}}" alt="Page {{$p.Page}} of {{.Data.Title}}"></div><figcaption class="meta">Page {{$p.Page}} of {{$p.Pages}}</figcaption></figure>

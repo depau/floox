@@ -116,19 +116,34 @@ func (s *Service) cachePath(n snapshot, id string, width int) string {
 	return filepath.Join(s.root, n.user, n.meta.UniqueID, id+"@"+strconv.Itoa(width)+".png")
 }
 
-// ensure renders both supported widths once, then atomically publishes the version.
-func (s *Service) ensure(n snapshot, id string) error {
-	s.renderMu.Lock()
-	defer s.renderMu.Unlock()
+// cached reports whether both widths of the page's current version are on
+// disk. Files are published atomically, so no lock is needed.
+func (s *Service) cached(n snapshot, id string) bool {
 	filename := s.cachePath(n, id, 468)
 	version, err := os.ReadFile(filename + ".version")
-	if err == nil && string(version) == n.version {
-		if _, e := os.Stat(filename); e == nil {
-			if _, e = os.Stat(s.cachePath(n, id, 936)); e == nil {
-				return nil
-			}
-		}
+	if err != nil || string(version) != n.version {
+		return false
 	}
+	if _, err = os.Stat(filename); err != nil {
+		return false
+	}
+	_, err = os.Stat(s.cachePath(n, id, 936))
+	return err == nil
+}
+
+// ensure renders both supported widths once, then atomically publishes the
+// version. Cache hits skip the lock, so a notebook PDF being written does
+// not hold up pages already rendered.
+func (s *Service) ensure(n snapshot, id string) error {
+	if s.cached(n, id) {
+		return nil
+	}
+	s.renderMu.Lock()
+	defer s.renderMu.Unlock()
+	if s.cached(n, id) {
+		return nil
+	}
+	filename := s.cachePath(n, id, 468)
 	pg, _, err := page.ShapePage(n.meta, id, n.keys, n.load)
 	if err != nil {
 		return err

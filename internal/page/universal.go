@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-
-	"github.com/fogleman/gg"
 )
 
 type feature struct {
@@ -236,7 +234,7 @@ func parseFeatures(features []feature, depth int, budget *int) ([]featurePath, e
 	}
 	return out, nil
 }
-func renderUniversal(dc *gg.Context, s *Shape) {
+func renderUniversal(dc canvas, s *Shape) {
 	mat := parseMatrix(s.MatrixValues)
 	for _, p := range s.Features {
 		if len(p.Points) == 0 {

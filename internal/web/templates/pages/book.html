@@ -13,6 +13,7 @@
 <form method="post" action="{{$d.URL}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="remove"><button class="button button-link" type="submit">Remove from library</button></form>
 </div>
 <section class="stack book-marks"><div class="section-head"><h2>Highlights &amp; bookmarks</h2><p class="meta">{{$d.HighlightCount}} highlights · {{$d.BookmarkCount}} bookmarks</p></div>
+{{if or $d.HighlightCount $d.BookmarkCount}}<p><a class="button button-secondary" href="{{$d.URL}}/annotations.md" download>{{template "icon" "download"}}Download annotations</a></p>{{end}}
 {{if $d.Highlights}}<div><ul class="list marks">{{range $d.Highlights}}<li class="list-row"><div class="stack"><blockquote>{{if .Quote}}{{.Quote}}{{else}}{{.Title}}{{end}}</blockquote>{{if .Note}}<p class="actions"><span class="tag">Note</span>{{.Note}}</p>{{end}}<p class="meta">{{.Meta}}</p></div></li>{{end}}</ul>
 <div class="list-footer"><p class="meta">Showing {{len $d.Highlights}} of {{$d.HighlightCount}}</p>{{if gt $d.HighlightPager.Pages 1}}{{template "pager" $d.HighlightPager}}{{end}}</div></div>{{end}}
 {{if $d.Bookmarks}}<div><h3 class="section-label rule-below">Bookmarks · {{$d.BookmarkCount}}</h3><ul class="list marks">{{range $d.Bookmarks}}<li class="list-row"><div class="actions">{{template "icon" "bookmark"}}<div><strong>{{.Title}}</strong><p class="meta">{{.Meta}}</p></div></div></li>{{end}}</ul>{{if gt $d.BookmarkPager.Pages 1}}<div class="list-footer">{{template "pager" $d.BookmarkPager}}</div>{{end}}</div>{{end}}
