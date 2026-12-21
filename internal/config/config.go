@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -49,6 +51,11 @@ type Config struct {
 	AIModel   string
 
 	OnyxBaseURL string
+
+	// Catalogues are the Store catalogues set by the environment.
+	Catalogues []Catalogue
+	// GoogleTranslateKey serves users who turn Google on without their own key.
+	GoogleTranslateKey string
 
 	S3Endpoint  string
 	S3AccessKey string
@@ -92,6 +99,8 @@ func Load() (Config, error) {
 
 		OnyxBaseURL: env("FLOOX_ONYX_BASE_URL", DefaultOnyxBaseURL),
 
+		GoogleTranslateKey: strings.TrimSpace(os.Getenv("FLOOX_GOOGLE_TRANSLATE_API_KEY")),
+
 		S3Endpoint:          strings.TrimSpace(os.Getenv("FLOOX_S3_ENDPOINT")),
 		S3AccessKey:         strings.TrimSpace(os.Getenv("FLOOX_S3_ACCESS_KEY")),
 		S3Region:            strings.TrimSpace(os.Getenv("FLOOX_S3_REGION")),
@@ -99,6 +108,10 @@ func Load() (Config, error) {
 		S3Prefix:            strings.TrimSpace(strings.Trim(os.Getenv("FLOOX_S3_PREFIX"), "/")),
 		S3BucketLookupDNS:   os.Getenv("FLOOX_S3_BUCKET_LOOKUP") == "dns",
 		S3DownloadsRedirect: os.Getenv("FLOOX_S3_DOWNLOADS") == "redirect",
+	}
+	var err error
+	if cfg.Catalogues, err = catalogues(os.Environ()); err != nil {
+		return Config{}, err
 	}
 	secretFile := strings.TrimSpace(os.Getenv("FLOOX_S3_SECRET_KEY_FILE"))
 	cfg.S3SecretKey = strings.TrimSpace(os.Getenv("FLOOX_S3_SECRET_KEY"))
@@ -156,6 +169,43 @@ func Load() (Config, error) {
 		cfg.DatabaseURL = u.String()
 	}
 	return cfg, nil
+}
+
+// Catalogue is a Store catalogue set by FLOOX_CATALOGUE_<KEY>_URL, _NAME,
+// _USERNAME and _PASSWORD. Its ID comes from the key: books remember it.
+type Catalogue struct{ ID, Name, URL, Username, Password string }
+
+func catalogues(environ []string) ([]Catalogue, error) {
+	const prefix = "FLOOX_CATALOGUE_"
+	byKey := map[string]*Catalogue{}
+	for _, variable := range environ {
+		name, value, _ := strings.Cut(variable, "=")
+		rest, ok := strings.CutPrefix(name, prefix)
+		if value = strings.TrimSpace(value); !ok || value == "" {
+			continue
+		}
+		i := max(strings.LastIndexByte(rest, '_'), 0)
+		key, field := rest[:i], strings.TrimPrefix(rest[i:], "_")
+		c := byKey[key]
+		if c == nil {
+			c = &Catalogue{ID: "env-" + strings.ToLower(key), Name: key}
+		}
+		target := map[string]*string{"URL": &c.URL, "NAME": &c.Name, "USERNAME": &c.Username, "PASSWORD": &c.Password}[field]
+		if key == "" || target == nil {
+			return nil, fmt.Errorf("config: %s is not a catalogue setting: use %s<KEY>_URL, _NAME, _USERNAME or _PASSWORD", name, prefix)
+		}
+		*target, byKey[key] = value, c
+	}
+	var out []Catalogue
+	for _, key := range slices.Sorted(maps.Keys(byKey)) {
+		c := byKey[key]
+		// Not url.Parse's error: it repeats the URL, which can hold a key.
+		if u, err := url.Parse(c.URL); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return nil, fmt.Errorf("config: %s%s_URL must be an http(s) URL", prefix, key)
+		}
+		out = append(out, *c)
+	}
+	return out, nil
 }
 
 // DexMode reports whether a bundled dex manages passwords.

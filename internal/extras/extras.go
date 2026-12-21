@@ -30,13 +30,14 @@ const statementUpdatedAt = "1735689600000"
 type publishFunc func(ctx context.Context, userID, docID string, body map[string]any, scopes ...string) (string, error)
 
 type Service struct {
-	db      *bun.DB
-	server  *web.Server
-	devices *device.Service
-	sealer  *config.Sealer
-	publish publishFunc
-	onyx    *url.URL
-	ai      bool
+	googleKey string // the server's Google Translate key, "" without one
+	db        *bun.DB
+	server    *web.Server
+	devices   *device.Service
+	sealer    *config.Sealer
+	publish   publishFunc
+	onyx      *url.URL
+	ai        bool
 }
 
 // Register wires the extras' settings pages, help and tablet endpoints.
@@ -44,7 +45,7 @@ func Register(srv *web.Server, devices *device.Service, blobs blob.Store, sealer
 	if devices == nil {
 		devices = &device.Service{DB: srv.DB, Objects: blobs}
 	}
-	s := &Service{db: srv.DB, server: srv, devices: devices, sealer: sealer, ai: srv.Config.AIBaseURL != ""}
+	s := &Service{db: srv.DB, server: srv, devices: devices, sealer: sealer, ai: srv.Config.AIBaseURL != "", googleKey: srv.Config.GoogleTranslateKey}
 	devices.Backups = s.listBackups
 	if j != nil {
 		s.publish = j.Publish

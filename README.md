@@ -66,6 +66,26 @@ signed links, instead of through Floox (`proxy`, the default). The bucket must t
 from the browser. Tablets always download through Floox, because their storage client doesn't
 follow redirects.
 
+### Store catalogues and other server-wide settings
+
+Catalogues can be set by the environment instead of Settings → Store catalogues. They show there as
+"Set by the server" and can't be edited:
+
+```sh
+FLOOX_CATALOGUE_BOOKS_URL=https://books.example.org/opds
+FLOOX_CATALOGUE_BOOKS_NAME="My books"   # optional, like the next two
+FLOOX_CATALOGUE_BOOKS_USERNAME=reader
+FLOOX_CATALOGUE_BOOKS_PASSWORD=...
+```
+
+`BOOKS` is yours to choose, one per catalogue. Books added from a catalogue remember it, so after
+renaming or removing it tablets can't download them until it's back. A catalogue with the same URL
+that was added in Settings is replaced, and its books move along.
+
+`FLOOX_GOOGLE_TRANSLATE_API_KEY` is used by everyone who turns Google translation on without a key
+of their own. Tablets call Google directly, so the key reaches the tablet of each of those users:
+restrict it to the Cloud Translation API and set a quota.
+
 ## Troubleshooting
 
 `FLOOX_LOG_LEVEL=debug` logs every tablet request (method, path, status, time). Failed tablet

@@ -35,6 +35,10 @@ type Catalogue struct {
 	ID                               string `bun:",pk"`
 	Name, URL, Username, PasswordEnc string
 	CreatedAt                        int64
+	// Password and Fixed belong to catalogues set by the environment, which are
+	// not in the database.
+	Password string `bun:"-"`
+	Fixed    bool   `bun:"-"`
 }
 type ExternalBook struct {
 	bun.BaseModel                                                     `bun:"table:external_books"`
@@ -49,7 +53,7 @@ type entryRow struct {
 	ID                                            string `bun:",pk"`
 	SourceID, OwnerID, OpdsID, MatchKey, Metadata string
 }
-type provider struct{ ID, Name, URL, Username, PasswordEnc, OwnerID string }
+type provider struct{ ID, Name, URL, Username, Password, PasswordEnc, OwnerID string }
 
 // progressDelay is the kosync debounce; tests shorten it.
 var progressDelay = 30 * time.Second
@@ -58,6 +62,7 @@ var progressDelay = 30 * time.Second
 var warmDelay = 10 * time.Second
 
 type Service struct {
+	fixed    []Catalogue // set by the environment
 	DB       *bun.DB
 	Books    *books.Service
 	Devices  *device.Service
@@ -80,6 +85,7 @@ func Register(srv *web.Server, b *books.Service, j *journal.Journal, d *device.S
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{DB: srv.DB, Books: b, Devices: d, Sealer: sealer, HTTP: &http.Client{Transport: stallTransport{http.DefaultTransport, stallTimeout}}, server: srv, journal: j, ctx: ctx, cancel: cancel, feeds: opds.NewCache(256, 16<<20)}
 	s.feeds.DB = srv.DB
+	s.setFixed(ctx, srv.Config.Catalogues)
 	srv.Register(web.RailItem{Key: "store", Label: "Store", URL: "/store"})
 	srv.RegisterSetting(web.Setting{Label: "Library sources", URL: "/settings/sources", Order: 20})
 	srv.RegisterSetting(web.Setting{Label: "Store catalogues", URL: "/settings/catalogues", Admin: true, Order: 60})
@@ -166,9 +172,12 @@ func (s *Service) password(enc string) (string, error) {
 	return string(b), err
 }
 func (s *Service) client(p provider) (*opds.Client, error) {
-	password, err := s.password(p.PasswordEnc)
-	if err != nil {
-		return nil, err
+	password := p.Password
+	if p.PasswordEnc != "" {
+		var err error
+		if password, err = s.password(p.PasswordEnc); err != nil {
+			return nil, err
+		}
 	}
 	c := opds.New(p.URL, p.Username, password)
 	c.HTTP = s.HTTP
@@ -180,15 +189,15 @@ func sourceProvider(p Source) provider {
 	return provider{ID: p.ID, Name: p.Name, URL: p.OpdsURL, Username: p.Username, PasswordEnc: p.PasswordEnc, OwnerID: p.UserID}
 }
 func catalogueProvider(p Catalogue) provider {
-	return provider{ID: p.ID, Name: p.Name, URL: p.URL, Username: p.Username, PasswordEnc: p.PasswordEnc}
+	return provider{ID: p.ID, Name: p.Name, URL: p.URL, Username: p.Username, Password: p.Password, PasswordEnc: p.PasswordEnc}
 }
 func (s *Service) providers(ctx context.Context, userID string) ([]provider, error) {
 	var sources []Source
 	if err := s.DB.NewSelect().Model(&sources).Where("user_id = ? AND in_store = ?", userID, true).Order("name", "id").Scan(ctx); err != nil {
 		return nil, err
 	}
-	var catalogues []Catalogue
-	if err := s.DB.NewSelect().Model(&catalogues).Order("name", "id").Scan(ctx); err != nil {
+	catalogues, err := s.catalogues(ctx)
+	if err != nil {
 		return nil, err
 	}
 	out := make([]provider, 0, len(sources)+len(catalogues))
@@ -208,6 +217,11 @@ func (s *Service) provider(ctx context.Context, userID, id string) (provider, er
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return provider{}, err
+	}
+	for _, c := range s.fixed {
+		if c.ID == id {
+			return catalogueProvider(c), nil
+		}
 	}
 	var catalogue Catalogue
 	err = s.DB.NewSelect().Model(&catalogue).Where("id = ?", id).Scan(ctx)

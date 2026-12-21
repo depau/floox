@@ -2,6 +2,7 @@ package extras
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -94,12 +95,15 @@ func (s *Service) publishTranslate(ctx context.Context, p prefs) error {
 		return errNoSync
 	}
 	key := ""
-	if p.TranslateGoogle && p.GoogleKeyEnc != "" {
-		raw, err := s.sealer.Open(p.GoogleKeyEnc)
-		if err != nil {
-			return err
+	if p.TranslateGoogle {
+		key = s.googleKey
+		if p.GoogleKeyEnc != "" {
+			raw, err := s.sealer.Open(p.GoogleKeyEnc)
+			if err != nil {
+				return err
+			}
+			key = string(raw)
 		}
-		key = string(raw)
 	}
 	for _, engine := range []struct {
 		name, secret string
@@ -116,15 +120,40 @@ func (s *Service) publishTranslate(ctx context.Context, p prefs) error {
 
 func (s *Service) ensureTranslate(ctx context.Context, userID string) error {
 	p, err := s.prefs(ctx, userID)
-	if err != nil || p.TranslateSynced || s.publish == nil {
+	if err != nil || s.publish == nil {
 		return err
+	}
+	if p.TranslateSynced {
+		changed, err := s.serverKeyChanged(ctx, p)
+		if err != nil || !changed {
+			return err
+		}
 	}
 	return s.publishTranslate(ctx, p)
 }
 
+// serverKeyChanged reports whether the tablets of a user who relies on the
+// server's Google key still have another one: it changes with the environment.
+func (s *Service) serverKeyChanged(ctx context.Context, p prefs) (bool, error) {
+	if !p.TranslateGoogle || p.GoogleKeyEnc != "" {
+		return false, nil
+	}
+	id, want := translateDoc(p.ID, "google", s.googleKey != "", s.googleKey)
+	var raw string
+	err := s.db.NewRaw("SELECT body FROM docs WHERE user_id = ? AND doc_id = ?", p.ID, id).Scan(ctx, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	var got struct{ Content string }
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &got)
+	}
+	return got.Content != want["content"], err
+}
+
 type dictionaryData struct {
-	Bing, Google, HasKey, OnyxDictionary bool
-	Error                                string
+	Bing, Google, HasKey, ServerKey, OnyxDictionary bool
+	Error                                           string
 }
 
 func (s *Service) dictionaryPage(w http.ResponseWriter, r *http.Request) {
@@ -137,7 +166,7 @@ func (s *Service) renderDictionary(w http.ResponseWriter, r *http.Request, statu
 		http.Error(w, "Could not load settings.", 500)
 		return
 	}
-	page := s.server.Page(r, "Dictionary & translation", "settings", dictionaryData{p.TranslateBing, p.TranslateGoogle, p.GoogleKeyEnc != "", p.OnyxDictionary, message})
+	page := s.server.Page(r, "Dictionary & translation", "settings", dictionaryData{p.TranslateBing, p.TranslateGoogle, p.GoogleKeyEnc != "", s.googleKey != "", p.OnyxDictionary, message})
 	web.Render(w, status, "dictionary", page)
 }
 
@@ -160,7 +189,10 @@ func (s *Service) saveDictionary(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if p.TranslateGoogle && p.GoogleKeyEnc == "" {
+	if s.googleKey != "" && r.PostForm.Get("google_server_key") == "on" {
+		p.GoogleKeyEnc = ""
+	}
+	if p.TranslateGoogle && p.GoogleKeyEnc == "" && s.googleKey == "" {
 		s.renderDictionary(w, r, 400, "Enter a Google API key to use Google.")
 		return
 	}

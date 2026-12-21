@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -208,7 +209,8 @@ func (s *Service) cataloguesPage(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Service) renderCatalogues(w http.ResponseWriter, r *http.Request, status int, message, notice string) {
 	data := cataloguesData{Error: message, Notice: notice}
-	if err := s.DB.NewSelect().Model(&data.Catalogues).Order("name", "id").Scan(r.Context()); err != nil {
+	var err error
+	if data.Catalogues, err = s.catalogues(r.Context()); err != nil {
 		http.Error(w, "Could not load catalogues.", 500)
 		return
 	}
@@ -219,7 +221,7 @@ func (s *Service) renderCatalogues(w http.ResponseWriter, r *http.Request, statu
 		data.New = id == ""
 	}
 	for i := range data.Catalogues {
-		if data.Catalogues[i].ID == id {
+		if data.Catalogues[i].ID == id && !data.Catalogues[i].Fixed {
 			data.Edit = &data.Catalogues[i]
 		}
 	}
@@ -267,6 +269,10 @@ func (s *Service) saveCatalogue(w http.ResponseWriter, r *http.Request) {
 	p.Username = strings.TrimSpace(r.PostForm.Get("username"))
 	if p.URL, err = opds.ValidateURL(r.PostForm.Get("url")); err != nil || p.Name == "" {
 		s.renderCatalogues(w, r, 400, "Enter a name and an OPDS URL.", "")
+		return
+	}
+	if slices.ContainsFunc(s.fixed, func(c Catalogue) bool { return c.URL == p.URL }) {
+		s.renderCatalogues(w, r, 400, "The server already has this catalogue.", "")
 		return
 	}
 	if p.PasswordEnc, err = s.seal(r.PostForm.Get("password"), p.PasswordEnc); err != nil {

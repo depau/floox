@@ -239,6 +239,63 @@ func TestDictionarySettings(t *testing.T) {
 	}
 }
 
+func TestServerGoogleKey(t *testing.T) {
+	h := setup(t)
+	ctx := t.Context()
+	h.s.googleKey = "server-key"
+	h.s.publish = func(ctx context.Context, userID, docID string, body map[string]any, _ ...string) (string, error) {
+		h.sent = append(h.sent, published{userID, docID, body})
+		raw, _ := json.Marshal(body)
+		_, err := h.s.db.NewRaw(`INSERT INTO docs VALUES (?, ?, '', '', '', FALSE, '', '', '', '', '', ?, 1) ON CONFLICT (user_id, doc_id) DO UPDATE SET body = excluded.body`, userID, docID, string(raw)).Exec(ctx)
+		return "1-a", err
+	}
+	// sent returns the Google key published since the last call, "-" for none.
+	sent := func() string {
+		key := "-"
+		for _, p := range h.sent {
+			if p.body["key"] == "google" {
+				key = p.body["content"].(string)
+			}
+		}
+		h.sent = nil
+		return key
+	}
+	content := func(key string) string { return `{"AppId":"","SecretKey":"` + key + `"}` }
+	check := func(want string) {
+		t.Helper()
+		if err := h.s.ensureTranslate(ctx, "alice"); err != nil {
+			t.Fatal(err)
+		}
+		if got := sent(); got != want {
+			t.Fatalf("published %s, want %s", got, want)
+		}
+	}
+	save := func(v url.Values, want string) {
+		t.Helper()
+		if w := h.form("/settings/dictionary", 0, v); w.Code != 303 {
+			t.Fatalf("save: %d", w.Code)
+		}
+		if got := sent(); got != want {
+			t.Fatalf("published %s, want %s", got, want)
+		}
+	}
+	save(url.Values{"google": {"on"}}, content("server-key"))
+	if page := h.do("GET", "/settings/dictionary", nil, "", 0, "").Body.String(); strings.Contains(page, "server-key") || !strings.Contains(page, "Uses this server") {
+		t.Fatal("page shows the key, or doesn't mention it")
+	}
+	check("-")
+	h.s.googleKey = "rotated"
+	check(content("rotated"))
+	check("-")
+	save(url.Values{"google": {"on"}, "google_key": {"own"}}, content("own"))
+	h.s.googleKey = "again"
+	check("-") // a user's own key wins
+	save(url.Values{"google": {"on"}, "google_server_key": {"on"}}, content("again"))
+	h.s.googleKey = ""
+	check(content(""))
+	check("-")
+}
+
 func TestDictionaryLookup(t *testing.T) {
 	h := setup(t)
 	var gotAuth, gotMac string

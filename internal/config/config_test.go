@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -197,6 +198,27 @@ func TestConcurrentFirstStart(t *testing.T) {
 	for _, s := range sealers {
 		if _, err = s.Open(value); err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+func TestCatalogues(t *testing.T) {
+	list, err := catalogues([]string{"FLOOX_CATALOGUE_ZL_URL=http://localhost:8081/opds?key=k=1", "FLOOX_CATALOGUE_ZL_NAME= Z Library ",
+		"FLOOX_CATALOGUE_MY_BOOKS_URL=https://books.test", "FLOOX_CATALOGUE_MY_BOOKS_USERNAME=u", "FLOOX_CATALOGUE_MY_BOOKS_PASSWORD=p",
+		"FLOOX_CATALOGUE_UNUSED_URL=", "FLOOX_LISTEN=:1"})
+	want := []Catalogue{{"env-my_books", "MY_BOOKS", "https://books.test", "u", "p"}, {"env-zl", "Z Library", "http://localhost:8081/opds?key=k=1", "", ""}}
+	if err != nil || !slices.Equal(list, want) {
+		t.Fatalf("%+v %v", list, err)
+	}
+	for variable, blamed := range map[string]string{
+		"FLOOX_CATALOGUE_ZL_NAME=Books":                "FLOOX_CATALOGUE_ZL_URL",
+		"FLOOX_CATALOGUE_ZL_URL=localhost:8081/secret": "FLOOX_CATALOGUE_ZL_URL",
+		"FLOOX_CATALOGUE_ZL_URL=http://%zz/secret":     "FLOOX_CATALOGUE_ZL_URL",
+		"FLOOX_CATALOGUE_ZL_URI=http://a.test/secret":  "FLOOX_CATALOGUE_ZL_URI",
+		"FLOOX_CATALOGUE_URL=http://a.test/secret":     "FLOOX_CATALOGUE_URL",
+	} {
+		if _, err := catalogues([]string{variable}); err == nil || !strings.Contains(err.Error(), blamed) || strings.Contains(err.Error(), "secret") {
+			t.Errorf("%s: %v", variable, err)
 		}
 	}
 }

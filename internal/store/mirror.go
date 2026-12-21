@@ -453,8 +453,8 @@ func (s *Service) Warm(ctx context.Context) error {
 	if err := s.DB.NewSelect().Model(&sources).Where("in_store = ?", true).Scan(ctx); err != nil {
 		return err
 	}
-	var catalogues []Catalogue
-	if err := s.DB.NewSelect().Model(&catalogues).Scan(ctx); err != nil {
+	catalogues, err := s.catalogues(ctx)
+	if err != nil {
 		return err
 	}
 	providers := make([]provider, 0, len(sources)+len(catalogues))
