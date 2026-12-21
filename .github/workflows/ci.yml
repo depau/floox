@@ -1,15 +1,51 @@
 name: CI
 
+# Every push and pull request builds and tests. A main push then publishes the nightly: the
+# `nightly` prerelease with its floox-companion.apk, and the edge/nightly images. A vYY.M.N
+# tag on a tested nightly's commit publishes the release: the GitHub release with its
+# floox-companion.apk, the <version>/latest images and the Helm chart.
 on:
   push:
-    branches: [main]
+    branches: ['**']
+    tags: ['v*']
   pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # main's runs are serialized but never cancelled, or a busy main would publish no nightly
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   GO_VERSION: '1.27'
 
 jobs:
+  # The CalVer version, versionCode and channel (.github/scripts/version.sh). On a release
+  # tag it also checks the commit is a nightly that passed on main, so nothing else starts
+  # otherwise, and the release skips the tests that already ran there.
+  version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the guard reads main's runs
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
+      channel: ${{ steps.version.outputs.channel }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # nightly versions count main's commits
+      - name: Compute version
+        id: version
+        run: .github/scripts/version.sh | tee -a "$GITHUB_OUTPUT"
+      - name: Check the release is a tested nightly
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: .github/scripts/check-release-commit.sh ci.yml
+
   test:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -52,6 +88,7 @@ jobs:
         run: go test ./...
 
   e2e:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -70,6 +107,7 @@ jobs:
         run: go test -tags e2e ./test/e2e/...
 
   import-gateway:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -102,18 +140,95 @@ jobs:
             helm template deploy/helm/floox -f "$values" > /dev/null
           done
 
-  # Builds on every run; pushes ghcr.io/depau/floox:edge from main once the
-  # other jobs pass.
+  # The companion app. Pushes to main and tags build the release APK signed with the release
+  # key from the secrets; without them, and on pull requests, a debug-signed APK, which is
+  # never published.
+  companion:
+    needs: version
+    runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.build.outputs.signed }}
+    env:
+      FLOOX_VERSION: ${{ needs.version.outputs.version }}
+      FLOOX_VERSION_CODE: ${{ needs.version.outputs.code }}
+    defaults:
+      run:
+        working-directory: companion
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: companion/**/*.gradle.kts
+      - name: Unit tests
+        # releases build a commit whose nightly already passed them
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+      - name: Build APK
+        id: build
+        env:
+          COMPANION_KEYSTORE: ${{ secrets.COMPANION_KEYSTORE }}
+          COMPANION_KEYSTORE_PASSWORD: ${{ secrets.COMPANION_KEYSTORE_PASSWORD }}
+          COMPANION_KEY_ALIAS: ${{ secrets.COMPANION_KEY_ALIAS }}
+          COMPANION_KEY_PASSWORD: ${{ secrets.COMPANION_KEY_PASSWORD }}
+          SIGN: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+        run: |
+          set -euo pipefail
+          if [[ "$SIGN" == true && -n "$COMPANION_KEYSTORE" ]]; then
+            export COMPANION_KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
+            base64 -d <<< "$COMPANION_KEYSTORE" > "$COMPANION_KEYSTORE_FILE"
+            ./gradlew :app:assembleRelease --stacktrace
+            rm "$COMPANION_KEYSTORE_FILE"
+            mv app/build/outputs/apk/release/app-release.apk ../floox-companion.apk
+            echo signed=true >> "$GITHUB_OUTPUT"
+          else
+            [[ "$SIGN" == true ]] && echo "::warning::COMPANION_KEYSTORE secret not set: building a debug-signed APK, nothing will be published"
+            ./gradlew :app:assembleDebug --stacktrace
+            mv app/build/outputs/apk/debug/app-debug.apk ../floox-companion.apk
+            echo signed=false >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v6
+        with:
+          name: floox-companion
+          path: floox-companion.apk
+          compression-level: 0
+          if-no-files-found: error
+
+  # Builds on every run once the tests pass (releases skip them, see version). Pushes from
+  # main as edge and nightly, linking to the nightly app; from a release tag as <version> and
+  # latest, linking to that version's app, once its release is out.
   image:
-    needs: [test, e2e, import-gateway, chart]
+    needs: [version, test, e2e, import-gateway, chart, companion, create-release]
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     env:
-      PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      PUSH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+      CHANNEL: ${{ needs.version.outputs.channel }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+      - name: Image tags and build args
+        id: meta
+        run: |
+          image=ghcr.io/depau/floox
+          case "$CHANNEL" in
+            nightly)
+              tags="$image:edge,$image:nightly"
+              args="COMPANION_CHANNEL=nightly" ;;
+            release)
+              tags="$image:$VERSION,$image:latest"
+              args=$'COMPANION_CHANNEL=release\nCOMPANION_VERSION='"$VERSION" ;;
+            *)
+              tags="$image:dev"
+              args="COMPANION_CHANNEL=release" ;;
+          esac
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          { echo "args<<EOF"; echo "$args"; echo EOF; } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         if: env.PUSH == 'true'
@@ -126,7 +241,112 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: ${{ env.PUSH == 'true' }}
-          tags: ghcr.io/depau/floox:edge
-          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: ${{ steps.meta.outputs.args }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.VERSION }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Replaces the `nightly` prerelease with this commit's floox-companion.apk.
+  publish-nightly:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [version, test, e2e, import-gateway, chart, companion]
+    runs-on: ubuntu-latest
+    concurrency:
+      # The release and its tag are deleted and re-created: never interrupt a publish half-way.
+      group: nightly-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      SIGNED: ${{ needs.companion.outputs.signed }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: floox-companion
+      - name: Tag and create nightly release
+        run: |
+          set -euo pipefail
+          if [[ "$SIGNED" != true ]]; then
+            echo "::warning::No release signing key (COMPANION_KEYSTORE secrets): the nightly companion is not published"
+            exit 0
+          fi
+
+          # Two releases can't share a tag, so the new one is built first as a draft under a
+          # staging tag (drafts create no tag) with its APK; only then is the old release
+          # dropped and the draft published as `nightly`. Publishing creates the tag, so no
+          # git push is needed (that would hit the workflow-file ref-push guard).
+          staging="nightly-staging-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release list --json tagName,isDraft \
+            -q '.[] | select(.isDraft and (.tagName | startswith("nightly-staging-"))) | .tagName' |
+            while read -r stale; do gh release delete "$stale" --yes; done
+
+          gh release create "$staging" floox-companion.apk \
+            --target "$GITHUB_SHA" \
+            --title "Nightly" \
+            --notes "Nightly build of \`main\` (${GITHUB_SHA::7}), version ${{ needs.version.outputs.version }}." \
+            --prerelease --draft
+
+          gh release delete nightly --yes --cleanup-tag 2>/dev/null || true
+          gh release edit "$staging" --tag nightly --draft=false --prerelease --latest=false
+
+  # Creates the GitHub release for the tag with its floox-companion.apk.
+  create-release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [version, companion]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      SIGNED: ${{ needs.companion.outputs.signed }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: floox-companion
+      - name: Publish the release
+        run: |
+          set -euo pipefail
+          if [[ "$SIGNED" != true ]]; then
+            echo "::warning::No release signing key (COMPANION_KEYSTORE secrets): no GitHub release with the companion APK is published for $TAG"
+            exit 0
+          fi
+          # Built as a draft, which releases/latest skips, so the APK is there before it
+          # goes public; a re-run finds the release and repeats harmlessly.
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --verify-tag --draft --generate-notes \
+              --title "Floox ${{ needs.version.outputs.version }}"
+          gh release upload "$TAG" floox-companion.apk --clobber
+          gh release edit "$TAG" --draft=false --latest
+
+  # Publishes the chart as oci://ghcr.io/depau/charts/floox, versioned like the release; its
+  # appVersion picks the matching image, so this waits for the image.
+  publish-chart:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [version, chart, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: latest
+      - name: Package and push
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          helm dependency build deploy/helm/floox
+          helm package deploy/helm/floox --version "$VERSION" --app-version "$VERSION"
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm push "floox-$VERSION.tgz" oci://ghcr.io/depau/charts

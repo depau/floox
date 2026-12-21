@@ -5,7 +5,13 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /floox ./cmd/floox \
+# Which companion app the pairing pages link to: release (the version's, or the latest
+# release when empty) or nightly.
+ARG COMPANION_CHANNEL=release
+ARG COMPANION_VERSION=
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+    -ldflags="-s -w -X github.com/depau/floox/internal/companion.Channel=$COMPANION_CHANNEL -X github.com/depau/floox/internal/companion.Version=$COMPANION_VERSION" \
+    -o /floox ./cmd/floox \
  && mkdir /data && chown 65532:65532 /data
 
 FROM gcr.io/distroless/static-debian12:nonroot

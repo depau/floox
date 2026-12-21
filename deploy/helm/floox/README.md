@@ -8,6 +8,15 @@ misspelt or inline secret value fails at install time.
 
 ## Install
 
+Each release publishes the chart, versioned like Floox, to `oci://ghcr.io/depau/charts/floox`:
+
+```sh
+helm install floox oci://ghcr.io/depau/charts/floox --version <version> \
+  --set publicUrl=https://floox.example.org
+```
+
+From a checkout:
+
 ```sh
 helm dependency build deploy/helm/floox
 helm install floox deploy/helm/floox --set publicUrl=https://floox.example.org
