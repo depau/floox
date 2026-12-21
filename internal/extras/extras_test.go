@@ -366,8 +366,12 @@ func TestScreensaverPush(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := product.Storage["png"]["default"]
-	if product.Title != "Ridge line" || !strings.HasPrefix(link.Key, "uidalice/screensavers/") || link.Provider != "oss" || len(link.MD5) != 32 {
+	if product.Title != "Ridge line.png" || !strings.HasPrefix(link.Key, "uidalice/screensavers/") || link.Provider != "oss" || len(link.MD5) != 32 {
 		t.Fatalf("product %+v", product)
+	}
+	// The tablet cuts the title at its first dot to name the file.
+	if _, body := screensaverDoc(asset{Name: "v1.2 dawn", Format: "jpg"}); !strings.Contains(body["content"].(string), `"title":"v1_2 dawn.jpg"`) {
+		t.Fatalf("dotted title %s", body["content"])
 	}
 	body, err := h.s.devices.Open(context.Background(), "alice", link.Key)
 	if err != nil {

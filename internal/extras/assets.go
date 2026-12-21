@@ -298,11 +298,14 @@ func (s *Service) pushScreensavers(ctx context.Context, userID string) error {
 	return nil
 }
 
+// screensaverDoc builds the message; the tablet names the downloaded file
+// after the Product title, cut at its first dot, plus the title's extension,
+// so the title is the name without dots followed by the format.
 func screensaverDoc(a asset) (string, map[string]any) {
 	id := uuid.Must(uuid.NewV7()).String()
-	file := path.Base(a.OSSKey)
+	file := strings.ReplaceAll(a.Name, ".", "_") + "." + a.Format
 	ts := now()
-	product, _ := json.Marshal(map[string]any{"_id": a.ID, "title": a.Name, "createdAt": a.CreatedAt, "updatedAt": a.CreatedAt,
+	product, _ := json.Marshal(map[string]any{"_id": a.ID, "title": file, "createdAt": a.CreatedAt, "updatedAt": a.CreatedAt,
 		"storage": map[string]any{a.Format: map[string]any{"default": map[string]any{
 			"key": a.OSSKey, "md5": a.MD5, "size": a.Bytes, "displayName": file, "provider": "oss", "url": ""}}}})
 	return id, map[string]any{"uniqueId": id, "msgType": 2, "msgStatus": 0,

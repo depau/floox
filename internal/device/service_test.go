@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -380,6 +382,67 @@ func TestOSSObjectLifecycle(t *testing.T) {
 	}
 	if w = signed(t, s, c, uid, "GET", key, nil, false); w.Code != 404 {
 		t.Fatalf("deleted key GET %d", w.Code)
+	}
+}
+
+// presignedGET builds the URL the tablet's OSS SDK presigns
+// (ObjectURLPresigner.presignConstrainedURL) and requests it with no headers.
+func presignedGET(t *testing.T, s *Service, c ossCredentials, uid, method, key string, expires int64, bad bool) *httptest.ResponseRecorder {
+	t.Helper()
+	exp := strconv.FormatInt(expires, 10)
+	toSign := method + "\n\n\n" + exp + "\n/" + Bucket(uid) + "/" + key + "?security-token=" + c.Security
+	mac := hmac.New(sha1.New, []byte(c.Secret))
+	mac.Write([]byte(toSign))
+	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	if bad {
+		signature = base64.StdEncoding.EncodeToString(make([]byte, 20))
+	}
+	q := url.Values{"Expires": {exp}, "OSSAccessKeyId": {c.ID}, "Signature": {signature}, "security-token": {c.Security}}
+	r := httptest.NewRequest(method, "/"+key+"?"+q.Encode(), nil)
+	if !s.Owns(r) {
+		t.Fatal("presigned request not owned by the device service")
+	}
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	return w
+}
+
+func TestOSSPresignedGET(t *testing.T) {
+	s, userID := newTestService(t)
+	profile := enrollTest(t, s, userID, uuid.NewString())
+	uid := profile["nativeUid"].(string)
+	c := getSTS(t, s, profile)
+	key := uid + "/screensavers/0190.png"
+	raw := []byte("synthetic png bytes")
+	if w := signed(t, s, c, uid, "PUT", key, raw, false); w.Code != 200 {
+		t.Fatalf("PUT %d: %s", w.Code, w.Body.String())
+	}
+	future := time.Now().Add(24 * time.Hour).Unix()
+	if w := presignedGET(t, s, c, uid, "GET", key, future, false); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), raw) {
+		t.Fatalf("presigned GET %d %q", w.Code, w.Body.String())
+	}
+	if w := presignedGET(t, s, c, uid, "HEAD", key, future, false); w.Code != 200 || w.Header().Get("Content-Length") != strconv.Itoa(len(raw)) || w.Body.Len() != 0 {
+		t.Fatalf("presigned HEAD %d", w.Code)
+	}
+	if w := presignedGET(t, s, c, uid, "GET", key, future, true); w.Code != 403 {
+		t.Fatalf("bad signature %d", w.Code)
+	}
+	if w := presignedGET(t, s, c, uid, "GET", key, time.Now().Add(-time.Minute).Unix(), false); w.Code != 403 {
+		t.Fatalf("expired %d", w.Code)
+	}
+	// Another user's valid credentials cannot read this user's key.
+	other, err := auth.AddUser(context.Background(), s.DB, "other@floox.test", "Other", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherProfile := enrollTest(t, s, other.ID, uuid.NewString())
+	otherUID := otherProfile["nativeUid"].(string)
+	oc := getSTS(t, s, otherProfile)
+	if w := presignedGET(t, s, oc, otherUID, "GET", key, future, false); w.Code != 403 || bytes.Contains(w.Body.Bytes(), raw) {
+		t.Fatalf("foreign key %d", w.Code)
+	}
+	if w := presignedGET(t, s, oc, uid, "GET", key, future, false); w.Code != 403 {
+		t.Fatalf("foreign key with owner's bucket %d", w.Code)
 	}
 }
 

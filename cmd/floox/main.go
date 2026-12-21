@@ -106,7 +106,7 @@ func run(args []string) error {
 		ai.Register(webServer, deviceService)
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// OSS bucket operations use the same root path as the browser UI.
-			if strings.HasPrefix(r.Header.Get("Authorization"), "OSS ") {
+			if device.IsOSS(r) {
 				deviceService.ServeLogged(w, r)
 				return
 			}

@@ -129,7 +129,7 @@ func (s *Service) oss(w http.ResponseWriter, r *http.Request) {
 		ossError(w, 403, "AccessDenied")
 		return
 	}
-	if strings.Contains(strings.ToLower(r.URL.EscapedPath()), "%2f") || (r.URL.RawQuery != "" && key != "") {
+	if strings.Contains(strings.ToLower(r.URL.EscapedPath()), "%2f") || (r.URL.RawQuery != "" && key != "" && !presigned(r)) {
 		ossError(w, 400, "InvalidArgument")
 		return
 	}
@@ -237,12 +237,56 @@ func ossFailure(w http.ResponseWriter, err error) {
 	ossError(w, 503, "ServiceUnavailable")
 }
 
-// ossAuth validates the OSS signature and maps it to the device's user and uid.
+// IsOSS reports a request for the OSS endpoint: header-signed, or a presigned
+// URL. Both use the same root path as the browser UI.
+func IsOSS(r *http.Request) bool {
+	if strings.HasPrefix(r.Header.Get("Authorization"), "OSS ") {
+		return true
+	}
+	q := r.URL.Query()
+	return q.Has("OSSAccessKeyId") && q.Has("Signature")
+}
+
+// presigned reports a presigned object URL as the tablet's OSS SDK builds it
+// (ObjectURLPresigner): exactly Expires, OSSAccessKeyId, Signature and
+// security-token, with no other sub-resources.
+func presigned(r *http.Request) bool {
+	if r.Header.Get("Authorization") != "" {
+		return false
+	}
+	q := r.URL.Query()
+	for k, v := range q {
+		if len(v) != 1 || (k != "Expires" && k != "OSSAccessKeyId" && k != "Signature" && k != "security-token") {
+			return false
+		}
+	}
+	return len(q) == 4
+}
+
+// ossAuth validates the OSS signature, in the Authorization header or in a
+// presigned GET/HEAD URL, and maps it to the device's user and uid.
 func (s *Service) ossAuth(r *http.Request) (string, Device, error) {
-	auth := strings.TrimPrefix(r.Header.Get("Authorization"), "OSS ")
-	access, signature, found := strings.Cut(auth, ":")
-	if !found {
-		return "", Device{}, ErrAuth
+	var access, signature, token, date, resourceQuery string
+	if presigned(r) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			return "", Device{}, ErrAuth
+		}
+		q := r.URL.Query()
+		expires, err := strconv.ParseInt(q.Get("Expires"), 10, 64)
+		if err != nil || time.Now().Unix() > expires {
+			return "", Device{}, ErrAuth
+		}
+		// The SDK signs Expires in place of Date and security-token as a
+		// canonicalized sub-resource (OSSUtils.buildCanonicalizedResource).
+		access, signature, token = q.Get("OSSAccessKeyId"), q.Get("Signature"), q.Get("security-token")
+		date, resourceQuery = q.Get("Expires"), "?security-token="+token
+	} else {
+		var found bool
+		access, signature, found = strings.Cut(strings.TrimPrefix(r.Header.Get("Authorization"), "OSS "), ":")
+		if !found {
+			return "", Device{}, ErrAuth
+		}
+		token = r.Header.Get("X-Oss-Security-Token")
 	}
 	grant := new(Grant)
 	err := s.DB.NewSelect().Model(grant).Where("id = ? AND kind = ? AND expires_at > ?", access, "oss", nowMillis()).Limit(1).Scan(r.Context())
@@ -252,7 +296,7 @@ func (s *Service) ossAuth(r *http.Request) (string, Device, error) {
 	if err != nil {
 		return "", Device{}, err
 	}
-	if subtle.ConstantTimeCompare([]byte(grant.SecurityToken), []byte(r.Header.Get("X-Oss-Security-Token"))) != 1 {
+	if subtle.ConstantTimeCompare([]byte(grant.SecurityToken), []byte(token)) != 1 {
 		return "", Device{}, ErrAuth
 	}
 	d := new(Device)
@@ -263,12 +307,20 @@ func (s *Service) ossAuth(r *http.Request) (string, Device, error) {
 	if err != nil {
 		return "", Device{}, err
 	}
-	date, err := http.ParseTime(r.Header.Get("Date"))
-	if err != nil || time.Since(date) > 15*time.Minute || time.Until(date) > 15*time.Minute {
-		return "", Device{}, ErrAuth
+	resource := "/" + Bucket(uid) + "/" + strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/"), Bucket(uid)+"/")
+	headers := r.Header
+	if resourceQuery != "" {
+		// A presigned URL signs no request headers, only Expires as the date.
+		headers = http.Header{"Date": {date}}
+		resource += resourceQuery
+	} else {
+		at, err := http.ParseTime(r.Header.Get("Date"))
+		if err != nil || time.Since(at) > 15*time.Minute || time.Until(at) > 15*time.Minute {
+			return "", Device{}, ErrAuth
+		}
 	}
 	mac := hmac.New(sha1.New, []byte(grant.Secret))
-	mac.Write([]byte(ossCanonical(r.Method, "/"+Bucket(uid)+"/"+strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/"), Bucket(uid)+"/"), r.Header)))
+	mac.Write([]byte(ossCanonical(r.Method, resource, headers)))
 	expected := base64.StdEncoding.EncodeToString(mac.Sum(nil))
 	if subtle.ConstantTimeCompare([]byte(expected), []byte(signature)) == 1 {
 		return uid, *d, nil

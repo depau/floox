@@ -98,8 +98,9 @@ func (s *Service) Owns(r *http.Request) bool {
 		strings.HasPrefix(p, "/api/devices/") ||
 		strings.HasPrefix(p, "/api/notes/") ||
 		// OSS requests address the bucket root or a key inside it and carry
-		// the OSS Authorization scheme; the path itself is arbitrary.
-		strings.HasPrefix(r.Header.Get("Authorization"), "OSS ")
+		// the OSS Authorization scheme or a presigned query; the path itself
+		// is arbitrary.
+		IsOSS(r)
 }
 
 func reply(w http.ResponseWriter, status int, v any) {
@@ -142,7 +143,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.companion(w, r)
 	case strings.HasPrefix(r.URL.Path, "/boox-neocloud"):
 		s.blipsync(w, r)
-	case strings.HasPrefix(r.Header.Get("Authorization"), "OSS "):
+	case IsOSS(r):
 		s.oss(w, r)
 	case r.URL.Path == "/api/v2/service/core/feature" && r.Method == http.MethodGet:
 		coreFeatures(w)
