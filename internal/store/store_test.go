@@ -286,7 +286,7 @@ func TestTabletBannerOpensEinkStore(t *testing.T) {
 	if w = h.do("GET", search, nil, nil); w.Code != 303 || w.Header().Get("Location") != "/store/t?focus=search" {
 		t.Fatalf("search banner = %d %q", w.Code, w.Header().Get("Location"))
 	}
-	if w = h.do("GET", "/store/t?focus=search", nil, w.Result().Cookies()[0]); w.Code != 200 || !strings.Contains(w.Body.String(), "autofocus") {
+	if w = h.do("GET", "/store/t?focus=search", nil, w.Result().Cookies()[0]); w.Code != 200 || !strings.Contains(w.Body.String(), "autofocus") || strings.Contains(w.Body.String(), "No books found.") {
 		t.Fatalf("focused store = %d", w.Code)
 	}
 	if w = h.do("GET", "/store/banners/search.png", nil, nil); w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {

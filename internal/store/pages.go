@@ -191,6 +191,11 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 	for _, p := range providers {
 		data.Chips = append(data.Chips, chip{Label: p.Name, URL: link(p.ID, 1), Current: selected == p.ID})
 	}
+	if data.Focus && q == "" {
+		// The Search banner opens on the search field alone.
+		web.Render(w, 200, "store", s.page(r, "Store", data))
+		return
+	}
 	fragment := tablet == nil && r.URL.Query().Get("fragment") == "1"
 	full := r.URL.Query().Get("full") == "1"
 	refresh := r.URL.Query().Get("refresh") == "1"

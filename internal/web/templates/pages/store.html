@@ -4,6 +4,6 @@
 <nav class="filters" aria-label="Sources">{{range .Data.Chips}}<a class="chip" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
 </div>
 <div id="store-results"{{if .Data.Pending}} aria-busy="true" data-fragment-url="{{.Data.FragmentURL}}" data-full-url="{{.Data.FullURL}}"{{end}}>
-{{if .Data.Pending}}<noscript><div class="page"><a class="button button-secondary" href="{{.Data.FullURL}}">Load results</a></div></noscript>{{template "store-skeleton" .}}{{else}}{{template "store-results" .}}{{end}}
+{{if .Data.Pending}}<noscript><div class="page"><a class="button button-secondary" href="{{.Data.FullURL}}">Load results</a></div></noscript>{{template "store-skeleton" .}}{{else if and .Data.Focus (not .Data.Query)}}{{else}}{{template "store-results" .}}{{end}}
 </div>
 {{if .Data.Pending}}<script src="{{.Static}}/store.js" defer></script>{{end}}{{end}}
