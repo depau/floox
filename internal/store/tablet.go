@@ -119,6 +119,7 @@ func (s *Service) tablet(next http.HandlerFunc) http.Handler {
 		next(w, r.WithContext(context.WithValue(r.Context(), tabletKey{}, &t)))
 	})
 }
+
 // session is the tablet Store session named by the request's cookie.
 func (s *Service) session(r *http.Request) (t tabletSession, ok bool) {
 	c, err := r.Cookie("floox_store")
