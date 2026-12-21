@@ -7,7 +7,7 @@
 <noscript><p class="error">Pairing with a cable needs JavaScript. Turn it on for this page, or pair on the tablet instead.</p></noscript>
 <div class="cable-halves"><div class="stack"><h2 class="section-label rule-below" tabindex="-1">Before you start</h2>
 {{if $p.Insecure}}<aside class="notice">{{template "warning"}}<div><h3>Unencrypted connection</h3><p>This server uses HTTP. Others on the network may be able to read your account details and synced data. Use HTTPS if you can.</p></div></aside>{{end}}
-<aside class="notice">{{template "warning"}}<div><h3>The tablet leaves Onyx</h3><p>If the tablet is signed in to an Onyx account, pairing signs it out and stops BOOX cloud sync. Files and notes stay on the tablet. Download any cloud-only books you want to keep first.</p></div></aside>
+<aside class="notice">{{template "warning"}}<div><h3>The tablet leaves Onyx</h3><p>If the tablet is signed in to an Onyx account, pairing signs it out and stops BOOX cloud sync. Files and notes stay on the tablet, and Floox Companion asks first if BOOX would hide your notes. Download any cloud-only books you want to keep first.</p></div></aside>
 <aside class="notice only-wide">{{template "warning"}}<div><h3>Close other Android tools</h3><p>Quit Android Studio, scrcpy and other programs that use adb. On the command line, run <code>adb kill-server</code>.</p></div></aside>
 <aside class="notice only-narrow">{{template "warning"}}<div><h3>Close other USB tools</h3><p>Close other apps that connect to the tablet over USB.</p></div></aside>
 <div><h2 class="section-label rule-below">You need</h2>
@@ -37,7 +37,7 @@
 <div class="stack" data-state="setup" hidden>
 {{template "stepper" "setup"}}
 <div><h2 tabindex="-1">Setting up <span data-tablet="the tablet">the tablet</span>.</h2><p class="cable-lead">Keep the cable plugged in<span class="only-narrow"> and this page open</span>.</p></div>
-<div class="stack cable-narrow"><div role="status"><aside class="notice" id="pair-usb-confirm" hidden>{{template "warning"}}<div><h3>Confirm on the tablet</h3><p>The tablet asks to switch from Onyx. Tap <b>Continue</b> there.</p>
+<div class="stack cable-narrow"><div role="status"><aside class="notice" id="pair-usb-confirm" hidden>{{template "warning"}}<div><h3>Confirm on the tablet</h3><p>Floox Companion has a question before it pairs. Answer it on the tablet.</p>
 <p id="pair-usb-late" hidden>Something else on its screen? Floox Companion shows what went wrong. <a href="">Start again</a></p></div></aside></div>
 {{template "setup-steps"}}</div>
 </div>
@@ -46,7 +46,7 @@
 {{template "stepper" "setup"}}
 <div class="pair-done"><span class="pair-mark">{{template "icon" "check"}}</span><div><h2 tabindex="-1"><span data-tablet="The tablet">The tablet</span> is paired.</h2><p>You can unplug the tablet. Books and notes show up <span class="only-wide">here</span><span class="only-narrow">in Floox</span> after the first sync.</p></div></div>
 <div class="cable-halves"><div class="only-wide" id="pair-usb-devices">{{if $d.Devices}}{{template "tablet-list" $d}}{{end}}</div>
-<div class="stack"><aside class="notice">{{template "warning"}}<div><h3>If BOOX freezes the app</h3>{{template "unfreeze"}}</div></aside>
+<div class="stack"><aside class="notice" id="pair-usb-freeze">{{template "warning"}}<div><h3>BOOX will freeze the app</h3><p>To stop that:</p>{{template "unfreeze"}}</div></aside>
 <div><h2 class="section-label rule-below">Not using USB debugging?</h2><p>Turn it off on the tablet: <b>Apps</b>, {{template "more"}} at the top right, <b>App Management</b>, then untick <b>USB Debug Mode</b>.</p></div></div></div>
 <div class="cable-actions"><a class="button" href="/settings/devices">Done</a></div>
 </div>
@@ -89,7 +89,7 @@
 
 <div class="stack" data-state="frozen" hidden>
 {{template "stepper" "setup"}}{{template "attention"}}
-<div><h2 tabindex="-1">Unfreeze Floox Companion on the tablet.</h2><p class="cable-lead">BOOX keeps it frozen, so it cannot sync.</p></div>
+<div><h2 tabindex="-1">Unfreeze Floox Companion on the tablet.</h2><p class="cable-lead">BOOX keeps it frozen, so it cannot pair.</p></div>
 <div class="stack cable-narrow"><aside class="notice">{{template "warning"}}<div><h3>On the tablet</h3>{{template "unfreeze"}}</div></aside>
 {{template "setup-steps"}}</div>
 <div class="cable-actions"><button class="button" type="button" data-action="retry">Check again</button></div>

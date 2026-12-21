@@ -83,6 +83,15 @@ async function unfreeze(device, sleep, wait) {
   if (await frozen(device)) throw new SetupError("unfreeze", output.trim());
 }
 
+// Takes the app off BOOX's freeze list for good, by running the app's own FreezeCheck as the
+// shell. Called after pairing, when the launcher has long finished listing the new app.
+export async function stayUnfrozen(device) {
+  const { output } = await device.exec(
+    `CLASSPATH=$(pm path ${PACKAGE} | cut -d: -f2) app_process / ${PACKAGE}.FreezeCheck`,
+  );
+  return /^unfrozen$/m.test(output);
+}
+
 async function pair(device, server, code) {
   const { output, exitCode } = await device.exec(
     `am start -n ${PACKAGE}/.AdbPair --es server ${quote(server)} --es code ${quote(code)}`,

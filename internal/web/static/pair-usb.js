@@ -1,7 +1,7 @@
 // "Pair with a cable": connects to the tablet over WebUSB, sets up Floox Companion with
 // pair-usb-setup.js and follows the pairing. ?state=<data-state> only shows that screen.
 import { Adb, AdbDaemonTransport, AdbDaemonWebUsbDeviceManager, AdbWebCredentialStore } from "./vendor/webadb.js";
-import { setup, SetupError, STEPS } from "./pair-usb-setup.js";
+import { setup, SetupError, stayUnfrozen, STEPS } from "./pair-usb-setup.js";
 
 const root = document.getElementById("pair-usb");
 const usb = AdbDaemonWebUsbDeviceManager.BROWSER;
@@ -216,6 +216,7 @@ async function paired(statusURL) {
 }
 
 async function finish(device) {
+  document.getElementById("pair-usb-freeze").hidden = await stayUnfrozen(tablet).catch(() => false);
   adb?.close().catch(() => {});
   name(device?.name);
   // The list was rendered before this tablet was paired.

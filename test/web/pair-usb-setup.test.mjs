@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { PACKAGE, quote, setup, SetupError } from "../../internal/web/static/pair-usb-setup.js";
+import { PACKAGE, quote, setup, SetupError, stayUnfrozen } from "../../internal/web/static/pair-usb-setup.js";
 
 const APK = "/data/local/tmp/floox-companion.apk";
 
@@ -122,6 +122,13 @@ test("reports a refused install and removes the file", async () => {
   await assert.rejects(tablet.setup(), fails("install", /INSTALL_FAILED_VERSION_DOWNGRADE/));
   assert.equal(tablet.files.size, 0);
   assert.ok(!tablet.ran("appops"));
+});
+
+test("knows whether the app came off the freeze list", async () => {
+  const reply = (output) => ({ exec: async () => ({ output, exitCode: 0 }) });
+  assert.equal(await stayUnfrozen(reply("unfrozen\n")), true);
+  assert.equal(await stayUnfrozen(reply("java.lang.NoSuchMethodException\nstill listed\n")), false);
+  assert.equal(await stayUnfrozen(reply("Error: could not find class\n")), false);
 });
 
 test("a failed battery setting does not stop pairing", async () => {
