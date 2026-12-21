@@ -636,6 +636,7 @@ dl.store-book-meta { grid-area: meta; gap: 0; grid-template-columns: 116px minma
   .side-panel { border-left: 0; border-top: 2px solid var(--color-ink); }
   .side-panel > .form, .side-panel > .stack, .panel-header, .panel-actions { padding: 16px; }
   .list-row { flex-wrap: wrap; gap: 8px; }
+  #backups .actions { flex-basis: 100%; justify-content: flex-end; }
   .book-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; }
   .book-title { font-size: var(--text-2xl); }
   .book-layout { grid-template-columns: 130px minmax(0, 1fr); grid-template-areas: "cover head" "reading reading" "actions actions" "marks marks"; grid-template-rows: auto; gap: 24px 16px; padding: 16px; }
