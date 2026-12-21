@@ -159,7 +159,11 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	}
 	data := listing{}
 	for _, n := range entries {
-		e := entry{ID: n.ID, Title: n.Title, Count: n.Count, Folder: n.Folder, Updated: time.UnixMilli(n.UpdatedAt).Format("2 Jan 2006")}
+		updated, layout := time.UnixMilli(n.UpdatedAt), "2 Jan 2006"
+		if updated.Year() == time.Now().Year() {
+			layout = "2 Jan"
+		}
+		e := entry{ID: n.ID, Title: n.Title, Count: n.Count, Folder: n.Folder, Updated: updated.Format(layout)}
 		if e.Folder {
 			e.URL = "/notes?folder=" + url.QueryEscape(e.ID)
 			data.Folders = append(data.Folders, e)
@@ -189,7 +193,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 		data.Pager.NextURL = "/notes?" + values.Encode()
 	}
 	p := s.server.Page(r, "Notes", "notes", data)
-	p.Crumbs = []web.Crumb{{Label: "Notes"}}
+	p.Crumbs = []web.Crumb{{Label: "Notes"}, {Label: "Notebooks"}}
 	if folder != "" {
 		var title string
 		if err = s.server.DB.QueryRowContext(r.Context(), `SELECT title FROM docs WHERE user_id = ? AND doc_id = ? AND type = '0' AND status = '1' AND deleted = FALSE`, user, folder).Scan(&title); err != nil {

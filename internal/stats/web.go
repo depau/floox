@@ -56,7 +56,7 @@ func (s *Service) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := s.server.Page(r, "Statistics", "library", v)
-	p.Crumbs = []web.Crumb{{Label: "Library", URL: "/library"}, {Label: "Statistics"}}
+	p.Crumbs = []web.Crumb{{Label: "Library"}, {Label: "Statistics"}}
 	web.Render(w, 200, "statistics", p)
 }
 

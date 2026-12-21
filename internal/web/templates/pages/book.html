@@ -1,22 +1,21 @@
 {{define "content"}}{{$d := .Data}}
+<header class="page-header">{{template "heading" .}}</header>
 {{if $d.Notice}}<div class="flash" role="status">{{$d.Notice}}</div>{{end}}
-<div class="page">
-<section class="section split"><div class="stack">
-{{if $d.CoverURL}}<img class="cover" src="{{$d.CoverURL}}" alt="Cover: {{$d.Title}}">{{else}}{{template "cover" $d.Cover}}{{end}}
-{{if $d.Downloadable}}<a class="button button-secondary button-full" href="{{$d.URL}}/download">{{template "icon" "download"}}Download {{$d.Format}}</a>{{end}}
-<form class="actions" method="post" action="{{$d.URL}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="move"><label class="sr-only" for="book-shelf">Shelf</label><select class="select" id="book-shelf" name="shelf"><option value="">No shelf</option>{{range $d.Shelves}}<option value="{{.ID}}"{{if eq .ID $d.Shelf}} selected{{end}}>{{.Name}}</option>{{end}}</select><button class="button button-link" type="submit">Move to shelf</button></form>
-<form method="post" action="{{$d.URL}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="remove"><button class="button button-danger" type="submit">Remove from library</button></form>
+<div class="page book-layout">
+<div class="book-cover">{{if $d.CoverURL}}<img class="cover" src="{{$d.CoverURL}}" alt="Cover: {{$d.Title}}">{{else}}{{template "cover" $d.Cover}}{{end}}</div>
+<div class="stack book-head"><p class="book-title">{{$d.Title}}</p>{{if $d.Author}}<p class="book-author">{{$d.Author}}</p>{{end}}
+<div class="actions">{{if $d.Format}}<span class="tag">{{$d.Format}}</span>{{end}}<span class="tag">{{$d.SizeLabel}}</span>{{if $d.ShelfName}}<span class="tag">Shelf: {{$d.ShelfName}}</span>{{end}}</div></div>
+<section class="field book-reading"><h2 class="section-label">Reading progress</h2><p class="actions"><span class="stat-value stat-value-lg">{{$d.Percent}}%</span><strong class="tag tag-solid">{{$d.Status}}</strong></p><div class="book-progress"><progress class="progress" value="{{$d.Percent}}" max="100" aria-label="Reading progress">{{$d.Percent}}%</progress><span class="meta">{{$d.Percent}}%</span></div>
+{{if $d.Reading}}<p class="muted">{{$d.Reading}}</p>{{end}}</section>
+<div class="book-actions">
+{{if $d.Downloadable}}<div class="field"><p class="section-label rule-below">File</p><a class="button button-secondary button-full" href="{{$d.URL}}/download">{{template "icon" "download"}}Download {{$d.Format}}</a></div>{{end}}
+<details class="disclosure"><summary class="button button-link">Move to shelf</summary><form class="actions" method="post" action="{{$d.URL}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="move"><label class="sr-only" for="book-shelf">Shelf</label><select class="select" id="book-shelf" name="shelf"><option value="">No shelf</option>{{range $d.Shelves}}<option value="{{.ID}}"{{if eq .ID $d.Shelf}} selected{{end}}>{{.Name}}</option>{{end}}</select><button class="button button-secondary" type="submit">Move</button></form></details>
+<form method="post" action="{{$d.URL}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="remove"><button class="button button-link" type="submit">Remove from library</button></form>
 </div>
-<div class="stack">
-<div class="actions">{{if $d.Format}}<span class="tag">{{$d.Format}}</span>{{end}}<span class="tag">{{$d.SizeLabel}}</span>{{if $d.ShelfName}}<span class="tag">Shelf: {{$d.ShelfName}}</span>{{end}}<strong class="tag">{{$d.Status}}</strong></div>
-<h1 class="book-title">{{$d.Title}}</h1>{{if $d.Author}}<p class="muted">{{$d.Author}}</p>{{end}}
-<div class="field"><p class="section-label">Reading progress</p><p class="stat-value">{{$d.Percent}}%</p><progress class="progress" value="{{$d.Percent}}" max="100" aria-label="Reading progress">{{$d.Percent}}%</progress></div>
-{{if $d.Reading}}<p class="meta">{{$d.Reading}}</p>{{end}}
-</div></section>
-<section class="section"><h2 class="section-label">Highlights &amp; bookmarks</h2><p class="meta">{{$d.HighlightCount}} highlights · {{$d.BookmarkCount}} bookmarks</p>
-{{if $d.Highlights}}<ul class="list">{{range $d.Highlights}}<li class="list-row"><div><blockquote>{{if .Quote}}{{.Quote}}{{else}}{{.Title}}{{end}}</blockquote>{{if .Note}}<p>{{.Note}}</p>{{end}}<p class="meta">{{.Meta}}</p></div></li>{{end}}</ul>
-<p class="meta">Showing {{len $d.Highlights}} of {{$d.HighlightCount}}</p>{{if gt $d.HighlightPager.Pages 1}}{{template "pager" $d.HighlightPager}}{{end}}{{end}}
-{{if $d.Bookmarks}}<h3 class="section-label">Bookmarks · {{$d.BookmarkCount}}</h3><ul class="list">{{range $d.Bookmarks}}<li class="list-row"><div><strong>{{.Title}}</strong><p class="meta">{{.Meta}}</p></div></li>{{end}}</ul>{{if gt $d.BookmarkPager.Pages 1}}{{template "pager" $d.BookmarkPager}}{{end}}{{end}}
+<section class="stack book-marks"><div class="section-head"><h2>Highlights &amp; bookmarks</h2><p class="meta">{{$d.HighlightCount}} highlights · {{$d.BookmarkCount}} bookmarks</p></div>
+{{if $d.Highlights}}<div><ul class="list marks">{{range $d.Highlights}}<li class="list-row"><div class="stack"><blockquote>{{if .Quote}}{{.Quote}}{{else}}{{.Title}}{{end}}</blockquote>{{if .Note}}<p class="actions"><span class="tag">Note</span>{{.Note}}</p>{{end}}<p class="meta">{{.Meta}}</p></div></li>{{end}}</ul>
+<div class="list-footer"><p class="meta">Showing {{len $d.Highlights}} of {{$d.HighlightCount}}</p>{{if gt $d.HighlightPager.Pages 1}}{{template "pager" $d.HighlightPager}}{{end}}</div></div>{{end}}
+{{if $d.Bookmarks}}<div><h3 class="section-label rule-below">Bookmarks · {{$d.BookmarkCount}}</h3><ul class="list marks">{{range $d.Bookmarks}}<li class="list-row"><div class="actions">{{template "icon" "bookmark"}}<div><strong>{{.Title}}</strong><p class="meta">{{.Meta}}</p></div></div></li>{{end}}</ul>{{if gt $d.BookmarkPager.Pages 1}}<div class="list-footer">{{template "pager" $d.BookmarkPager}}</div>{{end}}</div>{{end}}
 </section>
 </div>
 {{end}}

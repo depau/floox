@@ -4,12 +4,12 @@
   <section><h1 class="wordmark">Floox</h1><p>Your tablet's books, notes and reading progress, kept on your own server.</p></section>
   <section class="signin-card">
     <p class="section-label">Sign in</p><h2 class="page-title">Open your library</h2>
-    <a class="button button-lg button-full" href="/auth/start">Sign in</a>
+    <a class="button button-lg button-full" href="/auth/start">{{template "icon" "login"}}Sign in</a>
     <p class="error" role="alert">{{.Data}}</p>
     <p class="hint">No account yet? Ask the person who runs this server to add your email.</p>
   </section>
 </div>
-<footer class="help-grid page">
+<footer class="signin-foot">
   <section><h2 class="section-label">Library</h2><p class="hint">Every book on every tablet, with reading progress and highlights.</p></section>
   <section><h2 class="section-label">Notes</h2><p class="hint">Handwritten notebooks, page by page, as you left them.</p></section>
   <section><h2 class="section-label">Store</h2><p class="hint">Add books from Project Gutenberg, Standard Ebooks or your own library.</p></section>

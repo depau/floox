@@ -36,6 +36,22 @@ type UserView struct {
 	IsAdmin         bool
 }
 type Crumb struct{ Label, URL string }
+
+// Trail is the breadcrumb trail above the current page.
+func (p *Page) Trail() []Crumb {
+	if len(p.Crumbs) == 0 {
+		return nil
+	}
+	return p.Crumbs[:len(p.Crumbs)-1]
+}
+
+// Heading is the current page's name: the last crumb, else the title.
+func (p *Page) Heading() string {
+	if len(p.Crumbs) == 0 {
+		return p.Title
+	}
+	return p.Crumbs[len(p.Crumbs)-1].Label
+}
 type Pager struct {
 	Page, Pages      int
 	PrevURL, NextURL string

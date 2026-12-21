@@ -113,6 +113,7 @@ type helpData struct {
 	Categories []*category
 	Category   *category
 	Article    *article
+	Chosen     bool // the URL names the article, not just its category
 }
 
 // help renders the Help page: categories, the category's articles and the
@@ -133,10 +134,11 @@ func (s *Service) help(w http.ResponseWriter, r *http.Request) {
 	} else if len(data.Category.Articles) > 0 {
 		data.Article = data.Category.Articles[0]
 	}
+	data.Chosen = r.PathValue("slug") != ""
 	p := s.server.Page(r, "Help", "", data)
 	p.Crumbs = []web.Crumb{{Label: "Help"}}
-	if r.PathValue("slug") != "" {
-		p.Crumbs = []web.Crumb{{Label: "Help", URL: "/help"}, {Label: data.Category.Title, URL: "/help/" + data.Category.ID}}
+	if data.Chosen {
+		p.Crumbs = []web.Crumb{{Label: "Help", URL: "/help"}, {Label: data.Article.Title}}
 	}
 	web.Render(w, 200, "help", p)
 }

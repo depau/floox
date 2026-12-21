@@ -64,7 +64,7 @@ func (s *Service) library(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := s.server.Page(r, "Library", "library", libraryView{Listing: l, Statistics: StatisticsURL, Notice: notices[q.Get("notice")], ManyShelves: len(l.Shelves) > 8})
-	p.Crumbs = []web.Crumb{{Label: "Library"}}
+	p.Crumbs = []web.Crumb{{Label: "Library"}, {Label: "Books"}}
 	web.Render(w, 200, "library", p)
 }
 

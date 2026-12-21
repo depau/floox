@@ -1,8 +1,10 @@
-{{define "content"}}
-<header class="page-header"><h1 class="page-title">{{.Data.Title}}</h1></header>
-<section class="page viewer">
-{{if .Data.Image}}{{template "pager" .Data.Pager}}<figure><div class="notebook-page"><img src="{{.Data.Image}}" alt="Page {{.Data.Pager.Page}} of {{.Data.Title}}"></div><figcaption class="meta">Page {{.Data.Pager.Page}} of {{.Data.Pager.Pages}}</figcaption></figure>
-<nav class="page-strip" aria-label="Notebook pages">{{range .Data.Thumbs}}<a class="page-thumb" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}><img src="{{.Image}}" alt="Page {{.Number}}" loading="lazy"><span>{{.Number}}</span></a>{{end}}</nav>
-{{else}}<p>No pages.</p>{{end}}
+{{define "content"}}{{$p := .Data.Pager}}
+<header class="page-header">{{template "heading" .}}</header>
+{{if .Data.Image}}<section class="page viewer" aria-label="Notebook page">
+{{if $p.PrevURL}}<a class="button button-secondary" href="{{$p.PrevURL}}">{{template "icon" "left"}}Previous</a>{{else}}<span class="button button-secondary" aria-disabled="true">{{template "icon" "left"}}Previous</span>{{end}}
+<figure class="stack"><div class="notebook-page"><img src="{{.Data.Image}}" alt="Page {{$p.Page}} of {{.Data.Title}}"></div><figcaption class="meta">Page {{$p.Page}} of {{$p.Pages}}</figcaption></figure>
+{{if $p.NextURL}}<a class="button button-secondary" href="{{$p.NextURL}}">Next{{template "icon" "right"}}</a>{{else}}<span class="button button-secondary" aria-disabled="true">Next{{template "icon" "right"}}</span>{{end}}
 </section>
+<nav class="page-strip" aria-label="Notebook pages">{{range .Data.Thumbs}}<a class="page-thumb" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}><img src="{{.Image}}" alt="Page {{.Number}}" loading="lazy"><span>{{.Number}}</span></a>{{end}}</nav>
+{{else}}<p class="page">No pages.</p>{{end}}
 {{end}}

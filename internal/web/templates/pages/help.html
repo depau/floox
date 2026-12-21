@@ -1,1 +1,9 @@
-{{define "content"}}<header class="page-header"><h1 class="page-title">Help</h1></header><div class="help-grid"><nav class="list" aria-label="Help categories">{{range .Data.Categories}}<a class="list-row" href="/help/{{.ID}}"{{if eq .ID $.Data.Category.ID}} aria-current="page"{{end}}><span>{{.Title}}</span><span class="meta">{{len .Articles}}</span></a>{{end}}</nav><nav class="list" aria-label="{{.Data.Category.Title}}">{{range .Data.Category.Articles}}<a class="list-row" href="/help/{{.Category}}/{{.ID}}"{{if and $.Data.Article (eq .ID $.Data.Article.ID)}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}</nav>{{with .Data.Article}}<article class="article"><p class="section-label">{{$.Data.Category.Title}}</p><h2>{{.Title}}</h2>{{.HTML}}</article>{{end}}</div>{{end}}
+{{define "content"}}{{$d := .Data}}
+<header class="page-header">{{template "heading" .}}</header>
+<div class="help-layout{{if $d.Chosen}} help-chosen{{end}}">
+<nav class="help-col" aria-label="Help categories"><ul class="nav-list">{{range $d.Categories}}<li><a href="/help/{{.ID}}"{{if eq .ID $d.Category.ID}} aria-current="page"{{end}}><span>{{.Title}}</span><span class="meta">{{len .Articles}}</span></a></li>{{end}}</ul></nav>
+<nav class="help-col" aria-label="{{$d.Category.Title}}"><ul class="nav-list">{{range $d.Category.Articles}}<li><a href="/help/{{.Category}}/{{.ID}}"{{if and $d.Article (eq .ID $d.Article.ID)}} aria-current="page"{{end}}>{{.Title}}</a></li>{{end}}</ul></nav>
+{{with $d.Article}}<article class="article help-article"><p class="section-label">{{$d.Category.Title}}</p><h2 class="article-title">{{.Title}}</h2>{{.HTML}}</article>{{end}}
+<div class="help-index">{{range $d.Categories}}<section><h2 class="section-label">{{.Title}}</h2><ul class="nav-list">{{range .Articles}}<li><a href="/help/{{.Category}}/{{.ID}}">{{.Title}}</a></li>{{end}}</ul></section>{{end}}</div>
+</div>
+{{end}}
