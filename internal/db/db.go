@@ -31,6 +31,10 @@ func Open(ctx context.Context, address string) (*bun.DB, error) {
 		q.Add("_pragma", "journal_mode(WAL)")
 		q.Add("_pragma", "busy_timeout(5000)")
 		q.Add("_pragma", "foreign_keys(1)")
+		// A deferred transaction that reads, then writes, fails with SQLITE_BUSY
+		// at once when another writer holds the lock (busy_timeout doesn't apply
+		// to that upgrade); taking the write lock at BEGIN makes it wait instead.
+		q.Add("_txlock", "immediate")
 		u.RawQuery = q.Encode()
 		raw, err := sql.Open("sqlite", u.String())
 		if err != nil {
