@@ -12,6 +12,7 @@ import (
 	"github.com/depau/floox/internal/books"
 	"github.com/depau/floox/internal/config"
 	"github.com/depau/floox/internal/db"
+	"github.com/depau/floox/internal/demo"
 	"github.com/depau/floox/internal/device"
 	"github.com/depau/floox/internal/extras"
 	"github.com/depau/floox/internal/journal"
@@ -217,6 +218,8 @@ func run(args []string) error {
 		default:
 			return errors.New("usage: floox user add|set-password|list")
 		}
+	case "demo":
+		return demo.Run(ctx, cfg, database, args[1:], os.Stdout)
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}
