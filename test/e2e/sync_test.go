@@ -1,4 +1,4 @@
-//go:build e2e && sg
+//go:build e2e
 
 package e2e
 
@@ -63,31 +63,19 @@ func startSync(t *testing.T) *syncFixture {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
 	t.Cleanup(cancel)
-	const password = "synthetic-sync-password"
 	f := &syncFixture{Base: "http://127.0.0.1:18082", root: root, temp: t.TempDir(), ctx: ctx}
 	data := filepath.Join(f.temp, "data")
 	if err := os.Mkdir(data, 0755); err != nil {
 		t.Fatal(err)
 	}
-	bootstrap := filepath.Join(f.temp, "gateway.json")
-	writeSyncJSON(t, bootstrap, map[string]any{
-		"bootstrap": map[string]any{"server": "couchbase://couchbase", "username": "Administrator", "password": password, "use_tls_server": false},
-		"api":       map[string]any{"public_interface": "0.0.0.0:4984", "admin_interface": "0.0.0.0:4985", "admin_interface_authentication": true},
-		"logging":   map[string]string{"redaction_level": "full"},
-	})
-	if err := os.Chmod(bootstrap, 0644); err != nil {
-		t.Fatal(err)
-	}
 	override := filepath.Join(f.temp, "compose.json")
 	writeSyncJSON(t, override, map[string]any{"services": map[string]any{
 		// Use the host test user's UID so TempDir can remove every blob.
-		"floox":        map[string]any{"user": fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "volumes": []string{data + ":/var/lib/floox"}},
-		"sync-gateway": map[string]any{"volumes": []string{bootstrap + ":/run/secrets/gateway.json:ro"}},
+		"floox": map[string]any{"user": fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "volumes": []string{data + ":/var/lib/floox"}},
 	}})
 	environment := append(os.Environ(), "FLOOX_PUBLIC_URL="+f.Base, "FLOOX_BIND=127.0.0.1:18082",
-		"FLOOX_OIDC_CLIENT_SECRET=synthetic-sync-oidc", "FLOOX_GATEWAY_PASSWORD="+password,
-		"FLOOX_GATEWAY_PUBLIC_URL=http://sync-gateway:4984", "FLOOX_GATEWAY_ADMIN_URL=http://sync-gateway:4985")
-	args := []string{"compose", "-p", "floox-e2e-sg", "-f", filepath.Join(root, "deploy/compose/compose.yml"), "-f", override, "--profile", "sg"}
+		"FLOOX_OIDC_CLIENT_SECRET=synthetic-sync-oidc")
+	args := []string{"compose", "-p", "floox-e2e-sync", "-f", filepath.Join(root, "deploy/compose/compose.yml"), "-f", override}
 	f.Compose = func(input string, more ...string) {
 		t.Helper()
 		command := exec.CommandContext(ctx, "docker", append(append([]string{}, args...), more...)...)
@@ -105,13 +93,7 @@ func startSync(t *testing.T) *syncFixture {
 			t.Errorf("compose cleanup: %v\n%s", err, out)
 		}
 	})
-	f.Compose("", "build", "floox")
-	f.Compose("", "up", "-d", "--wait", "--wait-timeout", "90", "couchbase")
-	setup := []string{"run", "--rm", "--no-deps", "-T", "-e", "FLOOX_COUCHBASE_URL=http://couchbase:8091", "floox", "gateway-setup"}
-	f.Compose("", append(append([]string{}, setup...), "-cluster-only")...)
-	f.Compose("", "up", "-d", "--wait", "--wait-timeout", "90", "sync-gateway")
-	f.Compose("", setup...)
-	f.Compose("", "up", "-d", "--wait", "--wait-timeout", "90", "dex", "floox")
+	f.Compose("", "up", "-d", "--build", "--wait", "--wait-timeout", "90")
 	f.DB, err = sql.Open("sqlite", filepath.Join(data, "floox.db")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
