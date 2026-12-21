@@ -1,0 +1,20 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{if .Title}}{{.Title}} · {{end}}Floox</title>
+<link rel="stylesheet" href="{{.Static}}/floox.css">
+</head>
+<body{{if .Theme}} class="theme-{{.Theme}}"{{end}}>
+<a class="sr-only" href="#main">Skip to content</a>
+<div{{if and .User (not .Bare)}} class="app-shell"{{end}}>
+{{if and .User (not .Bare)}}{{template "rail" .}}{{end}}
+<main class="main" id="main">
+{{template "crumbs" .}}
+{{if .Flash}}<div class="flash" role="status">{{.Flash}}</div>{{end}}
+{{template "content" .}}
+</main>
+</div>
+</body>
+</html>{{end}}
