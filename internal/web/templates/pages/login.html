@@ -1,7 +1,7 @@
 {{define "content"}}
 <header class="page-header"><span class="section-label">Floox / Self-hosted sync for BOOX tablets</span></header>
 <div class="signin">
-  <section><h1 class="wordmark">Floox</h1><p>Your tablet's books, notes and reading progress, kept on your own server.</p></section>
+  <section><h1 class="wordmark brand-label">{{template "mark"}}Floox</h1><p>Your tablet's books, notes and reading progress, kept on your own server.</p></section>
   <section class="signin-card">
     <p class="section-label">Sign in</p><h2 class="page-title">Open your library</h2>
     <a class="button button-lg button-full" href="/auth/start{{with .Data.Next}}?next={{.}}{{end}}">{{template "icon" "login"}}{{.Data.Label}}</a>
