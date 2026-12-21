@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	github.com/coreos/go-oidc/v3 v3.22.0
+	github.com/couchbase/go-blip v0.0.0-20210617171055-3c4edeb16c47
 	github.com/dexidp/dex/api/v2 v2.4.0
 	github.com/fogleman/gg v1.2.0
 	github.com/go-jose/go-jose/v4 v4.1.8
@@ -15,6 +16,7 @@ require (
 	github.com/uptrace/bun/dialect/pgdialect v1.3.0
 	github.com/uptrace/bun/dialect/sqlitedialect v1.3.0
 	github.com/uptrace/bun/driver/pgdriver v1.3.0
+	github.com/yuin/goldmark v1.8.8
 	golang.org/x/crypto v0.62.0
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
@@ -26,6 +28,7 @@ require (
 
 require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
+	github.com/couchbaselabs/go.assert v0.0.0-20130325201400-cfb33e3a0dac // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/jinzhu/inflection v1.0.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
