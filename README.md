@@ -5,14 +5,13 @@ reading progress. It is meant to plug into what a homelab already runs (an OIDC 
 OPDS library such as Grimmory, a CalDAV server) rather than reimplementing them.
 
 Status (2026-12-21): every milestone of the [plan](docs/plan.md) is built and tested with
-synthetic data, CBL-java clients and Docker Compose; nothing has been checked on a real tablet
-yet. Open points are listed under "Open questions" in the [decisions](docs/decisions.md).
+synthetic data, CBL-java clients and Docker Compose, and sync, books, notes, the Store and the
+extras work on a real tablet. Open points are listed under "Open questions" in the
+[decisions](docs/decisions.md).
 Kubernetes users can install the chart in `deploy/helm/floox`.
 
 - [Decisions](docs/decisions.md)
 - [Implementation plan](docs/plan.md)
-- [BOOX cloud API feature matrix](docs/boox-cloud-api-matrix-20261220.md): what the tablet's
-  apps ask the cloud for, and what Alexandria Server answers today.
 
 Floox is a reduced rebuild of
 [Aragonite Alexandria Server](https://github.com/jdkruzr/AragoniteAlexandriaServer) (Apache-2.0),
