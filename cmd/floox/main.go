@@ -19,6 +19,7 @@ import (
 	"github.com/depau/floox/internal/mcp"
 	"github.com/depau/floox/internal/notes"
 	"github.com/depau/floox/internal/replicator"
+	"github.com/depau/floox/internal/stats"
 	"github.com/depau/floox/internal/store"
 	"github.com/depau/floox/internal/web"
 	"io"

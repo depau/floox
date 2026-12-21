@@ -1,0 +1,21 @@
+{{define "content"}}{{$d := .Data}}
+<header class="page-header"><h1 class="page-title">Statistics</h1></header>
+<nav class="tabs" aria-label="Library view"><a class="chip" href="/library">Books</a><a class="chip" href="/library/statistics" aria-current="page">Statistics</a></nav>
+<div class="page">
+<section class="section stats">{{range $d.Cards}}<div class="stat"><p class="section-label">{{.Label}}</p><p class="stat-value">{{.Value}}</p></div>{{end}}</section>
+<section class="section toolbar">
+<div class="filters" aria-label="Range">{{range $d.Ranges}}<a class="chip" href="{{.URL}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
+<h2>{{$d.Period}}</h2>
+<div class="actions"><a class="button button-secondary" href="{{$d.PrevURL}}">{{template "icon" "left"}}Previous</a><a class="button button-secondary" href="{{$d.NextURL}}">{{template "icon" "right"}}Next</a>{{if $d.TodayURL}}<a class="button button-link" href="{{$d.TodayURL}}">Back to today</a>{{end}}</div>
+</section>
+<section class="section split">
+<div><h2 class="section-label">{{$d.ChartLabel}}</h2><div class="chart">{{range $d.Bars}}<div class="chart-bar" style="{{.Style}}"{{if .Today}} aria-current="date"{{end}}>{{.Value}}<span>{{.Label}}</span></div>{{end}}</div></div>
+<div class="stack">{{with $d.Tablets}}<div><h2 class="section-label">Reading time by tablet</h2><ul class="list">{{range .}}<li class="list-row"><div class="stack"><div class="actions"><span>{{.Name}}</span><span class="meta">{{.Time}}</span></div><progress class="progress" value="{{.Percent}}" max="100" aria-label="Share of reading time">{{.Percent}}%</progress></div></li>{{end}}</ul></div>{{end}}
+<div class="stats"><div class="stat"><p class="section-label">Highlights</p><p class="stat-value">{{$d.Highlights}}</p></div><div class="stat"><p class="section-label">Notes</p><p class="stat-value">{{$d.Notes}}</p></div></div></div>
+</section>
+{{if or $d.MostRead $d.Finished}}<section class="section split">
+<div>{{with $d.MostRead}}<h2 class="section-label">Most read</h2>{{range .}}<a class="store-row" href="{{.URL}}">{{template "cover" .Cover}}<div><h3>{{.Title}}</h3>{{if .Author}}<p class="muted">{{.Author}}</p>{{end}}</div><span class="meta">{{.Time}}</span></a>{{end}}{{end}}</div>
+<div>{{with $d.Finished}}<h2 class="section-label">Recently finished</h2><ul class="list">{{range .}}<li class="list-row"><a class="actions" href="{{.URL}}">{{template "icon" "book"}}<strong>{{.Title}}</strong></a><span class="meta">{{.Time}}</span></li>{{end}}</ul>{{end}}</div>
+</section>{{end}}
+</div>
+{{end}}
