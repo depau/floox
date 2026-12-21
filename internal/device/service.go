@@ -203,6 +203,24 @@ func (s *Service) account(w http.ResponseWriter, r *http.Request) {
 	for _, prefix := range []string{"/api/v2", "/api/1", "/api"} {
 		p = strings.TrimPrefix(p, prefix)
 	}
+	if r.Method == http.MethodPost && (p == "/devices/action/state" || p == "/apks/batchQuery") ||
+		r.Method == http.MethodPut && p == "/devices/lock/state" {
+		// These SDK calls omit Authorization; their interceptors send the
+		// same bound Mac identity accepted by the other tablet services.
+		if _, _, ok := s.Authenticate(r); !ok {
+			s.failure(w, "device state", ErrAuth)
+			return
+		}
+		if p == "/apks/batchQuery" {
+			// OTA consumes ProductResult directly, not the account envelope.
+			reply(w, 200, map[string]any{"count": 0, "list": []any{}})
+		} else {
+			// A non-null empty DevicePushBean means no remote action.
+			// Never echo the requested action: it could lock the tablet.
+			reply(w, 200, map[string]any{"result_code": 0, "data": map[string]any{}})
+		}
+		return
+	}
 	f, err := fingerprint(r)
 	if err != nil {
 		if r.Method == http.MethodPost && (p == "/users/signin" || p == "/users/checkRegistrationStatus") {
