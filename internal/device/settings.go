@@ -2,6 +2,7 @@
 package device
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,12 +14,11 @@ import (
 
 // SettingsData carries the devices page's template data.
 type SettingsData struct {
-	ServerAddress string
-	Code          string
-	Devices       []Device
-	Edit          *Device
-	Error         string
-	Loc           *time.Location // the browser's zone, for Paired and LastSync
+	Pairing *Pairing
+	Devices []Device
+	Edit    *Device
+	Error   string
+	Loc     *time.Location // the browser's zone, for Paired and LastSync
 }
 
 // Register wires the devices settings page and the tablet-facing API onto the
@@ -33,6 +33,10 @@ func (s *Service) Register(srv *web.Server) {
 		web.Route{Pattern: "/", Handler: http.HandlerFunc(s.ossRoot)},
 		web.Route{Pattern: "GET /settings/devices", Handler: srv.Require(http.HandlerFunc(s.page))},
 		web.Route{Pattern: "POST /settings/devices", Handler: srv.Require(http.HandlerFunc(s.save))},
+		web.Route{Pattern: "POST /settings/devices/pair", Handler: srv.Require(http.HandlerFunc(s.startPairing))},
+		web.Route{Pattern: "GET /settings/devices/pair/status", Handler: srv.Require(http.HandlerFunc(s.pairingStatus))},
+		web.Route{Pattern: "GET /settings/devices/pair/tablet", Handler: srv.Require(http.HandlerFunc(s.pairOnTablet))},
+		web.Route{Pattern: "GET /p/{code}", Handler: http.HandlerFunc(s.pairLink)},
 	)
 }
 
@@ -95,10 +99,16 @@ func (s *Service) ossRoot(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) page(w http.ResponseWriter, r *http.Request) { s.render(w, r, 200, "") }
 
+func (s *Service) devices(ctx context.Context, userID string) (list []Device, err error) {
+	err = s.DB.NewSelect().Model(&list).Where("user_id = ?", userID).Order("created_at ASC").Scan(ctx)
+	return list, err
+}
+
 func (s *Service) render(w http.ResponseWriter, r *http.Request, status int, message string) {
 	user := web.UserFrom(r.Context())
-	data := SettingsData{ServerAddress: s.ClusterConfig.PublicURL, Error: message, Loc: web.Location(r)}
-	if err := s.DB.NewSelect().Model(&data.Devices).Where("user_id = ?", user.ID).Order("created_at ASC").Scan(r.Context()); err != nil {
+	data := SettingsData{Error: message, Loc: web.Location(r)}
+	var err error
+	if data.Devices, err = s.devices(r.Context(), user.ID); err != nil {
 		http.Error(w, "Could not load devices.", 500)
 		return
 	}
@@ -114,13 +124,21 @@ func (s *Service) render(w http.ResponseWriter, r *http.Request, status int, mes
 			return
 		}
 	}
-	if r.URL.Query().Get("code") == "1" {
-		code, err := s.IssueCode(r.Context(), user.ID)
+	if code := r.URL.Query().Get("code"); code != "" {
+		p, err := s.pairing(r.Context(), user.ID, code)
 		if err != nil {
-			http.Error(w, "Could not issue a pairing code.", 500)
+			http.Error(w, "Could not load the pairing code.", 500)
 			return
 		}
-		data.Code = code
+		switch p.State {
+		case "waiting":
+			data.Pairing = p
+		case "expired":
+			data.Error = "This pairing code has expired. Choose Pair a tablet to get a new one."
+		default:
+			http.Redirect(w, r, "/settings/devices/pair/tablet?code="+p.Code, 303)
+			return
+		}
 	}
 	web.Render(w, status, "devices", s.server.Page(r, "Devices", "settings", data))
 }
@@ -128,9 +146,6 @@ func (s *Service) render(w http.ResponseWriter, r *http.Request, status int, mes
 func (s *Service) save(w http.ResponseWriter, r *http.Request) {
 	user := web.UserFrom(r.Context())
 	switch r.PostForm.Get("action") {
-	case "issue":
-		http.Redirect(w, r, "/settings/devices?code=1", 303)
-		return
 	case "cancel":
 		if _, err := s.DB.NewDelete().Model((*EnrollmentCode)(nil)).Where("user_id = ? AND used_at IS NULL", user.ID).Exec(r.Context()); err != nil {
 			s.render(w, r, 500, "Could not cancel the code.")

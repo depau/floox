@@ -1,0 +1,10 @@
+{{define "content"}}{{$p := .Data}}<div class="pair-link"><header>{{template "mark"}}Floox</header>
+{{if eq $p.State "waiting"}}<div class="pair-hero"><div><h1>Pair this tablet.</h1><p>Install Floox Companion, then open it. The server and code are filled in.</p></div><span class="pair-app">{{template "mark"}}</span></div>
+<ol>
+<li><div><p>Download the app.</p><div class="actions"><a class="button button-lg" href="/companion.apk">{{template "icon" "download"}}Download Floox Companion</a>{{with $p.Version}}<span class="meta">Version {{.}}</span>{{end}}</div></div></li>
+<li><div><p>Tap the download to install it.</p><p class="pair-note">If the tablet asks, allow installs from this browser, then tap Install.</p></div></li>
+<li><div><p>Open the app and tap Connect.</p><a class="button button-secondary button-lg" href="{{$p.AppLink}}">Open Floox Companion{{template "icon" "right"}}</a></div></li>
+</ol>
+<p class="meta">Code {{template "pair-code" $p.Code}} · expires in <span data-left="{{$p.Seconds}}" data-minutes>{{$p.Minutes}} min</span></p>
+{{else}}<div class="pair-hero"><div><h1>Use a new code.</h1><p>This code has expired, was used, or is not valid. Get a new one in Floox, under Settings / Devices.</p></div></div>{{end}}</div>
+<script src="{{.Static}}/pair.js" defer></script>{{end}}

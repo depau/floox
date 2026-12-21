@@ -146,6 +146,10 @@ func (s *Service) redeem(r *http.Request, input enrollInput) (map[string]any, er
 		if err != nil {
 			return err
 		}
+		if _, err = tx.NewUpdate().Model((*EnrollmentCode)(nil)).Set("device_id = ?", device.ID).
+			Where("code_hash = ?", code.CodeHash).Exec(ctx); err != nil {
+			return err
+		}
 		profile = map[string]any{
 			"version": 1, "libraryId": device.UserID, "deviceId": device.ID, "nativeUid": uid,
 			"companionToken": companion,

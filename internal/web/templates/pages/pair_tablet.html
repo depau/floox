@@ -1,0 +1,29 @@
+{{define "content"}}{{$d := .Data}}{{$p := $d.Pairing}}{{$state := $p.State}}
+<header class="page-header">{{template "heading" .}}{{if eq $state "waiting"}}<form method="post" action="/settings/devices"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button button-link" type="submit" name="action" value="cancel">{{template "icon" "close"}}Cancel</button></form>{{end}}</header>
+<section class="page pair-page"{{if or (eq $state "waiting") (eq $state "enrolled")}} data-status-url="{{$p.StatusURL}}" data-state="{{$state}}" data-opened="{{$p.Opened}}"{{end}}>
+{{if eq $state "connected"}}<div class="measure stack">
+<div class="pair-done" role="status"><span class="pair-mark">{{template "icon" "check"}}</span><div><h2>{{$p.Device.Name}} is paired.</h2><p>Books and notes show up here after the first sync.</p></div></div>
+{{template "tablet-list" $d}}
+<div><a class="button" href="/settings/devices">Done</a></div></div>
+{{else if eq $state "expired"}}<div class="measure stack"><p class="error" role="alert">This pairing code has expired.</p><form method="post" action="/settings/devices/pair"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button" type="submit">Get a new code</button></form></div>
+{{else if or $p.Opened (eq $state "enrolled")}}<div class="measure stack">
+<div class="pair-found" role="status"><h2>Tablet found.</h2><p>{{if eq $state "enrolled"}}Keep Floox Companion open on the tablet.{{else}}Finish on the tablet: install Floox Companion, open it and tap Connect.{{end}}</p></div>
+<ol class="pair-progress">{{if $p.Opened}}<li class="done"><span class="pair-mark">{{template "icon" "check"}}</span>Page opened on the tablet</li>{{end}}
+{{if eq $state "enrolled"}}<li class="done"><span class="pair-mark">{{template "icon" "check"}}</span>Floox Companion connected</li><li aria-current="step"><span class="pair-mark"></span>Signing in</li>{{else}}<li aria-current="step"><span class="pair-mark"></span>Waiting for Floox Companion</li>{{end}}
+<li><span class="pair-mark"></span>Paired</li></ol>
+{{if eq $state "waiting"}}<p class="meta muted">Code {{template "pair-code" $p.Code}} · expires in <span data-left="{{$p.Seconds}}">{{$p.Left}}</span></p>{{end}}
+<noscript><a class="button button-secondary" href="">Refresh</a></noscript></div>
+{{else}}<div class="stack">
+<div class="pair-columns"><div><h2 class="section-label rule-below">On the tablet</h2>
+<ol class="steps">
+<li><span>Install a browser from Google Play, such as <b>Chrome</b>.<span class="pair-aside">No Google Play? Turn it on in the tablet's Settings first.</span></span></li>
+<li><span>Open the browser and go to:<span class="pair-address">{{$p.Host}}/p/<wbr><span>{{$p.Code}}</span></span></span></li>
+<li><span>Tap <b>Download Floox Companion</b>. If the tablet asks, allow installs from the browser.</span></li>
+<li><span>Open <b>Floox Companion</b> and tap <b>Connect</b>.</span></li>
+</ol>
+<div class="pairing"><div class="pairing-lead"><p><b>Already have Floox Companion?</b></p><p>Open it and type this code.</p></div>
+<div class="pairing-values"><div><p class="section-label muted">Server address</p><p class="pairing-address">{{$p.Host}}</p></div><div><p class="section-label muted">Pairing code</p><p class="pairing-code">{{template "pair-code" $p.Code}}</p></div></div></div></div>
+<aside data-usb="ok"><div class="usb-ok"><h2 class="section-label rule-below">Or use a cable</h2><p>Pair over USB from this device. No browser or typing on the tablet.</p><a class="button button-secondary" href="/settings/devices/pair/usb?code={{$p.Code}}">Use a cable{{template "icon" "right"}}</a></div></aside></div>
+<div class="pair-waiting" role="status"><span class="pair-mark"></span><span>Waiting for the tablet</span><noscript><a href="">Refresh</a></noscript><span class="meta muted">Code expires in <span data-left="{{$p.Seconds}}" aria-live="off">{{$p.Left}}</span></span></div></div>{{end}}
+</section>
+<script src="{{.Static}}/pair.js" defer></script>{{end}}

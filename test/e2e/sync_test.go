@@ -152,25 +152,31 @@ func (f *syncFixture) pair(t *testing.T, name string) syncTablet {
 		jar.SetCookies(current.Request.URL, current.Cookies())
 	}
 	client := &http.Client{Jar: jar, Timeout: 15 * time.Second}
-	response, err = client.Get(f.Base + "/settings/devices?code=1")
+	response, err = client.Get(f.Base + "/settings/devices")
 	if err != nil {
 		t.Fatal(err)
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 2<<20))
 	response.Body.Close()
-	if err != nil || response.StatusCode != 200 || response.Request.URL.Path != "/settings/devices" {
+	csrf := regexp.MustCompile(`name="csrf" value="([^"]+)"`).FindSubmatch(body)
+	if err != nil || response.StatusCode != 200 || response.Request.URL.Path != "/settings/devices" || csrf == nil {
 		t.Fatalf("%s devices page HTTP %d at %s: %v", name, response.StatusCode, response.Request.URL.Path, err)
 	}
-	code := regexp.MustCompile(`<p class="pairing-code"><span>([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4})</span><span>([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4})</span></p>`).FindSubmatch(body)
-	if len(code) != 3 {
-		t.Fatal("devices page has no pairing code")
+	response, err = client.PostForm(f.Base+"/settings/devices/pair", url.Values{"csrf": {string(csrf[1])}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	code := response.Request.URL.Query().Get("code")
+	if response.StatusCode != 200 || code == "" {
+		t.Fatalf("pairing code HTTP %d at %s", response.StatusCode, response.Request.URL.Path)
 	}
 	var profile struct {
 		UID     string                         `json:"nativeUid"`
 		Account struct{ Account, Code string } `json:"account"`
 	}
 	f.requestJSON(t, client, "POST", "/api/v1/boox/enroll", "", map[string]any{
-		"code": string(code[1]) + string(code[2]), "installationId": uuid.NewString(), "nativeDeviceId": "synthetic-" + name,
+		"code": code, "installationId": uuid.NewString(), "nativeDeviceId": "synthetic-" + name,
 		"nativeUid": "", "preserveNativeIdentity": true, "model": "NoteAir2P",
 	}, &profile)
 	if !regexp.MustCompile(`^[0-9a-f]{24}$`).MatchString(profile.UID) {

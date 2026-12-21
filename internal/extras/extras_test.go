@@ -507,7 +507,7 @@ func TestHelpPage(t *testing.T) {
 	if w := h.do("GET", "/help", nil, "", -1, ""); w.Code != 303 {
 		t.Fatalf("anonymous help: %d", w.Code)
 	}
-	if body := h.do("GET", "/help", nil, "", 0, "").Body.String(); !strings.Contains(body, "Install PowerSync") {
+	if body := h.do("GET", "/help", nil, "", 0, "").Body.String(); !strings.Contains(body, "choose Pair a tablet") {
 		t.Fatal("first article missing")
 	}
 }

@@ -42,7 +42,9 @@ type EnrollmentCode struct {
 	CodeHash      string `bun:",pk"`
 	UserID        string
 	ExpiresAt     int64
-	UsedAt        int64 `bun:",nullzero"`
+	UsedAt        int64  `bun:",nullzero"`
+	DeviceID      string `bun:",nullzero"` // the tablet that redeemed it
+	OpenedAt      int64  `bun:",nullzero"` // first visit to its /p/ page
 }
 
 type Grant struct {
