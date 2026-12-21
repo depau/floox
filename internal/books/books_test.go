@@ -1,0 +1,399 @@
+package books
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/md5"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/depau/floox/internal/auth"
+	"github.com/depau/floox/internal/blob"
+	"github.com/depau/floox/internal/config"
+	"github.com/depau/floox/internal/dbtest"
+	"github.com/depau/floox/internal/device"
+	"github.com/depau/floox/internal/gateway"
+	"github.com/depau/floox/internal/journal"
+	"github.com/depau/floox/internal/web"
+	"github.com/uptrace/bun"
+)
+
+// fakeGateway is the Sync Gateway admin document API: GET and PUT by id.
+type fakeGateway struct {
+	mu   sync.Mutex
+	docs map[string]map[string]any
+	revs int
+}
+
+func (f *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id, _ := url.PathUnescape(strings.TrimPrefix(r.URL.EscapedPath(), "/neocloud/"))
+	switch r.Method {
+	case "GET":
+		doc, ok := f.docs[id]
+		if !ok {
+			http.Error(w, `{"error":"not_found"}`, 404)
+			return
+		}
+		json.NewEncoder(w).Encode(doc)
+	case "PUT":
+		var doc map[string]any
+		json.NewDecoder(r.Body).Decode(&doc)
+		f.revs++
+		doc["_rev"] = fmt.Sprintf("%d-x", f.revs)
+		f.docs[id] = doc
+		json.NewEncoder(w).Encode(map[string]any{"ok": true, "id": id, "rev": doc["_rev"]})
+	}
+}
+
+type harness struct {
+	t       *testing.T
+	db      *bun.DB
+	books   *Service
+	devices *device.Service
+	journal *journal.Journal
+	gw      *fakeGateway
+	handler http.Handler
+	cookies [2]*http.Cookie
+	csrf    [2]string
+}
+
+const uidA, uidB = "aaaa1111bbbb2222cccc3333", "dddd4444eeee5555ffff6666"
+
+func setup(t *testing.T) *harness {
+	t.Helper()
+	db := dbtest.Open(t)
+	gw := &fakeGateway{docs: map[string]map[string]any{}}
+	gs := httptest.NewServer(gw)
+	t.Cleanup(gs.Close)
+	h := &harness{t: t, db: db, gw: gw,
+		devices: &device.Service{DB: db, Objects: blob.NewLocal(filepath.Join(t.TempDir(), "blobs"))},
+		journal: journal.New(db, gateway.New(gateway.Config{AdminURL: gs.URL, Username: "admin", Password: "pw", Database: "neocloud"}))}
+	srv := &web.Server{DB: db, Config: config.Config{PublicURL: "https://floox.test"}, Mux: http.NewServeMux()}
+	for i, name := range []string{"alice", "bob"} {
+		user, err := auth.AddUser(context.Background(), db, name+"@floox.test", name, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.Exec(`UPDATE users SET id = ?, boox_uid = ? WHERE id = ?`, name, []string{uidA, uidB}[i], user.ID); err != nil {
+			t.Fatal(err)
+		}
+		user.ID = name
+		rec := httptest.NewRecorder()
+		if err = srv.CreateSession(context.Background(), rec, user); err != nil {
+			t.Fatal(err)
+		}
+		h.cookies[i] = rec.Result().Cookies()[0]
+		if err = db.QueryRow(`SELECT csrf FROM sessions WHERE user_id = ?`, name).Scan(&h.csrf[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.books = Register(srv, h.journal, h.devices)
+	h.handler = srv.Sessions(srv.Mux)
+	return h
+}
+
+func (h *harness) do(user int, r *http.Request) *httptest.ResponseRecorder {
+	r.AddCookie(h.cookies[user])
+	w := httptest.NewRecorder()
+	h.handler.ServeHTTP(w, r)
+	return w
+}
+func (h *harness) get(user int, target string) *httptest.ResponseRecorder {
+	return h.do(user, httptest.NewRequest("GET", target, nil))
+}
+func (h *harness) post(user int, target string, form url.Values) *httptest.ResponseRecorder {
+	form.Set("csrf", h.csrf[user])
+	r := httptest.NewRequest("POST", target, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return h.do(user, r)
+}
+func (h *harness) upload(user int, name string, raw []byte) *httptest.ResponseRecorder {
+	var body bytes.Buffer
+	m := multipart.NewWriter(&body)
+	m.WriteField("csrf", h.csrf[user])
+	f, _ := m.CreateFormFile("book", name)
+	f.Write(raw)
+	m.Close()
+	r := httptest.NewRequest("POST", "/library", &body)
+	r.Header.Set("Content-Type", m.FormDataContentType())
+	return h.do(user, r)
+}
+
+// ingest records a tablet-written READER_LIBRARY document for alice.
+func (h *harness) ingest(id string, body map[string]any) {
+	h.t.Helper()
+	body["uniqueId"], body["user"], body["dbId"] = id, uidA, uidA+"-READER_LIBRARY"
+	raw, _ := json.Marshal(body)
+	h.gw.mu.Lock()
+	var doc map[string]any
+	json.Unmarshal(raw, &doc)
+	h.gw.docs[uidA+"#"+id] = doc
+	h.gw.mu.Unlock()
+	if err := h.journal.Ingest(context.Background(), "alice", journal.Doc{DocID: uidA + "#" + id, Rev: "1-t", Body: raw}); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// ossGet fetches a key through the tablet OSS endpoint as alice's tablet.
+func (h *harness) ossGet(key string) *httptest.ResponseRecorder {
+	h.t.Helper()
+	ctx := context.Background()
+	if _, err := h.db.NewInsert().Model(&device.Device{ID: "tablet", UserID: "alice", Name: "Note Air 2 Plus", CreatedAt: 1}).On("CONFLICT DO NOTHING").Exec(ctx); err != nil {
+		h.t.Fatal(err)
+	}
+	grant := &device.Grant{ID: "access", DeviceID: "tablet", Kind: "oss", Secret: "secret", SecurityToken: "token", ExpiresAt: time.Now().Add(time.Hour).UnixMilli()}
+	if _, err := h.db.NewInsert().Model(grant).On("CONFLICT DO NOTHING").Exec(ctx); err != nil {
+		h.t.Fatal(err)
+	}
+	r := httptest.NewRequest("GET", "/"+key, nil)
+	date := time.Now().UTC().Format(http.TimeFormat)
+	r.Header.Set("Date", date)
+	r.Header.Set("X-Oss-Security-Token", "token")
+	mac := hmac.New(sha1.New, []byte("secret"))
+	fmt.Fprintf(mac, "GET\n\n\n%s\nx-oss-security-token:token\n/%s/%s", date, device.Bucket(uidA), key)
+	r.Header.Set("Authorization", "OSS access:"+base64.StdEncoding.EncodeToString(mac.Sum(nil)))
+	w := httptest.NewRecorder()
+	h.devices.ServeHTTP(w, r)
+	return w
+}
+
+func epub(n int, seed byte) []byte { return bytes.Repeat([]byte{seed, 'b', 'o', 'o', 'k'}, n) }
+
+func TestFingerprintSamples(t *testing.T) {
+	small := []byte("a small synthetic book")
+	got, _ := Fingerprint(bytes.NewReader(small), int64(len(small)))
+	if sum := md5.Sum(small); got != hex.EncodeToString(sum[:]) {
+		t.Fatalf("small fingerprint = %s", got)
+	}
+	big := epub(1000, 'x')
+	big[2500] = 'Z' // in the middle sample
+	want := md5.Sum(append(append(append([]byte{}, big[:512]...), big[len(big)/2-256:len(big)/2+256]...), big[len(big)-512:]...))
+	if got, _ = Fingerprint(bytes.NewReader(big), int64(len(big))); got != hex.EncodeToString(want[:]) {
+		t.Fatalf("sampled fingerprint = %s", got)
+	}
+	big[1000] = 'Q' // outside every sample
+	if again, _ := Fingerprint(bytes.NewReader(big), int64(len(big))); again != got {
+		t.Fatal("bytes outside the samples changed the fingerprint")
+	}
+}
+
+func TestUploadPublishesDownloadsAndIsolates(t *testing.T) {
+	h := setup(t)
+	raw := epub(2000, 'w')
+	w := h.upload(0, "Walden.epub", raw)
+	if w.Code != 303 || !strings.HasPrefix(w.Header().Get("Location"), "/library/") {
+		t.Fatalf("upload = %d %s", w.Code, w.Header().Get("Location"))
+	}
+	id := strings.TrimPrefix(w.Header().Get("Location"), "/library/")
+	key := uidA + "/reader/" + id + "/book/Walden.epub"
+	fp, _ := Fingerprint(bytes.NewReader(raw), int64(len(raw)))
+	doc := h.gw.docs[uidA+"#"+id]
+	if doc == nil || doc["hashTag"] != fp || doc["nativeAbsolutePath"] != "/storage/emulated/0/.ksync/"+key || doc["dbId"] != uidA+"-READER_LIBRARY" || doc["modeType"] != float64(4) || doc["fetchSource"] != float64(0) {
+		t.Fatalf("published record = %v", doc)
+	}
+	var stored string
+	if err := h.db.QueryRow(`SELECT fingerprint FROM docs WHERE user_id = 'alice' AND doc_id = ?`, uidA+"#"+id).Scan(&stored); err != nil || stored != fp {
+		t.Fatalf("projection fingerprint = %q, %v", stored, err)
+	}
+	if got := h.ossGet(key); got.Code != 200 || !bytes.Equal(got.Body.Bytes(), raw) {
+		t.Fatalf("OSS GET = %d, %d bytes", got.Code, got.Body.Len())
+	}
+	if got := h.get(0, "/library/"+id+"/download"); got.Code != 200 || !bytes.Equal(got.Body.Bytes(), raw) || !strings.Contains(got.Header().Get("Content-Disposition"), "Walden.epub") {
+		t.Fatalf("download = %d", got.Code)
+	}
+	if page := h.get(0, "/library/"+id); page.Code != 200 || !strings.Contains(page.Body.String(), "Download EPUB") {
+		t.Fatalf("book page = %d", page.Code)
+	}
+	// Bob sees none of it.
+	for _, target := range []string{"/library/" + id, "/library/" + id + "/download"} {
+		if got := h.get(1, target); got.Code != 404 {
+			t.Fatalf("bob %s = %d", target, got.Code)
+		}
+	}
+	if list := h.get(1, "/library"); strings.Contains(list.Body.String(), "Walden") {
+		t.Fatal("bob's library lists alice's book")
+	}
+	// The same file again is the book already there.
+	if again := h.upload(0, "Walden.epub", raw); again.Header().Get("Location") != "/library?notice=conflict" {
+		t.Fatalf("duplicate upload = %s", again.Header().Get("Location"))
+	}
+	if bad := h.upload(0, "notes.exe", raw); bad.Header().Get("Location") != "/library?notice=invalid" {
+		t.Fatalf("invalid upload = %s", bad.Header().Get("Location"))
+	}
+}
+
+func TestUploadAdoptsCloudRecord(t *testing.T) {
+	h := setup(t)
+	raw := epub(900, 'm')
+	fp, _ := Fingerprint(bytes.NewReader(raw), int64(len(raw)))
+	h.ingest("cloud1", map[string]any{"modeType": 4, "title": "Moby-Dick", "authors": "Herman Melville", "hashTag": fp, "size": len(raw), "fetchSource": 19, "status": 0, "readingStatus": 1, "progress": "40/100", "nativeAbsolutePath": "/sdcard/.ksync/NetDisk/WEBDAV/moby.epub"})
+	h.ingest("hl1", map[string]any{"modeType": 1, "documentId": "cloud1", "quote": "Call me Ishmael.", "status": 0})
+	id, err := h.books.Upload(context.Background(), "alice", "moby.epub", bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := h.books.Get(context.Background(), "alice", id)
+	if err != nil || b.Title != "Moby-Dick" || b.Status != "Reading" || b.Percent != 40 {
+		t.Fatalf("adopted = %+v, %v", b, err)
+	}
+	if h.gw.docs[uidA+"#cloud1"]["status"] != float64(1) || h.gw.docs[uidA+"#hl1"]["documentId"] != id {
+		t.Fatal("replaced record not retired or highlight not re-pointed")
+	}
+	// A book a tablet holds from its own storage is refused.
+	other := epub(700, 'o')
+	ofp, _ := Fingerprint(bytes.NewReader(other), int64(len(other)))
+	h.ingest("local1", map[string]any{"modeType": 4, "title": "Local", "hashTag": ofp, "size": len(other), "fetchSource": 0, "status": 0, "nativeAbsolutePath": "/sdcard/Books/local.epub"})
+	if _, err = h.books.Upload(context.Background(), "alice", "local.epub", bytes.NewReader(other)); err != ErrConflict {
+		t.Fatalf("local duplicate = %v", err)
+	}
+}
+
+func TestLibraryFiltersSortSearchShelvesPages(t *testing.T) {
+	h := setup(t)
+	for i := range 30 {
+		status := []int{0, 1, 2}[i%3]
+		h.ingest(fmt.Sprintf("b%02d", i), map[string]any{"modeType": 4, "title": fmt.Sprintf("Book %02d", i), "authors": []any{fmt.Sprintf("Author %c", 'Z'-i)},
+			"hashTag": fmt.Sprintf("%032d", i), "size": 1000 + i, "fetchSource": 0, "status": 0, "readingStatus": status,
+			"createdAt": 1000 + i, "lastAccess": 5000 - i, "nativeAbsolutePath": "/sdcard/Books/b.epub"})
+	}
+	h.ingest("gone", map[string]any{"modeType": 4, "title": "Removed book", "status": 1, "readingStatus": 0})
+	h.ingest("fiction", map[string]any{"modeType": 3, "name": "Fiction", "status": 0})
+	h.ingest("m1", map[string]any{"modeType": 5, "documentUniqueId": "b01", "libraryUniqueId": "fiction", "status": 0})
+	h.ingest("m2", map[string]any{"modeType": 5, "documentUniqueId": "b04", "libraryUniqueId": "fiction", "status": 0})
+	list := func(f Filter) Listing {
+		t.Helper()
+		l, err := h.books.List(context.Background(), "alice", f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	all := list(Filter{})
+	if all.Total != 30 || len(all.Books) != 24 || all.Pager.Pages != 2 || all.Books[0].Title != "Book 00" || all.Counts["reading"] != 10 {
+		t.Fatalf("all = %d books, %d shown, %v, first %q", all.Total, len(all.Books), all.Counts, all.Books[0].Title)
+	}
+	if p2 := list(Filter{Page: 2}); len(p2.Books) != 6 {
+		t.Fatalf("page 2 = %d", len(p2.Books))
+	}
+	if r := list(Filter{Status: "finished", Sort: "name"}); r.Total != 10 || r.Books[0].Title != "Book 02" || r.Books[0].Status != "Finished" {
+		t.Fatalf("finished = %d %q", r.Total, r.Books[0].Title)
+	}
+	if r := list(Filter{Sort: "author"}); r.Books[0].Title != "Book 29" || r.Books[0].Author != "Author =" {
+		t.Fatalf("author sort first = %q", r.Books[0].Title)
+	}
+	if r := list(Filter{Sort: "size"}); r.Books[0].Title != "Book 29" {
+		t.Fatalf("size sort first = %q", r.Books[0].Title)
+	}
+	if r := list(Filter{Query: "author x"}); r.Total != 1 || r.Books[0].Title != "Book 02" {
+		t.Fatalf("author search = %d", r.Total)
+	}
+	if r := list(Filter{Query: "book 1"}); r.Total != 10 {
+		t.Fatalf("title search = %d", r.Total)
+	}
+	if r := list(Filter{Query: "%"}); r.Total != 0 {
+		t.Fatalf("wildcard search = %d", r.Total)
+	}
+	if r := list(Filter{Shelf: "fiction"}); r.Total != 2 || len(r.Shelves) != 1 || r.Shelves[0].Count != 2 {
+		t.Fatalf("shelf = %d, %+v", r.Total, r.Shelves)
+	}
+	if r := list(Filter{Shelf: "none", Status: "reading"}); r.Total != 8 {
+		t.Fatalf("no shelf reading = %d", r.Total)
+	}
+	// Buttons up to eight shelves, a dropdown beyond.
+	if body := h.get(0, "/library").Body.String(); strings.Contains(body, `<select class="select" id="library-shelf"`) || !strings.Contains(body, "Fiction") {
+		t.Fatal("shelf buttons not shown")
+	}
+	for i := range 8 {
+		h.ingest(fmt.Sprintf("s%d", i), map[string]any{"modeType": 3, "name": fmt.Sprintf("Shelf %d", i), "status": 0})
+	}
+	if body := h.get(0, "/library?status=reading").Body.String(); !strings.Contains(body, `id="library-shelf"`) || !strings.Contains(body, "Showing 10 of 10 books") {
+		t.Fatal("many shelves not shown as a dropdown")
+	}
+	if strings.Contains(h.get(0, "/library").Body.String(), "Statistics") {
+		t.Fatal("statistics view shown before it exists")
+	}
+	if list(Filter{}).Total != 30 || len(list(Filter{}).Books) == 0 {
+		t.Fatal("removed book listed")
+	}
+	if r, _ := h.books.List(context.Background(), "bob", Filter{}); r.Total != 0 {
+		t.Fatalf("bob sees %d books", r.Total)
+	}
+}
+
+func TestMoveAndRemove(t *testing.T) {
+	h := setup(t)
+	h.ingest("book", map[string]any{"modeType": 4, "title": "Walden", "status": 0, "fetchSource": 0})
+	h.ingest("fiction", map[string]any{"modeType": 3, "name": "Fiction", "status": 0})
+	h.ingest("essays", map[string]any{"modeType": 3, "name": "Essays", "status": 0})
+	for _, shelf := range []string{"fiction", "essays"} {
+		if w := h.post(0, "/library/book", url.Values{"action": {"move"}, "shelf": {shelf}}); w.Code != 303 {
+			t.Fatalf("move = %d", w.Code)
+		}
+		if b, _ := h.books.Get(context.Background(), "alice", "book"); b.Shelf != shelf {
+			t.Fatalf("shelf = %q, want %q", b.Shelf, shelf)
+		}
+	}
+	if ids, _ := h.books.memberships(context.Background(), "alice", "book"); len(ids) != 1 {
+		t.Fatalf("memberships = %v", ids)
+	}
+	if w := h.post(1, "/library/book", url.Values{"action": {"remove"}}); w.Code != 404 {
+		t.Fatalf("bob remove = %d", w.Code)
+	}
+	if w := h.post(0, "/library/book", url.Values{"action": {"remove"}}); w.Code != 303 {
+		t.Fatalf("remove = %d", w.Code)
+	}
+	if h.gw.docs[uidA+"#book"]["status"] != float64(1) {
+		t.Fatal("book not moved to the recycle bin")
+	}
+	if w := h.get(0, "/library/book"); w.Code != 404 {
+		t.Fatalf("removed book page = %d", w.Code)
+	}
+}
+
+func TestTabletUploadLandsOrForwards(t *testing.T) {
+	h := setup(t)
+	ctx := context.Background()
+	raw := epub(800, 't')
+	h.ingest("tab1", map[string]any{"modeType": 4, "title": "From tablet", "status": 0, "fetchSource": 0, "nativeAbsolutePath": "/sdcard/Books/tab.epub"})
+	key := uidA + "/reader/tab1/book/tab.epub"
+	if err := h.devices.PutObject(ctx, "alice", key, "application/epub+zip", raw); err != nil {
+		t.Fatal(err)
+	}
+	if w := h.get(0, "/library/tab1/download"); w.Code != 200 || !bytes.Equal(w.Body.Bytes(), raw) {
+		t.Fatalf("tablet upload download = %d", w.Code)
+	}
+	var forwarded []string
+	h.books.SetUploadForwarder(func(_ context.Context, userID, target, filename string, r io.Reader) error {
+		b, _ := io.ReadAll(r)
+		forwarded = append(forwarded, userID+" "+target+" "+filename+" "+fmt.Sprint(bytes.Equal(b, raw)))
+		return nil
+	})
+	if _, err := h.db.Exec(`UPDATE users SET upload_target = 'grimmory' WHERE id = 'alice'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.devices.PutObject(ctx, "alice", key, "application/epub+zip", raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.books.Upload(ctx, "alice", "web.epub", bytes.NewReader(epub(600, 'q'))); err != nil {
+		t.Fatal(err)
+	}
+	if len(forwarded) != 1 || forwarded[0] != "alice grimmory tab.epub true" {
+		t.Fatalf("forwarded = %v", forwarded)
+	}
+}

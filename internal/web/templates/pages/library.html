@@ -1,0 +1,39 @@
+{{define "content"}}{{$d := .Data}}{{$f := $d.Filter}}
+<header class="page-header"><h1 class="page-title">Library</h1>
+<form class="actions" id="upload" method="post" action="/library" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{.CSRF}}"><label class="sr-only" for="upload-book">Book</label><input class="input" id="upload-book" type="file" name="book" required accept=".epub,.pdf,.mobi,.azw3,.azw,.prc,.pdb,.cbz,.cbr,.djvu,.fb2,.fbz,.fb3,.docx,.pptx,.odt,.doc,.ppt,.rtf,.txt,.md,.html,.htm,.chm,.zip"><button class="button" type="submit">{{template "icon" "upload"}}Upload</button><progress class="progress" max="100" value="0" hidden aria-label="Upload progress"></progress></form></header>
+{{if $d.Statistics}}<nav class="tabs" aria-label="Library view"><a class="chip" href="/library" aria-current="page">Books</a><a class="chip" href="{{$d.Statistics}}">Statistics</a></nav>{{end}}
+{{if $d.Notice}}<div class="flash" role="status">{{$d.Notice}}</div>{{end}}
+<div class="toolbar">
+<form method="get" action="/library" role="search">{{if $f.Status}}<input type="hidden" name="status" value="{{$f.Status}}">{{end}}{{if $f.Shelf}}<input type="hidden" name="shelf" value="{{$f.Shelf}}">{{end}}<input type="hidden" name="sort" value="{{$f.Sort}}"><label class="sr-only" for="library-search">Search title or author</label><input class="input" id="library-search" type="search" name="q" value="{{$f.Query}}" placeholder="Search title or author"></form>
+<div class="filters" aria-label="Status"><span class="section-label">Status</span>
+<a class="chip" href="{{$f.Link "status" ""}}"{{if not $f.Status}} aria-current="true"{{end}}>All <span class="meta">{{index $d.Counts ""}}</span></a>
+<a class="chip" href="{{$f.Link "status" "unread"}}"{{if eq $f.Status "unread"}} aria-current="true"{{end}}>Unread <span class="meta">{{index $d.Counts "unread"}}</span></a>
+<a class="chip" href="{{$f.Link "status" "reading"}}"{{if eq $f.Status "reading"}} aria-current="true"{{end}}>Reading <span class="meta">{{index $d.Counts "reading"}}</span></a>
+<a class="chip" href="{{$f.Link "status" "finished"}}"{{if eq $f.Status "finished"}} aria-current="true"{{end}}>Finished <span class="meta">{{index $d.Counts "finished"}}</span></a></div>
+{{if $d.Shelves}}<div class="filters" aria-label="Shelf"><span class="section-label">Shelf</span>
+{{if $d.ManyShelves}}<form method="get" action="/library" class="actions">{{if $f.Status}}<input type="hidden" name="status" value="{{$f.Status}}">{{end}}{{if $f.Query}}<input type="hidden" name="q" value="{{$f.Query}}">{{end}}<input type="hidden" name="sort" value="{{$f.Sort}}"><label class="sr-only" for="library-shelf">Shelf</label><select class="select" id="library-shelf" name="shelf"><option value="">All shelves ({{len $d.Shelves}})</option>{{range $d.Shelves}}<option value="{{.ID}}"{{if eq $f.Shelf .ID}} selected{{end}}>{{.Name}} ({{.Count}})</option>{{end}}<option value="none"{{if eq $f.Shelf "none"}} selected{{end}}>No shelf</option></select><button class="button button-secondary" type="submit">Show</button></form>
+{{else}}<a class="chip" href="{{$f.Link "shelf" ""}}"{{if not $f.Shelf}} aria-current="true"{{end}}>All shelves</a>{{range $d.Shelves}}<a class="chip" href="{{$f.Link "shelf" .ID}}"{{if eq $f.Shelf .ID}} aria-current="true"{{end}}>{{.Name}} <span class="meta">{{.Count}}</span></a>{{end}}<a class="chip" href="{{$f.Link "shelf" "none"}}"{{if eq $f.Shelf "none"}} aria-current="true"{{end}}>No shelf</a>{{end}}</div>{{end}}
+<div class="filters" aria-label="Sort"><span class="section-label">Sort</span>
+<a class="chip" href="{{$f.Link "sort" "name"}}"{{if eq $f.Sort "name"}} aria-current="true"{{end}}>Name</a>
+<a class="chip" href="{{$f.Link "sort" "author"}}"{{if eq $f.Sort "author"}} aria-current="true"{{end}}>Author</a>
+<a class="chip" href="{{$f.Link "sort" "added"}}"{{if eq $f.Sort "added"}} aria-current="true"{{end}}>Time added</a>
+<a class="chip" href="{{$f.Link "sort" "read"}}"{{if eq $f.Sort "read"}} aria-current="true"{{end}}>Recently read</a>
+<a class="chip" href="{{$f.Link "sort" "size"}}"{{if eq $f.Sort "size"}} aria-current="true"{{end}}>Size</a></div>
+</div>
+<div class="page">
+<div class="book-grid">{{range $d.Books}}<a class="book-card" href="{{.URL}}">{{if .CoverURL}}<img class="cover" src="{{.CoverURL}}" alt="Cover: {{.Title}}" loading="lazy">{{else}}{{template "cover" .Cover}}{{end}}<h3>{{.Title}}</h3><p class="muted">{{.Author}}</p><div class="actions"><span class="meta">{{.Status}}</span><span class="meta">{{.Percent}}%</span></div><progress class="progress" value="{{.Percent}}" max="100" aria-label="Reading progress">{{.Percent}}%</progress></a>{{else}}<p>No books.</p>{{end}}</div>
+<p class="meta">Showing {{len $d.Books}} of {{$d.Total}} books</p>
+</div>{{if gt $d.Pager.Pages 1}}{{template "pager" $d.Pager}}{{end}}
+<script>
+document.getElementById("upload").addEventListener("submit", function (e) {
+  var form = this, bar = form.querySelector("progress"), x = new XMLHttpRequest();
+  e.preventDefault();
+  bar.hidden = false;
+  x.upload.onprogress = function (p) { if (p.lengthComputable) bar.value = 100 * p.loaded / p.total; };
+  x.onload = function () { location.href = x.responseURL; };
+  x.onerror = function () { form.submit(); };
+  x.open("POST", form.action);
+  x.send(new FormData(form));
+});
+</script>
+{{end}}

@@ -1,0 +1,274 @@
+package books
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"time"
+
+	"github.com/depau/floox/internal/device"
+	"github.com/depau/floox/internal/journal"
+	"github.com/depau/floox/internal/web"
+)
+
+// StatisticsURL shows the Books/Statistics switch when reading statistics
+// register their view.
+var StatisticsURL string
+
+// ReadingSummary, when set by reading statistics, returns the book page's
+// "Started … · N h M min read" line ("" hides it).
+var ReadingSummary func(ctx context.Context, userID, bookID string) (string, error)
+
+// Register installs the Library as the landing page.
+func Register(srv *web.Server, j *journal.Journal, devices *device.Service) *Service {
+	s := New(srv.DB, j, devices)
+	upload := srv.Require(http.HandlerFunc(s.upload))
+	srv.Register(web.RailItem{Key: "library", Label: "Library", URL: "/library"},
+		web.Route{Pattern: "GET /library", Handler: srv.Require(http.HandlerFunc(s.library))},
+		web.Route{Pattern: "POST /library", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Body = http.MaxBytesReader(w, r.Body, maxBook+1<<20)
+			upload.ServeHTTP(w, r)
+		})},
+		web.Route{Pattern: "GET /library/{id}", Handler: srv.Require(http.HandlerFunc(s.book))},
+		web.Route{Pattern: "POST /library/{id}", Handler: srv.Require(http.HandlerFunc(s.change))},
+		web.Route{Pattern: "GET /library/{id}/download", Handler: srv.Require(http.HandlerFunc(s.download))},
+		web.Route{Pattern: "GET /library/{id}/cover", Handler: srv.Require(http.HandlerFunc(s.coverImage))})
+	s.server = srv
+	return s
+}
+
+type libraryView struct {
+	Listing
+	Statistics, Notice string
+	ManyShelves        bool
+}
+
+var notices = map[string]string{"invalid": ErrInvalid.Error(), "conflict": ErrConflict.Error(), "unavailable": ErrUnavailable.Error(), "removed": "Removed from your library."}
+
+func (s *Service) library(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	query := q.Get("q")
+	if len(query) > 200 {
+		query = query[:200]
+	}
+	l, err := s.List(r.Context(), web.UserFrom(r.Context()).ID, Filter{Status: q.Get("status"), Shelf: q.Get("shelf"), Query: query, Sort: q.Get("sort"), Page: page})
+	if err != nil {
+		http.Error(w, "Could not load the library.", 500)
+		return
+	}
+	p := s.server.Page(r, "Library", "library", libraryView{Listing: l, Statistics: StatisticsURL, Notice: notices[q.Get("notice")], ManyShelves: len(l.Shelves) > 8})
+	p.Crumbs = []web.Crumb{{Label: "Library"}}
+	web.Render(w, 200, "library", p)
+}
+
+func (s *Service) upload(w http.ResponseWriter, r *http.Request) {
+	file, header, err := r.FormFile("book")
+	notice := "invalid"
+	if err == nil {
+		defer file.Close()
+		var id string
+		id, err = s.Upload(r.Context(), web.UserFrom(r.Context()).ID, path.Base(header.Filename), file)
+		switch {
+		case err == nil:
+			http.Redirect(w, r, "/library/"+url.PathEscape(id), http.StatusSeeOther)
+			return
+		case errors.Is(err, ErrConflict):
+			notice = "conflict"
+		case errors.Is(err, ErrUnavailable):
+			notice = "unavailable"
+		case !errors.Is(err, ErrInvalid):
+			http.Error(w, "Could not upload the book.", 500)
+			return
+		}
+	}
+	http.Redirect(w, r, "/library?notice="+notice, http.StatusSeeOther)
+}
+
+type mark struct{ Quote, Note, Title, Meta string }
+type bookView struct {
+	Book
+	Shelves                       []Shelf
+	ShelfName, Reading, Notice    string
+	Highlights, Bookmarks         []mark
+	HighlightCount, BookmarkCount int
+	HighlightPager, BookmarkPager web.Pager
+}
+
+const markPage = 50
+
+func (s *Service) book(w http.ResponseWriter, r *http.Request) {
+	ctx, user := r.Context(), web.UserFrom(r.Context()).ID
+	b, err := s.Get(ctx, user, r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	v := bookView{Book: b, Notice: map[string]string{"moved": "Moved.", "unavailable": ErrUnavailable.Error()}[r.URL.Query().Get("notice")]}
+	if v.Shelves, err = s.Shelves(ctx, user); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, sh := range v.Shelves {
+		if sh.ID == b.Shelf {
+			v.ShelfName = sh.Name
+		}
+	}
+	if ReadingSummary != nil {
+		if v.Reading, err = ReadingSummary(ctx, user, b.ID); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	link := func(key string) func(int) string {
+		return func(n int) string {
+			q := r.URL.Query()
+			q.Set(key, strconv.Itoa(n))
+			q.Del("notice")
+			return b.URL + "?" + q.Encode()
+		}
+	}
+	for _, list := range []struct {
+		mode, key  string
+		out        *[]mark
+		count      *int
+		pagerField *web.Pager
+	}{{"1", "highlights", &v.Highlights, &v.HighlightCount, &v.HighlightPager}, {"2", "bookmarks", &v.Bookmarks, &v.BookmarkCount, &v.BookmarkPager}} {
+		number, _ := strconv.Atoi(r.URL.Query().Get(list.key))
+		number = max(min(number, 1000000), 1)
+		*list.out, *list.count, err = s.marks(ctx, user, b.ID, list.mode, number)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		*list.pagerField = pager(number, *list.count, markPage, link(list.key))
+	}
+	p := s.server.Page(r, b.Title, "library", v)
+	p.Crumbs = []web.Crumb{{Label: "Library", URL: "/library"}, {Label: b.Title}}
+	web.Render(w, 200, "book", p)
+}
+
+// marks pages a book's live annotations (mode 1) or bookmarks (mode 2).
+func (s *Service) marks(ctx context.Context, userID, book, mode string, page int) ([]mark, int, error) {
+	where := "user_id = ? AND parent = ? AND " + s.live("docs", mode)
+	var total int
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM docs WHERE "+where, userID, book).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT body FROM docs WHERE "+where+" ORDER BY updated_at DESC, doc_id LIMIT ? OFFSET ?", userID, book, markPage, (page-1)*markPage)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []mark
+	for rows.Next() {
+		var raw string
+		if err = rows.Scan(&raw); err != nil {
+			return nil, 0, err
+		}
+		m, err := decode([]byte(raw))
+		if err != nil {
+			return nil, 0, err
+		}
+		meta := ""
+		if p := text(m, "pageNumber"); p != "" {
+			meta = "p. " + p + " · "
+		}
+		if at := number(m, "updatedAt"); at > 0 {
+			meta += time.UnixMilli(at).Format("2 Jan 2006")
+		}
+		out = append(out, mark{Quote: text(m, "quote"), Note: text(m, "note"), Title: text(m, "title"), Meta: meta})
+	}
+	return out, total, rows.Err()
+}
+
+func (s *Service) change(w http.ResponseWriter, r *http.Request) {
+	ctx, user, id := r.Context(), web.UserFrom(r.Context()).ID, r.PathValue("id")
+	var err error
+	target := "/library/" + url.PathEscape(id) + "?notice=moved"
+	switch r.PostForm.Get("action") {
+	case "move":
+		err = s.MoveToShelf(ctx, user, id, r.PostForm.Get("shelf"))
+	case "remove":
+		err = s.Remove(ctx, user, id)
+		target = "/library?notice=removed"
+	default:
+		http.Error(w, "Unknown action.", 400)
+		return
+	}
+	if errors.Is(err, ErrUnavailable) {
+		target = "/library/" + url.PathEscape(id) + "?notice=unavailable"
+	} else if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+func (s *Service) download(w http.ResponseWriter, r *http.Request) {
+	ctx, user := r.Context(), web.UserFrom(r.Context()).ID
+	b, err := s.Get(ctx, user, r.PathValue("id"))
+	if err == nil && (b.key == "" || s.device == nil) {
+		err = sql.ErrNoRows
+	}
+	var body io.ReadCloser
+	if err == nil {
+		body, err = s.device.Open(ctx, user, b.key)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	defer body.Close()
+	name := path.Base(b.key)
+	w.Header().Set("Content-Type", downloadType(name))
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	io.Copy(w, body)
+}
+
+// downloadType never lets an uploaded page run in the browser.
+func downloadType(name string) string {
+	switch format(name) {
+	case "html", "htm", "md", "txt":
+		return "application/octet-stream"
+	}
+	return contentType(name)
+}
+
+func (s *Service) coverImage(w http.ResponseWriter, r *http.Request) {
+	ctx, user := r.Context(), web.UserFrom(r.Context()).ID
+	b, err := s.get(ctx, user, r.PathValue("id"))
+	if err == nil {
+		err = s.cover(ctx, user, &b)
+	}
+	if err == nil && (b.coverKey == "" || s.device == nil) {
+		err = sql.ErrNoRows
+	}
+	var body io.ReadCloser
+	if err == nil {
+		body, err = s.device.Open(ctx, user, b.coverKey)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	defer body.Close()
+	w.Header().Set("Content-Type", b.coverType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	io.Copy(w, body)
+}
+
+func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	}
+	http.Error(w, "Could not load the book.", 500)
+}
