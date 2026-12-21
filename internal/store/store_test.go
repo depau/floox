@@ -34,6 +34,7 @@ type catalog struct {
 	*httptest.Server
 	book      []byte
 	downloads atomic.Int32
+	requests  atomic.Int32
 }
 
 func newCatalog(t *testing.T) *catalog {
@@ -42,6 +43,7 @@ func newCatalog(t *testing.T) *catalog {
 		return fmt.Sprintf(`<entry><id>%s</id><title>%s</title><author><name>%s</name></author><dc:language>en</dc:language><link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/files/%s" length="%d"/></entry>`, id, title, author, file, len(c.book))
 	}
 	c.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.requests.Add(1)
 		if u, p, ok := r.BasicAuth(); !ok || u != "reader" || p != "opds-secret" {
 			w.WriteHeader(401)
 			return
@@ -153,8 +155,25 @@ func TestAddToLibraryStreamsSourceBytes(t *testing.T) {
 	c := newCatalog(t)
 	src := h.addSource(c, nil)
 	w := h.do("GET", "/store", nil, h.cookie)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Walden") || !strings.Contains(w.Body.String(), "Civil Disobedience") {
-		t.Fatalf("store = %d %s", w.Code, w.Body)
+	shell := w.Body.String()
+	if w.Code != 200 || !strings.Contains(shell, `data-fragment-url="/store?fragment=1"`) || !strings.Contains(shell, "skeleton") || strings.Contains(shell, "Walden") {
+		t.Fatalf("store shell = %d %s", w.Code, shell)
+	}
+	if c.requests.Load() != 0 {
+		t.Fatalf("store shell fetched the catalog: %d requests", c.requests.Load())
+	}
+	w = h.do("GET", "/store?fragment=1", nil, h.cookie)
+	if w.Code != 200 || strings.Contains(w.Body.String(), "<html") || !strings.Contains(w.Body.String(), "Walden") || !strings.Contains(w.Body.String(), "Civil Disobedience") {
+		t.Fatalf("store fragment = %d %s", w.Code, w.Body)
+	}
+	fetched := c.requests.Load()
+	w = h.do("GET", "/store?fragment=1", nil, h.cookie)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Walden") || c.requests.Load() != fetched {
+		t.Fatalf("cached store fragment = %d, requests %d -> %d", w.Code, fetched, c.requests.Load())
+	}
+	w = h.do("GET", "/store?full=1", nil, h.cookie)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Walden") || strings.Contains(w.Body.String(), "store.js") || strings.Contains(w.Body.String(), "skeleton") {
+		t.Fatalf("full store = %d %s", w.Code, w.Body)
 	}
 	id := entryID(src.ID, "urn:walden")
 	if w = h.do("GET", "/store/book/"+id, nil, h.cookie); w.Code != 200 || !strings.Contains(w.Body.String(), "Add to library") {
@@ -242,7 +261,7 @@ func TestTabletBannerOpensEinkStore(t *testing.T) {
 		t.Fatalf("redeem = %d", w.Code)
 	}
 	session := w.Result().Cookies()[0]
-	if w = h.do("GET", "/store/t", nil, session); w.Code != 200 || !strings.Contains(w.Body.String(), `class="theme-eink"`) {
+	if w = h.do("GET", "/store/t", nil, session); w.Code != 200 || !strings.Contains(w.Body.String(), `class="theme-eink"`) || !strings.Contains(w.Body.String(), "No books found.") || strings.Contains(w.Body.String(), "store.js") || strings.Contains(w.Body.String(), "skeleton") {
 		t.Fatalf("tablet store = %d %s", w.Code, w.Body)
 	}
 	if w = h.do("GET", target, nil, nil); w.Code != http.StatusGone {

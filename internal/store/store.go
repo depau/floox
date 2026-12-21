@@ -65,12 +65,13 @@ type Service struct {
 	cancel   context.CancelFunc
 	workers  sync.WaitGroup
 	mirrorMu sync.Mutex
+	feeds    *opds.Cache
 }
 
 // Register installs browser settings, the Store and the tablet WebView entry point.
 func Register(srv *web.Server, b *books.Service, j *journal.Journal, d *device.Service, sealer *config.Sealer) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
-	s := &Service{DB: srv.DB, Books: b, Devices: d, Sealer: sealer, HTTP: &http.Client{Timeout: 2 * time.Minute}, server: srv, journal: j, ctx: ctx, cancel: cancel}
+	s := &Service{DB: srv.DB, Books: b, Devices: d, Sealer: sealer, HTTP: &http.Client{Timeout: 2 * time.Minute}, server: srv, journal: j, ctx: ctx, cancel: cancel, feeds: opds.NewCache(10*time.Minute, 256, 16<<20)}
 	srv.Register(web.RailItem{Key: "store", Label: "Store", URL: "/store"})
 	srv.RegisterSetting(web.Setting{Label: "Library sources", URL: "/settings/sources", Order: 20})
 	srv.RegisterSetting(web.Setting{Label: "Store catalogues", URL: "/settings/catalogues", Admin: true, Order: 60})
@@ -141,6 +142,7 @@ func (s *Service) client(p provider) (*opds.Client, error) {
 	}
 	c := opds.New(p.URL, p.Username, password)
 	c.HTTP = s.HTTP
+	c.Cache = s.feeds
 	return c, nil
 }
 func sourceProvider(p Source) provider {

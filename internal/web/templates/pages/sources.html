@@ -7,7 +7,7 @@
 <div class="list entries">{{range $d.Sources}}<article class="list-row">{{template "icon" "link"}}<div><h2>{{.Name}}</h2><p class="meta">{{.OpdsURL}}</p></div><div class="actions">{{if .InLibrary}}<span class="tag">In my Library</span>{{end}}{{if .InStore}}<span class="tag">In Store</span>{{end}}{{if .KosyncEnabled}}<span class="tag">Progress sync</span>{{end}}<a class="button button-link" href="/settings/sources?edit={{.ID}}">Edit</a></div></article>{{else}}<p class="muted">No sources yet.</p>{{end}}</div></div>
 <form class="form" method="post" action="/settings/sources"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="upload_target">
 <fieldset class="field"><legend class="section-label rule-below">Tablet uploads go to</legend>{{range $d.Targets}}<label class="check"><input type="radio" name="upload_target" value="{{.ID}}"{{if .Selected}} checked{{end}}>{{.Name}}</label>{{end}}</fieldset>
-<div class="actions"><button class="button button-secondary" type="submit">Save</button></div></form>
+<div class="actions"><button class="button" type="submit">Save</button></div></form>
 </div></section>
 </div>{{with $d.Edit}}<aside class="side-panel" aria-labelledby="source-panel"><header class="panel-header"><h2 id="source-panel">{{if .ID}}Edit source{{else}}Add source{{end}}</h2></header>
 <form class="form" method="post" action="/settings/sources"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">

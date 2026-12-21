@@ -6,6 +6,7 @@
 package opds
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -41,6 +42,8 @@ type Client struct {
 	Username, Password string
 
 	HTTP *http.Client
+	// Cache, when set, keeps successful feed responses in memory.
+	Cache *Cache
 }
 
 // New returns a client for a catalog. catalogURL is used as given: a trailing
@@ -62,6 +65,27 @@ func (c *Client) client() *http.Client {
 }
 
 func (c *Client) get(ctx context.Context, u string) (*http.Response, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	key := ""
+	if c.Cache != nil {
+		key = c.cacheKey(u)
+		if body, header, ok := c.Cache.Get(key); ok {
+			parsed, err := url.Parse(u)
+			if err != nil {
+				return nil, err
+			}
+			return &http.Response{
+				StatusCode:    http.StatusOK,
+				Status:        "200 OK",
+				Header:        header,
+				Body:          io.NopCloser(bytes.NewReader(body)),
+				ContentLength: int64(len(body)),
+				Request:       &http.Request{Method: http.MethodGet, URL: parsed},
+			}, nil
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -78,6 +102,22 @@ func (c *Client) get(ctx context.Context, u string) (*http.Response, error) {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		resp.Body.Close()
 		return nil, fmt.Errorf("opds: GET %s: %s: %s", u, resp.Status, strings.TrimSpace(string(body)))
+	}
+	if c.Cache != nil {
+		data, err := io.ReadAll(io.LimitReader(resp.Body, maxCachedBody+1))
+		if err != nil {
+			resp.Body.Close()
+			return nil, err
+		}
+		if len(data) <= maxCachedBody {
+			resp.Body.Close()
+			resp.Header.Del("Content-Length")
+			resp.Body = io.NopCloser(bytes.NewReader(data))
+			resp.ContentLength = int64(len(data))
+			c.Cache.Put(key, data, resp.Header)
+		} else {
+			resp.Body = &replayBody{Reader: io.MultiReader(bytes.NewReader(data), resp.Body), Closer: resp.Body}
+		}
 	}
 	return resp, nil
 }

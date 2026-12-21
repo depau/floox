@@ -38,7 +38,7 @@ func TestProgressPushedToKosyncAfterDebounce(t *testing.T) {
 	if _, err := h.store.DB.Exec(`INSERT INTO devices (id, user_id, name, account, login_hash, companion_hash, created_at, last_seen_at) VALUES ('dev1', ?, 'Note Air', 'acct', 'x', 'x', 1, 1)`, h.userID); err != nil {
 		t.Fatal(err)
 	}
-	h.do("GET", "/store", nil, h.cookie)
+	h.do("GET", "/store?fragment=1", nil, h.cookie)
 	b, err := h.store.Add(context.Background(), h.userID, entryID(src.ID, "urn:walden"), 0)
 	if err != nil {
 		t.Fatal(err)

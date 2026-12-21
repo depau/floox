@@ -3,9 +3,7 @@
 <form class="search-row" method="get" action="{{.Data.Base}}" role="search"><div class="search">{{template "icon" "search"}}<label class="sr-only" for="store-search">Search</label><input class="input" id="store-search" type="search" name="q" value="{{.Data.Query}}" placeholder="Search title or author"></div><button class="button button-secondary" type="submit">Search</button></form>
 <nav class="filters" aria-label="Sources">{{range .Data.Chips}}<a class="chip" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
 </div>
-<section class="page stack">
-{{range .Data.Unavailable}}<p class="error" role="alert">Could not reach {{.}}.</p>{{end}}
-{{if .Data.Results}}<div class="book-grid store-grid">{{range .Data.Results}}<a class="book-card" href="{{$.Data.Base}}/book/{{.ID}}">{{if .Cover}}<img class="cover" src="{{.Cover}}" alt="Cover: {{.Title}}" loading="lazy">{{else}}{{template "cover" .}}{{end}}<h3>{{.Title}}</h3><p class="muted">{{.Author}}</p>{{if .Series}}<p class="series">{{.Series}}</p>{{end}}<p class="meta">{{.Source}}</p><p class="meta">{{.Formats}}{{if .Pages}} · {{.Pages}} pages{{end}}</p>{{if and (not $eink) (or .Year .Language)}}<p class="meta muted">{{.Year}}{{if and .Year .Language}} · {{end}}{{.Language}}</p>{{end}}{{if .InLibrary}}<p class="meta">In library</p>{{end}}</a>{{end}}</div>
-{{else}}<p class="muted">No books found.</p>{{end}}
-</section>
-{{if gt .Data.Pager.Pages 1}}{{template "pager" .Data.Pager}}{{end}}{{end}}
+<div id="store-results"{{if .Data.Pending}} aria-busy="true" data-fragment-url="{{.Data.FragmentURL}}" data-full-url="{{.Data.FullURL}}"{{end}}>
+{{if .Data.Pending}}<noscript><div class="page"><a class="button button-secondary" href="{{.Data.FullURL}}">Load results</a></div></noscript>{{template "store-skeleton" .}}{{else}}{{template "store-results" .}}{{end}}
+</div>
+{{if .Data.Pending}}<script src="{{.Static}}/store.js" defer></script>{{end}}{{end}}

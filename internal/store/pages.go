@@ -32,11 +32,13 @@ type result struct {
 	InLibrary                                                         bool
 }
 type storeData struct {
-	Base, Query string
-	Chips       []chip
-	Results     []result
-	Unavailable []string
-	Pager       web.Pager
+	Base, Query          string
+	Chips                []chip
+	Results              []result
+	Unavailable          []string
+	Pager                web.Pager
+	Pending              bool
+	FragmentURL, FullURL string
 }
 type format struct {
 	Index       int
@@ -88,6 +90,7 @@ func formats(e opds.Entry) string {
 	}
 	return strings.Join(out, " · ")
 }
+
 // languageName turns a feed's language code ("en") into its English name.
 func languageName(code string) string {
 	tag, err := language.Parse(code)
@@ -117,9 +120,15 @@ func (s *Service) inLibrary(ctx context.Context, userID, sourceID, opdsID string
 	return added.Int64, err
 }
 
+func withQuery(u, key string) string {
+	if strings.Contains(u, "?") {
+		return u + "&" + key + "=1"
+	}
+	return u + "?" + key + "=1"
+}
 func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	userID, base, _, _ := s.viewer(r)
+	userID, base, _, tablet := s.viewer(r)
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	selected := r.URL.Query().Get("source")
 	n, _ := strconv.Atoi(r.URL.Query().Get("page"))
@@ -148,6 +157,18 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 		return base + "?" + v.Encode()
 	}
 	data := storeData{Base: base, Query: q, Chips: []chip{{Label: "All sources", URL: link("", 1), Current: selected == ""}}}
+	for _, p := range providers {
+		data.Chips = append(data.Chips, chip{Label: p.Name, URL: link(p.ID, 1), Current: selected == p.ID})
+	}
+	fragment := tablet == nil && r.URL.Query().Get("fragment") == "1"
+	full := r.URL.Query().Get("full") == "1"
+	if tablet == nil && !fragment && !full {
+		data.Pending = true
+		data.FragmentURL = withQuery(link(selected, n), "fragment")
+		data.FullURL = withQuery(link(selected, n), "full")
+		web.Render(w, 200, "store", s.page(r, "Store", data))
+		return
+	}
 	type found struct {
 		p provider
 		e opds.Entry
@@ -155,7 +176,6 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 	var all []found
 	need := n*perPage + 1
 	for _, p := range providers {
-		data.Chips = append(data.Chips, chip{Label: p.Name, URL: link(p.ID, 1), Current: selected == p.ID})
 		if (selected != "" && selected != p.ID) || len(all) >= need {
 			continue
 		}
@@ -192,7 +212,12 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 	if n > 1 {
 		data.Pager.PrevURL = link(selected, n-1)
 	}
-	web.Render(w, 200, "store", s.page(r, "Store", data))
+	page := s.page(r, "Store", data)
+	if fragment {
+		web.Render(w, 200, "store_fragment", page)
+		return
+	}
+	web.Render(w, 200, "store", page)
 }
 func (s *Service) bookData(r *http.Request, id string) (bookData, error) {
 	ctx := r.Context()
