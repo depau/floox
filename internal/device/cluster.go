@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// ClusterConfig carries the host pieces that do not come from FLOOX_GATEWAY_*.
+// ClusterConfig carries the hosts tablets are pointed at.
 type ClusterConfig struct {
 	PublicURL   string
 	OnyxBaseURL string

@@ -10,14 +10,14 @@ import (
 	"os"
 	"time"
 
-	"github.com/depau/floox/internal/gateway"
+	"github.com/depau/floox/test/sg"
 )
 
 func main() {
 	clusterOnly := flag.Bool("cluster-only", false, "initialize Couchbase before starting Gateway")
 	bootstrap := flag.String("bootstrap", "", "write Gateway bootstrap JSON here")
 	flag.Parse()
-	c := gateway.Config{
+	c := sg.Config{
 		AdminURL:     envOr("FLOOX_TEST_SG_ADMIN", "http://127.0.0.1:14985"),
 		CouchbaseURL: envOr("FLOOX_TEST_CB", "http://127.0.0.1:18095"),
 		Username:     "Administrator", Password: envOr("FLOOX_TEST_SG_PASSWORD", "flooxtestcb"),
@@ -40,9 +40,9 @@ func main() {
 	defer cancel()
 	var err error
 	if *clusterOnly {
-		err = gateway.SetupCouchbase(ctx, c)
+		err = sg.SetupCouchbase(ctx, c)
 	} else {
-		err = gateway.Setup(ctx, c)
+		err = sg.Setup(ctx, c)
 	}
 	if err != nil {
 		log.Fatal(err)

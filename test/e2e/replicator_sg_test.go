@@ -12,7 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/depau/floox/internal/gateway"
+	"github.com/depau/floox/internal/replicator"
+	"github.com/depau/floox/test/sg"
 )
 
 // TestReplicatorImportGateway seeds the disposable test/sg stack through
@@ -42,21 +43,20 @@ func TestReplicatorImportGateway(t *testing.T) {
 	if out, err := up.CombinedOutput(); err != nil {
 		t.Fatalf("stack setup: %v\n%s", err, out)
 	}
-	config := gateway.Config{AdminURL: "http://127.0.0.1:14985", Username: "Administrator", Password: "flooxtestcb", Database: "neocloud"}
-	client := gateway.New(config)
+	config := replicator.Gateway{AdminURL: "http://127.0.0.1:14985", Username: "Administrator", Password: "flooxtestcb", Database: "neocloud"}
 
 	alice := p.pair(t, "alice")
-	session, err := client.CreateSession(p.ctx, "device-alice", []string{alice.UID})
+	session, err := sg.CreateSession(p.ctx, sg.Config{AdminURL: config.AdminURL, Username: config.Username, Password: config.Password, Database: config.Database}, "device-alice", []string{alice.UID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sg := "ws://127.0.0.1:14984/neocloud"
+	gatewayURL := "ws://127.0.0.1:14984/neocloud"
 	sgCookie := "SyncGatewaySession=" + session
 	pushSG := func(docs any) {
 		t.Helper()
 		file := filepath.Join(p.dir, "sg-push.json")
 		writeRepJSON(t, file, docs)
-		if out, err := runCBL(t, p.ctx, p.dir, sg, sgCookie, "push", file, "sg-author"); err != nil {
+		if out, err := runCBL(t, p.ctx, p.dir, gatewayURL, sgCookie, "push", file, "sg-author"); err != nil {
 			t.Fatalf("push to gateway: %v\n%s", err, out)
 		}
 	}
@@ -72,7 +72,7 @@ func TestReplicatorImportGateway(t *testing.T) {
 		map[string]any{"id": "removed-book", "body": map[string]any{"user": alice.UID, "dbId": alice.UID + "-READER_LIBRARY", "title": "Removed"}},
 	})
 	pushSG([]any{note("Edited notebook"), map[string]any{"id": "removed-book", "delete": true}})
-	want := pullFrom(t, p.ctx, p.dir, sg, sgCookie, "sg-mirror")
+	want := pullFrom(t, p.ctx, p.dir, gatewayURL, sgCookie, "sg-mirror")
 
 	if n, err := p.rep.Import(p.ctx, config); err != nil || n != 3 {
 		t.Fatalf("import wrote %d revisions: %v", n, err)

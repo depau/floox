@@ -40,7 +40,7 @@
 //
 // # Attachments
 //
-// Notebooks carry no Sync Gateway attachments. Shape/point zip archives and
+// Notebooks carry no replicated attachments. Shape/point zip archives and
 // page data ride the tablet's OSS endpoint into the blob store under
 // "<uid>/note/<notebookId>/…" (Alexandria's boox_blob_live keys), which the
 // renderer reads directly; the journal therefore exposes no Attachment
@@ -48,10 +48,8 @@
 //
 // # Isolation
 //
-// Every document names its owner in body "user" (a boox_uid); Run resolves
-// that uid to a Floox user through users.boox_uid and ingests under that
-// user only. A document whose uid matches no user is skipped until its user
-// exists.
+// Every document is ingested under the Floox user the replicator
+// authenticated, or the one Publish writes for; nothing crosses users.
 package journal
 
 import (
@@ -65,7 +63,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/depau/floox/internal/gateway"
 	"github.com/uptrace/bun"
 )
 
@@ -84,21 +81,18 @@ type Doc struct {
 // ErrUserNotFound reports a Floox user id or boox_uid no users row owns.
 var ErrUserNotFound = errors.New("journal: user not found")
 
-// Journal follows the Sync Gateway admin changes feed and projects each
-// user's documents into docs. Ingest is the single write path: Run from
-// the feed, the replicator (milestone 11) and Publish's own writes all go
-// through it.
+// Journal projects each user's documents into docs. Ingest is the single
+// write path: the replicator and Publish's own writes both go through it.
 type Journal struct {
 	db   *bun.DB
-	gw   *gateway.Client
 	revs Revisions
 
 	mu        sync.Mutex
 	listeners []func(context.Context, Doc)
 }
 
-// New builds a Journal over db and the Sync Gateway admin client.
-func New(db *bun.DB, gw *gateway.Client) *Journal { return &Journal{db: db, gw: gw} }
+// New builds a Journal over db. Publish needs UseRevisions first.
+func New(db *bun.DB) *Journal { return &Journal{db: db} }
 
 // OnChange registers a hook fired after every accepted Ingest.
 func (j *Journal) OnChange(fn func(context.Context, Doc)) {
@@ -210,17 +204,6 @@ func (j *Journal) uidForUser(ctx context.Context, userID string) (string, error)
 	}
 	return uid, err
 }
-func (j *Journal) userForUID(ctx context.Context, uid string) (string, error) {
-	if uid == "" {
-		return "", ErrUserNotFound
-	}
-	var id string
-	err := j.db.QueryRowContext(ctx, `SELECT id FROM users WHERE boox_uid = ?`, uid).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrUserNotFound
-	}
-	return id, err
-}
 
 // Ingest records one changed document under userID, which must be a Floox
 // user id. Body is the raw native document; a Doc with no Body is a
@@ -242,8 +225,8 @@ func (j *Journal) Ingest(ctx context.Context, userID string, d Doc) error {
 		body = map[string]any{}
 	}
 	if _, ok := body["_id"]; !ok && d.DocID != "" {
-		// Extraction (and callers reading body fields) need the id the
-		// gateway always carries; the raw body is stored unchanged.
+		// Extraction (and callers reading body fields) need the id
+		// replicated bodies carry; the raw body is stored unchanged.
 		body["_id"] = d.DocID
 	}
 	p := extract(body)
@@ -289,7 +272,7 @@ func (j *Journal) Ingest(ctx context.Context, userID string, d Doc) error {
 	return nil
 }
 
-// rawOrEmpty stores the gateway's bytes verbatim; decoded-only bodies are
+// rawOrEmpty stores the given bytes verbatim; decoded-only bodies are
 // re-encoded (numbers keep precision through json.Number).
 func rawOrEmpty(raw []byte, body map[string]any) []byte {
 	if len(raw) > 0 {
@@ -341,10 +324,4 @@ func mustMarshal(body map[string]any) []byte {
 		return []byte("{}")
 	}
 	return raw
-}
-
-// marshalNumbers re-encodes a decoded map without changing json.Number
-// values, so the stored body matches the gateway's document.
-func marshalNumbers(body map[string]any) ([]byte, error) {
-	return json.Marshal(body)
 }

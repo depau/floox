@@ -41,12 +41,6 @@ type Config struct {
 
 	BootstrapAdminEmail string
 
-	GatewayPublicURL string
-	GatewayAdminURL  string
-	GatewayUsername  string
-	GatewayPassword  string
-	GatewayDatabase  string
-
 	AIBaseURL string
 	AIAPIKey  string
 	AIModel   string
@@ -73,12 +67,6 @@ func Load() (Config, error) {
 		DexProxyURL: strings.TrimSpace(os.Getenv("FLOOX_DEX_PROXY_URL")),
 
 		BootstrapAdminEmail: strings.TrimSpace(os.Getenv("FLOOX_BOOTSTRAP_ADMIN_EMAIL")),
-
-		GatewayPublicURL: strings.TrimSpace(os.Getenv("FLOOX_GATEWAY_PUBLIC_URL")),
-		GatewayAdminURL:  strings.TrimSpace(os.Getenv("FLOOX_GATEWAY_ADMIN_URL")),
-		GatewayUsername:  strings.TrimSpace(os.Getenv("FLOOX_GATEWAY_USERNAME")),
-		GatewayPassword:  strings.TrimSpace(os.Getenv("FLOOX_GATEWAY_PASSWORD")),
-		GatewayDatabase:  env("FLOOX_GATEWAY_DATABASE", "floox"),
 
 		AIBaseURL: strings.TrimSpace(os.Getenv("FLOOX_AI_BASE_URL")),
 		AIAPIKey:  strings.TrimSpace(os.Getenv("FLOOX_AI_API_KEY")),

@@ -91,7 +91,7 @@ func startReplicator(t *testing.T) *repPeer {
 	t.Cleanup(cancel)
 	p := &repPeer{ctx: ctx, db: dbtest.Open(t), dir: t.TempDir(), since: &sinceLog{}}
 	blobs := blob.NewLocal(filepath.Join(p.dir, "blobs"))
-	p.journal = journal.New(p.db, nil)
+	p.journal = journal.New(p.db)
 	p.rep = replicator.New(p.db, blobs, p.journal)
 	p.rep.Logger = slog.New(p.since)
 	p.journal.UseRevisions(p.rep)

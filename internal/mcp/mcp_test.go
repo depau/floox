@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/depau/floox/internal/auth"
@@ -23,54 +22,26 @@ import (
 	"github.com/depau/floox/internal/config"
 	"github.com/depau/floox/internal/dbtest"
 	"github.com/depau/floox/internal/device"
-	"github.com/depau/floox/internal/gateway"
 	"github.com/depau/floox/internal/journal"
 	"github.com/depau/floox/internal/notes"
 	"github.com/depau/floox/internal/page/fixturegen"
+	"github.com/depau/floox/internal/replicator"
 	"github.com/depau/floox/internal/web"
 	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 )
 
-// fakeGateway is the Sync Gateway admin document API that Publish writes through.
-type fakeGateway struct {
-	mu   sync.Mutex
-	docs map[string]map[string]any
-}
-
-func (f *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	id, _ := url.PathUnescape(strings.TrimPrefix(r.URL.EscapedPath(), "/neocloud/"))
-	switch r.Method {
-	case "GET":
-		doc, ok := f.docs[id]
-		if !ok {
-			http.Error(w, `{"error":"not_found"}`, 404)
-			return
-		}
-		json.NewEncoder(w).Encode(doc)
-	case "PUT":
-		var doc map[string]any
-		json.NewDecoder(r.Body).Decode(&doc)
-		doc["_rev"] = fmt.Sprintf("%d-x", len(f.docs)+1)
-		f.docs[id] = doc
-		json.NewEncoder(w).Encode(map[string]any{"ok": true, "id": id, "rev": doc["_rev"]})
-	}
-}
-
 const uid = "aaaa1111bbbb2222cccc"
 
 func TestMCPOverOAuth(t *testing.T) {
 	ctx := context.Background()
 	db := dbtest.Open(t)
-	gs := httptest.NewServer(&fakeGateway{docs: map[string]map[string]any{}})
-	t.Cleanup(gs.Close)
 	dir := t.TempDir()
 	blobs := blob.NewLocal(filepath.Join(dir, "blobs"))
 	devices := &device.Service{DB: db, Objects: blobs}
-	j := journal.New(db, gateway.New(gateway.Config{AdminURL: gs.URL, Username: "admin", Password: "pw", Database: "neocloud"}))
+	j := journal.New(db)
+	j.UseRevisions(replicator.New(db, blobs, j))
 	ts := httptest.NewUnstartedServer(nil)
 	base := "http://" + ts.Listener.Addr().String()
 	srv := &web.Server{DB: db, Config: config.Config{PublicURL: base}, Mux: http.NewServeMux()}

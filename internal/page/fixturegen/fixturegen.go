@@ -1,6 +1,6 @@
 // Package fixturegen generates synthetic notebooks in the BOOX shape
-// format: the same bytes the journal will hold from Sync Gateway
-// attachments/OSS. Output is deterministic for a given seed.
+// format: the same bytes tablets upload over OSS. Output is deterministic
+// for a given seed.
 //
 // A generated notebook mirrors what the tablet writes:
 //

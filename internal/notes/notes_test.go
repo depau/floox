@@ -40,7 +40,7 @@ func setup(t *testing.T) *harness {
 	dir := t.TempDir()
 	blobs := blob.NewLocal(filepath.Join(dir, "blobs"))
 	srv := &web.Server{DB: db, Config: config.Config{PublicURL: "https://floox.test"}, Mux: http.NewServeMux()}
-	h := &harness{devices: &device.Service{DB: db, Objects: blobs}, journal: journal.New(db, nil)}
+	h := &harness{devices: &device.Service{DB: db, Objects: blobs}, journal: journal.New(db)}
 	for i, id := range []string{"alice", "bob"} {
 		user, err := auth.AddUser(context.Background(), db, id+"@floox.test", id, false)
 		if err != nil {

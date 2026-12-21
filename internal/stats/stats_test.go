@@ -48,7 +48,7 @@ func setup(t *testing.T) *harness {
 	db := dbtest.Open(t)
 	ctx := context.Background()
 	srv := &web.Server{DB: db, Config: config.Config{PublicURL: "https://floox.test"}, Mux: http.NewServeMux()}
-	h := &harness{t: t, db: db, journal: journal.New(db, nil)}
+	h := &harness{t: t, db: db, journal: journal.New(db)}
 	for i, name := range []string{"alice", "bob"} {
 		user, err := auth.AddUser(ctx, db, name+"@floox.test", name, false)
 		if err != nil {

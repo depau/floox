@@ -31,7 +31,7 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Listen != ":8080" || cfg.PublicURL != "http://localhost:8080" || cfg.DatabaseURL != "sqlite:///var/lib/floox/floox.db" || cfg.GatewayDatabase != "floox" || cfg.OnyxBaseURL != DefaultOnyxBaseURL || cfg.SecureCookies() || cfg.DexMode() {
+	if cfg.Listen != ":8080" || cfg.PublicURL != "http://localhost:8080" || cfg.DatabaseURL != "sqlite:///var/lib/floox/floox.db" || cfg.OnyxBaseURL != DefaultOnyxBaseURL || cfg.SecureCookies() || cfg.DexMode() {
 		t.Fatalf("unexpected defaults: %#v", cfg)
 	}
 	t.Setenv("FLOOX_DATA_DIR", "/tmp/floox")

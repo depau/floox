@@ -17,7 +17,7 @@ func TestRevisionRules(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO users (id, email, name, is_admin, boox_uid, created_at, updated_at) VALUES ('u1', 'a@floox.test', 'A', FALSE, 'uida', 0, 0)`); err != nil {
 		t.Fatal(err)
 	}
-	j := journal.New(db, nil)
+	j := journal.New(db)
 	r := New(db, blob.NewLocal(t.TempDir()), j)
 	j.UseRevisions(r)
 

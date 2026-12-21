@@ -168,9 +168,8 @@ func TestEnrollmentCannotRotateAnotherUsersDevice(t *testing.T) {
 	}
 }
 
-func TestReplicatorReplacesGateway(t *testing.T) {
+func TestBlipSyncSession(t *testing.T) {
 	s, userID := newTestService(t)
-	s.Gateway = nil
 	var served string
 	s.Replicator = func(w http.ResponseWriter, r *http.Request, owner string) { served = owner; w.WriteHeader(204) }
 	profile := enrollTest(t, s, userID, uuid.NewString())
@@ -183,10 +182,10 @@ func TestReplicatorReplacesGateway(t *testing.T) {
 		}
 	}
 	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &session) != nil || session.Data.SessionID == "" {
-		t.Fatalf("syncToken without gateway: HTTP %d %s", response.Code, response.Body.String())
+		t.Fatalf("syncToken: HTTP %d %s", response.Code, response.Body.String())
 	}
 	if response := request(t, s, "POST", "/api/1/users/updateSyncChannels", []byte(`{"channels":["x"]}`), headers); response.Code != 200 {
-		t.Fatalf("updateSyncChannels without gateway: HTTP %d", response.Code)
+		t.Fatalf("updateSyncChannels: HTTP %d", response.Code)
 	}
 	cookie := map[string]string{"Cookie": "SyncGatewaySession=" + session.Data.SessionID}
 	if response := request(t, s, "GET", "/boox-neocloud/_blipsync", nil, cookie); response.Code != 204 || served != userID {

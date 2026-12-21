@@ -1,6 +1,6 @@
 // Derived from Aragonite Alexandria Server internal/boox/{service,config,identity}.go, Apache-2.0.
 // Package device implements the tablet-facing API: enrollment, the account
-// endpoints, OSS object storage and the BLIP reverse proxy to Sync Gateway.
+// endpoints, OSS object storage and the authenticated BLIP sync endpoint.
 package device
 
 import (
@@ -46,15 +46,13 @@ type EnrollmentCode struct {
 }
 
 type Grant struct {
-	bun.BaseModel    `bun:"table:device_grants"`
-	ID               string `bun:",pk"`
-	DeviceID         string
-	Kind             string
-	Secret           string
-	SecurityToken    string
-	BackendSessionID string
-	BackendExpiresAt int64 `bun:",nullzero"`
-	ExpiresAt        int64
+	bun.BaseModel `bun:"table:device_grants"`
+	ID            string `bun:",pk"`
+	DeviceID      string
+	Kind          string
+	Secret        string
+	SecurityToken string
+	ExpiresAt     int64
 }
 
 var ErrAuth = errors.New("invalid device capability")

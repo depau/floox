@@ -14,7 +14,6 @@ import (
 	"github.com/depau/floox/internal/db"
 	"github.com/depau/floox/internal/device"
 	"github.com/depau/floox/internal/extras"
-	"github.com/depau/floox/internal/gateway"
 	"github.com/depau/floox/internal/journal"
 	"github.com/depau/floox/internal/mcp"
 	"github.com/depau/floox/internal/notes"
@@ -75,32 +74,17 @@ func run(args []string) error {
 			return err
 		}
 		defer webServer.Close()
-		var journalLoop *journal.Journal
-		var deviceService *device.Service
-		replicatorOn := os.Getenv("FLOOX_REPLICATOR") == "1" // until the milestone 11 cutover
-		if cfg.GatewayAdminURL != "" || replicatorOn {
-			client := gateway.New(gateway.Config{
-				AdminURL: cfg.GatewayAdminURL, Username: cfg.GatewayUsername, Password: cfg.GatewayPassword, Database: cfg.GatewayDatabase,
-			})
-			deviceService = &device.Service{
-				ClusterConfig: device.ClusterConfig{PublicURL: cfg.PublicURL},
-				DB:            database,
-				Objects:       blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")),
-				Gateway: &gateway.Config{
-					AdminURL: cfg.GatewayAdminURL, Username: cfg.GatewayUsername,
-					Password: cfg.GatewayPassword, Database: cfg.GatewayDatabase,
-				},
-				GatewayPublicURL: cfg.GatewayPublicURL,
-				Logger:           slog.Default(),
-			}
-			deviceService.Register(webServer)
-			journalLoop = journal.New(database, client)
-			if replicatorOn {
-				peer := replicator.New(database, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), journalLoop)
-				deviceService.Replicator = peer.Serve
-				journalLoop.UseRevisions(peer)
-			}
+		journalLoop := journal.New(database)
+		peer := replicator.New(database, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), journalLoop)
+		journalLoop.UseRevisions(peer)
+		deviceService := &device.Service{
+			ClusterConfig: device.ClusterConfig{PublicURL: cfg.PublicURL},
+			DB:            database,
+			Objects:       blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")),
+			Logger:        slog.Default(),
+			Replicator:    peer.Serve,
 		}
+		deviceService.Register(webServer)
 		noteService := notes.Register(webServer, journalLoop, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), cfg.DataDir)
 		defer noteService.Close()
 		bookService := books.Register(webServer, journalLoop, deviceService)
@@ -109,25 +93,9 @@ func run(args []string) error {
 		defer store.Register(webServer, bookService, journalLoop, deviceService, sealer).Close()
 		extras.Register(webServer, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), sealer, journalLoop)
 		ai.Register(webServer, deviceService)
-		if journalLoop != nil && !replicatorOn {
-			go func() {
-				ticker := time.NewTicker(time.Second)
-				defer ticker.Stop()
-				for {
-					select {
-					case <-ctx.Done():
-						return
-					case <-ticker.C:
-						if _, err := journalLoop.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-							slog.Error("journal run failed", "error", err)
-						}
-					}
-				}
-			}()
-		}
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// OSS bucket operations use the same root path as the browser UI.
-			if deviceService != nil && strings.HasPrefix(r.Header.Get("Authorization"), "OSS ") {
+			if strings.HasPrefix(r.Header.Get("Authorization"), "OSS ") {
 				deviceService.ServeHTTP(w, r)
 				return
 			}
@@ -152,35 +120,14 @@ func run(args []string) error {
 		adminURL := fs.String("gateway-admin-url", "", "Sync Gateway admin URL")
 		username := fs.String("username", "", "Sync Gateway admin username")
 		password := fs.String("password", "", "Sync Gateway admin password")
-		sgDatabase := fs.String("database", cfg.GatewayDatabase, "Sync Gateway database")
+		sgDatabase := fs.String("database", "floox", "Sync Gateway database")
 		if err = fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		peer := replicator.New(database, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), journal.New(database, nil))
-		n, err := peer.Import(ctx, gateway.Config{AdminURL: *adminURL, Username: *username, Password: *password, Database: *sgDatabase})
+		peer := replicator.New(database, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), journal.New(database))
+		n, err := peer.Import(ctx, replicator.Gateway{AdminURL: *adminURL, Username: *username, Password: *password, Database: *sgDatabase})
 		fmt.Fprintf(os.Stdout, "imported %d revisions\n", n)
 		return err
-	case "gateway-setup":
-		fs := flag.NewFlagSet("gateway-setup", flag.ContinueOnError)
-		clusterOnly := fs.Bool("cluster-only", false, "initialize the Couchbase cluster only, before starting Sync Gateway")
-		couchbaseURL := fs.String("couchbase-url", os.Getenv("FLOOX_COUCHBASE_URL"), "Couchbase cluster URL")
-		couchbaseUsername := fs.String("couchbase-username", os.Getenv("FLOOX_COUCHBASE_USERNAME"), "Couchbase cluster username")
-		couchbasePassword := fs.String("couchbase-password", os.Getenv("FLOOX_COUCHBASE_PASSWORD"), "Couchbase cluster password")
-		if err = fs.Parse(args[1:]); err != nil {
-			return err
-		}
-		gatewayConfig := gateway.Config{
-			AdminURL: cfg.GatewayAdminURL, Username: cfg.GatewayUsername,
-			Password: cfg.GatewayPassword, Database: cfg.GatewayDatabase,
-			CouchbaseURL: *couchbaseURL, CouchbaseUsername: *couchbaseUsername, CouchbasePassword: *couchbasePassword,
-		}
-		if gatewayConfig.AdminURL == "" || gatewayConfig.CouchbaseURL == "" {
-			return errors.New("gateway-setup: FLOOX_GATEWAY_ADMIN_URL and a Couchbase URL are required")
-		}
-		if *clusterOnly {
-			return gateway.SetupCouchbase(ctx, gatewayConfig)
-		}
-		return gateway.Setup(ctx, gatewayConfig)
 	case "user":
 		if len(args) < 2 {
 			return errors.New("usage: floox user add|set-password|list")

@@ -9,17 +9,19 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-
-	"github.com/depau/floox/internal/gateway"
 )
+
+// Gateway addresses the Sync Gateway database Import reads through its
+// admin API.
+type Gateway struct{ AdminURL, Username, Password, Database string }
 
 // Import copies each Floox user's documents from a Sync Gateway database
 // (the user's channel "<boox_uid>") into revs, with revision history and
 // attachments, and projects them into the journal. Revisions already
 // stored are skipped, so a rerun resumes. It returns the number written.
-func (r *Replicator) Import(ctx context.Context, gw gateway.Config) (int, error) {
-	if err := gw.Validate(); err != nil {
-		return 0, err
+func (r *Replicator) Import(ctx context.Context, gw Gateway) (int, error) {
+	if u, err := url.Parse(gw.AdminURL); err != nil || u.Host == "" || gw.Database == "" || strings.ContainsAny(gw.Database, "/?#%") {
+		return 0, errors.New("import: a Sync Gateway admin URL and database name are required")
 	}
 	rows, err := r.db.QueryContext(ctx, `SELECT id, boox_uid FROM users WHERE boox_uid IS NOT NULL AND boox_uid <> ''`)
 	if err != nil {
@@ -52,11 +54,12 @@ func (r *Replicator) Import(ctx context.Context, gw gateway.Config) (int, error)
 
 const importPage = 200
 
-// sgGet reads one Sync Gateway admin API JSON response. Unlike
-// gateway.Client it asks for JSON explicitly, so attachments=true returns
-// inline base64 attachments instead of a multipart body, and it has no
-// response size cap.
-func sgGet(ctx context.Context, gw gateway.Config, path string, out any) error {
+var errNotFound = errors.New("sync gateway: not found")
+
+// sgGet reads one Sync Gateway admin API JSON response. It asks for JSON
+// explicitly, so attachments=true returns inline base64 attachments instead
+// of a multipart body.
+func sgGet(ctx context.Context, gw Gateway, path string, out any) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(gw.AdminURL, "/")+"/"+gw.Database+path, nil)
 	if err != nil {
 		return err
@@ -68,13 +71,16 @@ func sgGet(ctx context.Context, gw gateway.Config, path string, out any) error {
 		return err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == 404 {
+		return errNotFound
+	}
 	if res.StatusCode != 200 {
-		return gateway.UpstreamError{Status: res.StatusCode}
+		return fmt.Errorf("sync gateway: HTTP %d", res.StatusCode)
 	}
 	return json.NewDecoder(res.Body).Decode(out)
 }
 
-func (r *Replicator) importUser(ctx context.Context, gw gateway.Config, userID, uid string) (int, error) {
+func (r *Replicator) importUser(ctx context.Context, gw Gateway, userID, uid string) (int, error) {
 	written := 0
 	since := ""
 	for {
@@ -117,15 +123,14 @@ func (r *Replicator) importUser(ctx context.Context, gw gateway.Config, userID, 
 // importDoc fetches one document's winning revision with its history and
 // inline attachment bytes; a deleted document whose tombstone is gone is
 // imported as a bare tombstone.
-func (r *Replicator) importDoc(ctx context.Context, gw gateway.Config, userID, docID, rev string, deleted bool) (bool, error) {
+func (r *Replicator) importDoc(ctx context.Context, gw Gateway, userID, docID, rev string, deleted bool) (bool, error) {
 	path := "/" + url.PathEscape(docID) + "?revs=true&attachments=true"
 	if deleted {
 		path += "&rev=" + url.QueryEscape(rev)
 	}
 	doc := map[string]json.RawMessage{}
 	err := sgGet(ctx, gw, path, &doc)
-	var status gateway.UpstreamError
-	if deleted && errors.As(err, &status) && status.Status == 404 {
+	if deleted && errors.Is(err, errNotFound) {
 		doc = map[string]json.RawMessage{"_rev": json.RawMessage(`"` + rev + `"`)}
 	} else if err != nil {
 		return false, err

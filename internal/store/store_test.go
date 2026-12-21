@@ -9,10 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,42 +21,10 @@ import (
 	"github.com/depau/floox/internal/config"
 	"github.com/depau/floox/internal/dbtest"
 	"github.com/depau/floox/internal/device"
-	"github.com/depau/floox/internal/gateway"
 	"github.com/depau/floox/internal/journal"
+	"github.com/depau/floox/internal/replicator"
 	"github.com/depau/floox/internal/web"
 )
-
-// fakeGateway stores documents for journal.Publish: GET answers 404 or the doc, PUT bumps the rev.
-func fakeGateway(t *testing.T) *httptest.Server {
-	var mu sync.Mutex
-	docs := map[string]map[string]any{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		id, _ := url.PathUnescape(path.Base(r.URL.EscapedPath()))
-		switch r.Method {
-		case "GET":
-			if d, ok := docs[id]; ok {
-				_ = json.NewEncoder(w).Encode(d)
-				return
-			}
-			http.Error(w, `{"error":"not_found"}`, 404)
-		case "PUT":
-			var d map[string]any
-			_ = json.NewDecoder(r.Body).Decode(&d)
-			n := 1
-			if old, ok := docs[id]; ok {
-				fmt.Sscanf(old["_rev"].(string), "%d-", &n)
-				n++
-			}
-			d["_rev"] = fmt.Sprintf("%d-x", n)
-			docs[id] = d
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "id": id, "rev": d["_rev"]})
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
 
 const acquisition = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/"><id>%s</id><title>Books</title>%s</feed>`
 
@@ -125,9 +91,10 @@ func setup(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	srv := &web.Server{DB: db, Config: config.Config{PublicURL: "https://floox.test"}, Mux: http.NewServeMux()}
-	gw := fakeGateway(t)
-	j := journal.New(db, gateway.New(gateway.Config{AdminURL: gw.URL, Username: "admin", Password: "admin", Database: "floox"}))
-	devices := &device.Service{DB: db, Objects: blob.NewLocal(filepath.Join(dir, "blobs"))}
+	blobs := blob.NewLocal(filepath.Join(dir, "blobs"))
+	j := journal.New(db)
+	j.UseRevisions(replicator.New(db, blobs, j))
+	devices := &device.Service{DB: db, Objects: blobs}
 	user, err := auth.AddUser(context.Background(), db, "alice@floox.test", "Alice", false)
 	if err != nil {
 		t.Fatal(err)

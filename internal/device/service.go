@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/depau/floox/internal/blob"
-	"github.com/depau/floox/internal/gateway"
 	"github.com/depau/floox/internal/web"
 	"github.com/uptrace/bun"
 )
@@ -23,13 +22,9 @@ type Service struct {
 	ClusterConfig ClusterConfig
 	DB            *bun.DB
 	Objects       blob.Store
-	// Gateway is nil when tablet sync is not configured; device endpoints that
-	// need it then answer with their unconfigured error.
-	Gateway          *gateway.Config
-	GatewayPublicURL string
-	Logger           *slog.Logger
-	// Replicator serves /boox-neocloud/_blipsync in place of the Sync Gateway
-	// proxy when set.
+	Logger        *slog.Logger
+	// Replicator serves the tablet's /boox-neocloud/_blipsync WebSocket for
+	// the authenticated user.
 	Replicator func(w http.ResponseWriter, r *http.Request, userID string)
 
 	// onUpload runs after every successful OSS object write; notes rendering
@@ -64,13 +59,6 @@ func (s *Service) logger() *slog.Logger {
 		return s.Logger
 	}
 	return slog.Default()
-}
-
-func (s *Service) gatewayConfig() (gateway.Config, error) {
-	if s.Gateway == nil {
-		return gateway.Config{}, errors.New("device: sync gateway not configured")
-	}
-	return *s.Gateway, nil
 }
 
 // Owns reports whether a request belongs to the tablet API rather than the
@@ -133,7 +121,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/api/v1/boox/device/"):
 		s.companion(w, r)
 	case strings.HasPrefix(r.URL.Path, "/boox-neocloud"):
-		s.proxy(w, r)
+		s.blipsync(w, r)
 	case strings.HasPrefix(r.Header.Get("Authorization"), "OSS "):
 		s.oss(w, r)
 	case r.URL.Path == "/api/v2/service/core/feature" && r.Method == http.MethodGet:
@@ -309,7 +297,7 @@ func (s *Service) accountEndpoint(r *http.Request, p, uid string, d Device, used
 		_, err = s.DB.NewUpdate().Model((*Device)(nil)).Set("bearer_expires = ?", responseExpiry.UnixMilli()).Where("id = ? AND bearer_hash = ?", d.ID, TokenHash(t)).Exec(r.Context())
 		return map[string]any{"token": t, "tokenExpiredAt": responseExpiry.Unix()}, err
 	case r.Method == http.MethodGet && p == "/users/syncToken":
-		return s.session(r.Context(), d, uid)
+		return s.session(r.Context(), d)
 	case r.Method == http.MethodGet && p == "/config/stss":
 		return s.sts(r.Context(), d)
 	case r.Method == http.MethodPost && p == "/users/device":

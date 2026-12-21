@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/depau/floox/internal/dbtest"
-	"github.com/depau/floox/internal/gateway"
 	"github.com/uptrace/bun"
 )
 
@@ -29,7 +28,6 @@ func fixture(t *testing.T) (*bun.DB, user, user) {
 }
 
 type user struct{ ID, UID string }
-
 
 // notebookBody builds a synthetic NOTE_TREE notebook document in the
 // native shape (book_management/notebook_browser projections).
@@ -88,7 +86,7 @@ func countRows(t *testing.T, db *bun.DB, userID string) int {
 
 func TestIngestExtraction(t *testing.T) {
 	db, a, _ := fixture(t)
-	j := New(db, nil)
+	j := New(db)
 
 	note := notebookBody(a.UID, "nb1", "Trip notes", "", "1", "0", 1703200000000)
 	note["_id"] = a.UID + "#nb1"
@@ -169,7 +167,7 @@ func TestIngestExtraction(t *testing.T) {
 
 func TestIngestIsolation(t *testing.T) {
 	db, a, b := fixture(t)
-	j := New(db, nil)
+	j := New(db)
 	book := bookBody(a.UID, "bk1", "Walden", "fp", "/p")
 	book["_id"] = a.UID + "#bk1"
 	if err := j.Ingest(context.Background(), a.ID, Doc{DocID: a.UID + "#bk1", Body: mustJSON(t, book)}); err != nil {
@@ -184,7 +182,7 @@ func TestIngestIsolation(t *testing.T) {
 
 func TestIngestDeletion(t *testing.T) {
 	db, a, _ := fixture(t)
-	j := New(db, nil)
+	j := New(db)
 	book := bookBody(a.UID, "bk1", "Walden", "fp", "/p")
 	book["_id"] = a.UID + "#bk1"
 	if err := j.Ingest(context.Background(), a.ID, Doc{DocID: a.UID + "#bk1", Body: mustJSON(t, book)}); err != nil {
@@ -221,7 +219,7 @@ func TestIngestDeletion(t *testing.T) {
 
 func TestOnChangeFires(t *testing.T) {
 	db, a, _ := fixture(t)
-	j := New(db, nil)
+	j := New(db)
 	var seen []string
 	done := make(chan struct{})
 	j.OnChange(func(_ context.Context, d Doc) {
@@ -246,7 +244,7 @@ func TestOnChangeFires(t *testing.T) {
 
 func TestUserResolutionErrors(t *testing.T) {
 	db, a, _ := fixture(t)
-	j := New(db, nil)
+	j := New(db)
 	if err := j.Ingest(context.Background(), "missing-user", Doc{DocID: "x", Body: []byte("{}")}); !errors.Is(err, ErrUserNotFound) {
 		t.Fatalf("err = %v", err)
 	}
@@ -258,105 +256,11 @@ func TestUserResolutionErrors(t *testing.T) {
 	}
 }
 
-func journalWithGateway(t *testing.T) (*bun.DB, user, user, *fakeGateway, *Journal) {
-	db, a, b := fixture(t)
-	f := newFakeGateway()
-	srv := f.Server()
-	t.Cleanup(srv.Close)
-	gw := gateway.New(gateway.Config{AdminURL: srv.URL, Username: "admin", Password: "pw", Database: "neocloud"})
-	return db, a, b, f, New(db, gw)
-}
-
-func TestRunIngestsFeedAndPersistsSince(t *testing.T) {
-	db, a, b, f, j := journalWithGateway(t)
-	ctx := context.Background()
-	book := bookBody(a.UID, "bk1", "Walden", "fp", "/p")
-	f.put(a.UID+"#bk1", book)
-	note := notebookBody(a.UID, "nb1", "Notes", "", "1", "0", 0)
-	f.put(a.UID+"#nb1", note)
-	// User B's document on B's channel.
-	other := bookBody(b.UID, "bkB", "Other", "fpb", "/pb")
-	f.put(b.UID+"#bkB", other)
-
-	n, err := j.Run(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n != 3 {
-		t.Fatalf("ingested %d, want 3", n)
-	}
-	if got := countRows(t, db, a.ID); got != 2 {
-		t.Fatalf("user A rows = %d", got)
-	}
-	if got := countRows(t, db, b.ID); got != 1 {
-		t.Fatalf("user B rows = %d", got)
-	}
-	d := rowDoc(t, db, a.ID, a.UID+"#bk1")
-	if d.Title != "Walden" || d.Fingerprint != "fp" {
-		t.Fatalf("A's book = %+v", d)
-	}
-	d = rowDoc(t, db, b.ID, b.UID+"#bkB")
-	if d.Title != "Other" {
-		t.Fatalf("B's book = %+v", d)
-	}
-	// B's document never lands for A and vice versa.
-	var n2 int
-	if err := db.QueryRow(`SELECT count(*) FROM docs WHERE user_id = ? AND doc_id = ?`, a.ID, b.UID+"#bkB").Scan(&n2); err != nil {
-		t.Fatal(err)
-	}
-	if n2 != 0 {
-		t.Fatal("B's doc ingested under A")
-	}
-
-	// since persisted per user; a second run sees nothing new.
-	for _, u := range []user{a, b} {
-		since, err := j.since(ctx, u.UID)
-		if err != nil || since == "" {
-			t.Fatalf("since(%s) = %q, %v", u.UID, since, err)
-		}
-	}
-	n, err = j.Run(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n != 0 {
-		t.Fatalf("second run ingested %d", n)
-	}
-
-	// A new document after the cursor is picked up (resume).
-	f.put(a.UID+"#nb2", notebookBody(a.UID, "nb2", "Second", "", "1", "0", 0))
-	if n, err = j.Run(ctx); err != nil || n != 1 {
-		t.Fatalf("resume run = %d, %v", n, err)
-	}
-	d = rowDoc(t, db, a.ID, a.UID+"#nb2")
-	if d.Title != "Second" {
-		t.Fatalf("resumed doc = %+v", d)
-	}
-}
-
-func TestRunTombstone(t *testing.T) {
-	db, a, _, f, j := journalWithGateway(t)
-	ctx := context.Background()
-	f.put(a.UID+"#bk1", bookBody(a.UID, "bk1", "Walden", "fp", "/p"))
-	if _, err := j.Run(ctx); err != nil {
-		t.Fatal(err)
-	}
-	f.purge(a.UID+"#bk1")
-	n, err := j.Run(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n < 1 {
-		t.Fatalf("tombstone run = %d", n)
-	}
-	d := rowDoc(t, db, a.ID, a.UID+"#bk1")
-	if !d.Deleted {
-		t.Fatal("purge not projected as deleted")
-	}
-}
-
-func TestPublishShapeAndChannels(t *testing.T) {
-	db, a, _, f, j := journalWithGateway(t)
+func TestPublishShape(t *testing.T) {
+	db, a, _ := fixture(t)
+	f := &fakeRevisions{docs: map[string]map[string]any{}}
+	j := New(db)
+	j.UseRevisions(f)
 	ctx := context.Background()
 	rev, err := j.Publish(ctx, a.ID, a.UID+"#cloud1", map[string]any{
 		"uniqueId": "cloud1", "title": "Cloud book", "name": "cloud1.epub",
@@ -368,20 +272,15 @@ func TestPublishShapeAndChannels(t *testing.T) {
 	if rev == "" {
 		t.Fatal("no rev returned")
 	}
-	// The gateway stored the derived ownership fields.
-	f.mu.Lock()
+	// The revision carries the derived ownership fields.
 	doc, ok := f.docs[a.UID+"#cloud1"]
-	f.mu.Unlock()
 	if !ok {
-		t.Fatal("document not stored in gateway")
+		t.Fatal("document not stored")
 	}
-	if doc.body["user"] != a.UID || doc.body["dbId"] != a.UID+"-READER_LIBRARY" {
-		t.Fatalf("published ownership = %v", doc.body)
+	if doc["user"] != a.UID || doc["dbId"] != a.UID+"-READER_LIBRARY" {
+		t.Fatalf("published ownership = %v", doc)
 	}
-	if doc.body["_id"] != nil {
-		t.Fatalf("no _id expected in stored body: %v", doc.body["_id"])
-	}
-	if doc.body["updatedAt"] == nil || doc.body["updatedAt"] == "" {
+	if doc["updatedAt"] == nil || doc["updatedAt"] == "" {
 		t.Fatal("updatedAt not stamped")
 	}
 	// Projected immediately.

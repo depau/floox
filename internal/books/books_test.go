@@ -26,39 +26,35 @@ import (
 	"github.com/depau/floox/internal/config"
 	"github.com/depau/floox/internal/dbtest"
 	"github.com/depau/floox/internal/device"
-	"github.com/depau/floox/internal/gateway"
 	"github.com/depau/floox/internal/journal"
 	"github.com/depau/floox/internal/web"
 	"github.com/uptrace/bun"
 )
 
-// fakeGateway is the Sync Gateway admin document API: GET and PUT by id.
-type fakeGateway struct {
+// fakeRevisions is the document store Publish writes through, keyed by id;
+// stored documents are JSON-decoded, as a replicated body would be.
+type fakeRevisions struct {
 	mu   sync.Mutex
 	docs map[string]map[string]any
 	revs int
 }
 
-func (f *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (f *fakeRevisions) Current(_ context.Context, _, id string) (map[string]any, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	id, _ := url.PathUnescape(strings.TrimPrefix(r.URL.EscapedPath(), "/neocloud/"))
-	switch r.Method {
-	case "GET":
-		doc, ok := f.docs[id]
-		if !ok {
-			http.Error(w, `{"error":"not_found"}`, 404)
-			return
-		}
-		json.NewEncoder(w).Encode(doc)
-	case "PUT":
-		var doc map[string]any
-		json.NewDecoder(r.Body).Decode(&doc)
-		f.revs++
-		doc["_rev"] = fmt.Sprintf("%d-x", f.revs)
-		f.docs[id] = doc
-		json.NewEncoder(w).Encode(map[string]any{"ok": true, "id": id, "rev": doc["_rev"]})
-	}
+	return f.docs[id], nil
+}
+
+func (f *fakeRevisions) Put(_ context.Context, _ string, doc map[string]any) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	raw, _ := json.Marshal(doc)
+	var stored map[string]any
+	json.Unmarshal(raw, &stored)
+	f.revs++
+	stored["_rev"] = fmt.Sprintf("%d-x", f.revs)
+	f.docs[doc["_id"].(string)] = stored
+	return stored["_rev"].(string), nil
 }
 
 type harness struct {
@@ -67,7 +63,7 @@ type harness struct {
 	books   *Service
 	devices *device.Service
 	journal *journal.Journal
-	gw      *fakeGateway
+	revs    *fakeRevisions
 	handler http.Handler
 	cookies [2]*http.Cookie
 	csrf    [2]string
@@ -78,12 +74,10 @@ const uidA, uidB = "aaaa1111bbbb2222cccc3333", "dddd4444eeee5555ffff6666"
 func setup(t *testing.T) *harness {
 	t.Helper()
 	db := dbtest.Open(t)
-	gw := &fakeGateway{docs: map[string]map[string]any{}}
-	gs := httptest.NewServer(gw)
-	t.Cleanup(gs.Close)
-	h := &harness{t: t, db: db, gw: gw,
+	h := &harness{t: t, db: db, revs: &fakeRevisions{docs: map[string]map[string]any{}},
 		devices: &device.Service{DB: db, Objects: blob.NewLocal(filepath.Join(t.TempDir(), "blobs"))},
-		journal: journal.New(db, gateway.New(gateway.Config{AdminURL: gs.URL, Username: "admin", Password: "pw", Database: "neocloud"}))}
+		journal: journal.New(db)}
+	h.journal.UseRevisions(h.revs)
 	srv := &web.Server{DB: db, Config: config.Config{PublicURL: "https://floox.test"}, Mux: http.NewServeMux()}
 	for i, name := range []string{"alice", "bob"} {
 		user, err := auth.AddUser(context.Background(), db, name+"@floox.test", name, false)
@@ -140,11 +134,11 @@ func (h *harness) ingest(id string, body map[string]any) {
 	h.t.Helper()
 	body["uniqueId"], body["user"], body["dbId"] = id, uidA, uidA+"-READER_LIBRARY"
 	raw, _ := json.Marshal(body)
-	h.gw.mu.Lock()
+	h.revs.mu.Lock()
 	var doc map[string]any
 	json.Unmarshal(raw, &doc)
-	h.gw.docs[uidA+"#"+id] = doc
-	h.gw.mu.Unlock()
+	h.revs.docs[uidA+"#"+id] = doc
+	h.revs.mu.Unlock()
 	if err := h.journal.Ingest(context.Background(), "alice", journal.Doc{DocID: uidA + "#" + id, Rev: "1-t", Body: raw}); err != nil {
 		h.t.Fatal(err)
 	}
@@ -203,7 +197,7 @@ func TestUploadPublishesDownloadsAndIsolates(t *testing.T) {
 	id := strings.TrimPrefix(w.Header().Get("Location"), "/library/")
 	key := uidA + "/reader/" + id + "/book/Walden.epub"
 	fp, _ := Fingerprint(bytes.NewReader(raw), int64(len(raw)))
-	doc := h.gw.docs[uidA+"#"+id]
+	doc := h.revs.docs[uidA+"#"+id]
 	if doc == nil || doc["hashTag"] != fp || doc["nativeAbsolutePath"] != "/storage/emulated/0/.ksync/"+key || doc["dbId"] != uidA+"-READER_LIBRARY" || doc["modeType"] != float64(4) || doc["fetchSource"] != float64(0) {
 		t.Fatalf("published record = %v", doc)
 	}
@@ -252,7 +246,7 @@ func TestUploadAdoptsCloudRecord(t *testing.T) {
 	if err != nil || b.Title != "Moby-Dick" || b.Status != "Reading" || b.Percent != 40 {
 		t.Fatalf("adopted = %+v, %v", b, err)
 	}
-	if h.gw.docs[uidA+"#cloud1"]["status"] != float64(1) || h.gw.docs[uidA+"#hl1"]["documentId"] != id {
+	if h.revs.docs[uidA+"#cloud1"]["status"] != float64(1) || h.revs.docs[uidA+"#hl1"]["documentId"] != id {
 		t.Fatal("replaced record not retired or highlight not re-pointed")
 	}
 	// A book a tablet holds from its own storage is refused.
@@ -358,7 +352,7 @@ func TestMoveAndRemove(t *testing.T) {
 	if w := h.post(0, "/library/book", url.Values{"action": {"remove"}}); w.Code != 303 {
 		t.Fatalf("remove = %d", w.Code)
 	}
-	if h.gw.docs[uidA+"#book"]["status"] != float64(1) {
+	if h.revs.docs[uidA+"#book"]["status"] != float64(1) {
 		t.Fatal("book not moved to the recycle bin")
 	}
 	if w := h.get(0, "/library/book"); w.Code != 404 {

@@ -3,7 +3,7 @@
 
 // Package page renders BOOX notebook pages: it parses the tablet's shape
 // data (shape archives, point files, page metadata and templates, all
-// delivered by the journal from Sync Gateway attachments/OSS) and renders
+// uploaded by the tablet over OSS) and renders
 // pages to PNG or SVG.
 //
 // The parse side takes exactly what the journal holds per notebook:

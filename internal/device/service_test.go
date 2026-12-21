@@ -10,7 +10,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -21,7 +20,6 @@ import (
 	"github.com/depau/floox/internal/auth"
 	"github.com/depau/floox/internal/blob"
 	"github.com/depau/floox/internal/dbtest"
-	"github.com/depau/floox/internal/gateway"
 	"github.com/google/uuid"
 )
 
@@ -32,25 +30,11 @@ func newTestService(t *testing.T) (*Service, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gatewayURL := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/floox/_session" && r.Method == "POST":
-			reply(w, 200, map[string]any{"cookie_name": "SyncGatewaySession", "session_id": "backend-" + uuid.NewString(), "expires": time.Now().Add(time.Hour).Format(time.RFC3339)})
-		case strings.HasPrefix(r.URL.Path, "/floox/_user/") && r.Method == "GET":
-			w.WriteHeader(404)
-		default:
-			reply(w, 200, map[string]any{})
-		}
-	}))
-	t.Cleanup(gatewayURL.Close)
 	s := &Service{
 		ClusterConfig: ClusterConfig{PublicURL: "http://127.0.0.1:8080"},
 		DB:            db,
 		Objects:       blob.NewLocal(t.TempDir()),
-		Gateway:       &gateway.Config{AdminURL: gatewayURL.URL, Username: "private", Password: "private", Database: "floox"},
 	}
-	// Stub the admin origin used by the proxy; tests do not hit it.
-	s.server = nil
 	return s, user.ID
 }
 
@@ -535,44 +519,6 @@ func TestExpiredEnrollmentCode(t *testing.T) {
 	w := request(t, s, "POST", "/api/v1/boox/enroll", map[string]string{"code": code, "installationId": uuid.NewString(), "nativeDeviceId": "hint"}, nil)
 	if w.Code != 401 {
 		t.Fatalf("expired code accepted: %d", w.Code)
-	}
-}
-
-func TestSessionBackendRepair(t *testing.T) {
-	s, userID := newTestService(t)
-	profile := enrollTest(t, s, userID, uuid.NewString())
-	bearer := signinTest(t, s, profile, "native")
-	w := request(t, s, "GET", "/api/1/users/syncToken", nil, map[string]string{"Authorization": "Bearer " + bearer, "DeviceUniqueId": "native"})
-	var envelope struct {
-		Data struct {
-			SessionID string `json:"session_id"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
-		t.Fatal(err)
-	}
-	front := envelope.Data.SessionID
-	ctx := context.Background()
-	first, err := s.sessionBackend(ctx, front, "")
-	if err != nil || first == "" {
-		t.Fatalf("sessionBackend: %v", err)
-	}
-	// An expired backend session is replaced.
-	if _, err = s.DB.NewUpdate().Model((*Grant)(nil)).
-		Set("backend_expires_at = ?", time.Now().Add(-time.Minute).UnixMilli()).
-		Where("id = ?", front).Exec(ctx); err != nil {
-		t.Fatal(err)
-	}
-	second, err := s.sessionBackend(ctx, front, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if second == "" {
-		t.Fatal("repair produced empty backend session")
-	}
-	// An unknown handle is rejected.
-	if _, err = s.sessionBackend(ctx, "PSGunknown", ""); !errors.Is(err, ErrAuth) {
-		t.Fatalf("unknown handle: %v", err)
 	}
 }
 
