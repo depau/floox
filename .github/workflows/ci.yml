@@ -80,6 +80,8 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
       - run: go vet ./...
+      - name: Test the USB pairing script
+        run: node --test test/web/*.test.mjs
       - name: Test on SQLite
         run: go test ./...
       - name: Test on PostgreSQL
