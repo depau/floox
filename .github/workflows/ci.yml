@@ -167,7 +167,7 @@ jobs:
       - name: Unit tests
         # releases build a commit whose nightly already passed them
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug --stacktrace
       - name: Build APK
         id: build
         env:

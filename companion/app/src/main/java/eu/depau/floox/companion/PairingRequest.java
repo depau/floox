@@ -89,7 +89,7 @@ public final class PairingRequest {
     }
 
     private static String decode(String s) throws IOException {
-        try { return URLDecoder.decode(s, StandardCharsets.UTF_8); }
+        try { return URLDecoder.decode(s, StandardCharsets.UTF_8.name()); } // the Charset overload needs API 33
         catch (IllegalArgumentException e) { throw new IOException("invalid pairing link encoding"); }
     }
 }
