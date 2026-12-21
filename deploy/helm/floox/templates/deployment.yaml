@@ -40,6 +40,20 @@ spec:
             - name: FLOOX_DATABASE_URL
               value: sqlite:///var/lib/floox/floox.db
             {{- end }}
+            {{- with .Values.oidc }}
+            {{- if .adminClaim }}
+            - name: FLOOX_OIDC_ADMIN_CLAIM
+              value: {{ .adminClaim | quote }}
+            - name: FLOOX_OIDC_ADMIN_VALUES
+              value: {{ required "oidc.adminValues is required when oidc.adminClaim is set" .adminValues | quote }}
+            {{- end }}
+            {{- if .requiredClaim }}
+            - name: FLOOX_OIDC_REQUIRED_CLAIM
+              value: {{ .requiredClaim | quote }}
+            - name: FLOOX_OIDC_REQUIRED_VALUES
+              value: {{ required "oidc.requiredValues is required when oidc.requiredClaim is set" .requiredValues | quote }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.bootstrapAdminEmail }}
             - name: FLOOX_BOOTSTRAP_ADMIN_EMAIL
               value: {{ .Values.bootstrapAdminEmail | quote }}

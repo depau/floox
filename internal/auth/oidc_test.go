@@ -31,7 +31,8 @@ func TestOIDCCallback(t *testing.T) {
 	for _, tc := range []struct {
 		name                                string
 		known, linked, verified, dex, admin bool
-		claim                               any
+		claim, required                     any // groups and roles claims
+		requiredValues                      []string
 		subject, nonce, state               string
 		denied                              bool
 	}{
@@ -45,6 +46,10 @@ func TestOIDCCallback(t *testing.T) {
 		{name: "dex stored name", known: true, verified: true, subject: "subject", dex: true, admin: true},
 		{name: "wrong nonce", known: true, verified: true, subject: "subject", nonce: "wrong", denied: true},
 		{name: "wrong state", known: true, verified: true, subject: "subject", state: "wrong", denied: true},
+		{name: "required claim missing", known: true, verified: true, subject: "subject", requiredValues: []string{"readers"}, denied: true},
+		{name: "required claim mismatch", known: true, verified: true, subject: "subject", required: "guests", requiredValues: []string{"readers"}, denied: true},
+		{name: "required claim list match", known: true, verified: true, subject: "subject", required: []string{"guests", "readers"}, requiredValues: []string{"readers"}},
+		{name: "required claim gates linked user", known: true, linked: true, subject: "subject", required: []string{"guests"}, requiredValues: []string{"readers"}, denied: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := dbtest.Open(t)
@@ -68,7 +73,7 @@ func TestOIDCCallback(t *testing.T) {
 					if tc.nonce != "" {
 						tokenNonce = tc.nonce
 					}
-					signed, err := jwt.Signed(signer).Claims(map[string]any{"iss": issuer, "sub": tc.subject, "aud": "floox", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "nonce": tokenNonce, "email": "alice@example.test", "email_verified": tc.verified, "name": "Identity Name", "groups": tc.claim}).Serialize()
+					signed, err := jwt.Signed(signer).Claims(map[string]any{"iss": issuer, "sub": tc.subject, "aud": "floox", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "nonce": tokenNonce, "email": "alice@example.test", "email_verified": tc.verified, "name": "Identity Name", "groups": tc.claim, "roles": tc.required}).Serialize()
 					if err != nil {
 						t.Error(err)
 					}
@@ -80,6 +85,9 @@ func TestOIDCCallback(t *testing.T) {
 			defer server.Close()
 			issuer = "https://idp.invalid"
 			cfg := config.Config{PublicURL: "https://floox.example", OIDCIssuer: issuer, OIDCInternalURL: server.URL, OIDCClientID: "floox", OIDCClientSecret: "synthetic", OIDCAdminClaim: "groups", OIDCAdminValues: []string{"owners"}}
+			if tc.requiredValues != nil {
+				cfg.OIDCRequiredClaim, cfg.OIDCRequiredValues = "roles", tc.requiredValues
+			}
 			if tc.dex {
 				cfg.DexGRPCAddr = "unused"
 			}
@@ -131,7 +139,11 @@ func TestOIDCCallback(t *testing.T) {
 				if err == nil {
 					t.Fatal("callback accepted denied user/session")
 				}
-				if tc.nonce == "" && tc.state == "" && !errors.Is(err, auth.ErrNotAllowed) {
+				want := auth.ErrNotAllowed
+				if tc.requiredValues != nil {
+					want = auth.ErrClaimRequired
+				}
+				if tc.nonce == "" && tc.state == "" && !errors.Is(err, want) {
 					t.Fatalf("unexpected denial: %v", err)
 				}
 				return

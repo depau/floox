@@ -36,6 +36,15 @@ floox import-gateway --gateway-admin-url http://sync-gateway:4985 --username Adm
   --password … --database floox
 ```
 
+### Sign-in
+
+With an external OIDC provider:
+- `FLOOX_OIDC_ADMIN_CLAIM` and `FLOOX_OIDC_ADMIN_VALUES` (comma-separated) make users admins
+  when the claim holds one of the values, checked at every sign-in.
+- `FLOOX_OIDC_REQUIRED_CLAIM` and `FLOOX_OIDC_REQUIRED_VALUES` (comma-separated) refuse
+  sign-in, even to existing users, unless the claim holds one of the values. Dex passwords
+  carry no groups, so this is for external providers.
+
 ### File storage
 
 Files are stored once per content, whoever uploaded them, under `$FLOOX_DATA_DIR/blobs`. Floox

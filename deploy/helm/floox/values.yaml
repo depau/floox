@@ -45,6 +45,10 @@ oidc:
   # Admin from an IdP claim (comma-separated values), e.g. claim groups.
   adminClaim: ""
   adminValues: ""
+  # Sign-in only with one of these values in the claim (comma-separated),
+  # e.g. claim groups. Applies to every sign-in; dex passwords carry no groups.
+  requiredClaim: ""
+  requiredValues: ""
 
 # S3-compatible bucket for files (books, notes, uploads). Empty endpoint keeps
 # them on the persistence PVC, which is still needed for secret.key and caches.

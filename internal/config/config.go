@@ -35,6 +35,9 @@ type Config struct {
 	OIDCProviderName string
 	OIDCAdminClaim   string
 	OIDCAdminValues  []string
+	// OIDCRequiredClaim gates every sign-in on one of OIDCRequiredValues.
+	OIDCRequiredClaim  string
+	OIDCRequiredValues []string
 
 	DexGRPCAddr string
 	DexProxyURL string
@@ -73,6 +76,10 @@ func Load() (Config, error) {
 		OIDCInternalURL:  strings.TrimRight(strings.TrimSpace(os.Getenv("FLOOX_OIDC_INTERNAL_URL")), "/"),
 		OIDCProviderName: strings.TrimSpace(os.Getenv("FLOOX_OIDC_PROVIDER_NAME")),
 		OIDCAdminClaim:   strings.TrimSpace(os.Getenv("FLOOX_OIDC_ADMIN_CLAIM")),
+		OIDCAdminValues:  list("FLOOX_OIDC_ADMIN_VALUES"),
+
+		OIDCRequiredClaim:  strings.TrimSpace(os.Getenv("FLOOX_OIDC_REQUIRED_CLAIM")),
+		OIDCRequiredValues: list("FLOOX_OIDC_REQUIRED_VALUES"),
 
 		DexGRPCAddr: strings.TrimSpace(os.Getenv("FLOOX_DEX_GRPC_ADDR")),
 		DexProxyURL: strings.TrimSpace(os.Getenv("FLOOX_DEX_PROXY_URL")),
@@ -115,13 +122,11 @@ func Load() (Config, error) {
 	}
 	cfg.DatabaseURL = env("FLOOX_DATABASE_URL", "sqlite://"+filepath.Join(cfg.DataDir, "floox.db"))
 
-	for _, value := range strings.Split(os.Getenv("FLOOX_OIDC_ADMIN_VALUES"), ",") {
-		if value = strings.TrimSpace(value); value != "" {
-			cfg.OIDCAdminValues = append(cfg.OIDCAdminValues, value)
-		}
-	}
 	if cfg.OIDCAdminClaim != "" && len(cfg.OIDCAdminValues) == 0 {
-		return Config{}, fmt.Errorf("config: FLOOX_OIDC_ADMIN_VALUES is required when FLOOX_OIDC_ADMIN_CLAIM is set")
+		return Config{}, errors.New("config: FLOOX_OIDC_ADMIN_VALUES is required when FLOOX_OIDC_ADMIN_CLAIM is set")
+	}
+	if cfg.OIDCRequiredClaim != "" && len(cfg.OIDCRequiredValues) == 0 {
+		return Config{}, errors.New("config: FLOOX_OIDC_REQUIRED_VALUES is required when FLOOX_OIDC_REQUIRED_CLAIM is set")
 	}
 
 	if cfg.PublicURL == "" {
@@ -150,6 +155,16 @@ func (c Config) DexMode() bool { return c.DexGRPCAddr != "" }
 
 // SecureCookies reports whether the public URL is https.
 func (c Config) SecureCookies() bool { return strings.HasPrefix(c.PublicURL, "https://") }
+
+// list reads a comma-separated variable, dropping blanks.
+func list(key string) (values []string) {
+	for _, value := range strings.Split(os.Getenv(key), ",") {
+		if value = strings.TrimSpace(value); value != "" {
+			values = append(values, value)
+		}
+	}
+	return values
+}
 
 func env(key, fallback string) string {
 	if value := strings.TrimSpace(os.Getenv(key)); value != "" {

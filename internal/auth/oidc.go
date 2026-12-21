@@ -62,11 +62,14 @@ func NewOIDC(ctx context.Context, cfg config.Config, database *bun.DB, sealer *c
 		return nil, err
 	}
 	scopes := []string{oidc.ScopeOpenID, "email", "profile"}
-	if cfg.OIDCAdminClaim == "groups" {
+	if cfg.OIDCAdminClaim == "groups" || cfg.OIDCRequiredClaim == "groups" {
 		scopes = append(scopes, "groups")
 	}
 	return &OIDC{cfg: cfg, database: database, sealer: sealer, client: client, verifier: provider.Verifier(&oidc.Config{ClientID: cfg.OIDCClientID}), oauth: oauth2.Config{ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret, RedirectURL: cfg.PublicURL + "/auth/callback", Scopes: scopes, Endpoint: provider.Endpoint()}}, nil
 }
+
+// ErrClaimRequired refuses a sign-in whose ID token lacks the required claim value.
+var ErrClaimRequired = errors.New("Sign-in failed. Your account is not allowed to use this server.")
 
 type loginState struct {
 	State, Nonce, Verifier, Next string
@@ -141,6 +144,9 @@ func (o *OIDC) identify(r *http.Request, state loginState) (*User, error) {
 	var claims map[string]any
 	if err = id.Claims(&claims); err != nil {
 		return nil, err
+	}
+	if o.cfg.OIDCRequiredClaim != "" && !HasAdminValue(claims[o.cfg.OIDCRequiredClaim], o.cfg.OIDCRequiredValues) {
+		return nil, ErrClaimRequired
 	}
 	email, _ := claims["email"].(string)
 	name, _ := claims["name"].(string)

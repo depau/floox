@@ -6,6 +6,13 @@ This product includes code ported from Aragonite Alexandria Server
 licensed under the Apache License 2.0. Ported files keep their original
 notices and are listed here as they are added.
 
+The bundled dex frontend templates and static assets in
+deploy/helm/floox/files/dex-web are derived from dex v2.46.1
+(https://github.com/dexidp/dex), Copyright The dex Authors,
+licensed under the Apache License 2.0. Floox modifies the header and password
+templates and supplies its own theme. Archivo and Inter fonts are distributed
+under the SIL Open Font License 1.1; their notices accompany the font files.
+
 Notebook pages over a PDF are rendered with go-pdfium
 (https://github.com/klippa-app/go-pdfium), Copyright 2022 Klippa App BV,
 MIT License, which embeds PDFium (https://pdfium.googlesource.com/pdfium/),

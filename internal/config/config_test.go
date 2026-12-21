@@ -44,6 +44,14 @@ func TestLoad(t *testing.T) {
 	if strings.Join(cfg.OIDCAdminValues, ",") != "admins,owners" || cfg.DatabaseURL != "sqlite:///tmp/floox/floox.db" {
 		t.Fatal("overrides not loaded")
 	}
+	t.Setenv("FLOOX_OIDC_REQUIRED_CLAIM", "groups")
+	if _, err = Load(); err == nil || err.Error() != "config: FLOOX_OIDC_REQUIRED_VALUES is required when FLOOX_OIDC_REQUIRED_CLAIM is set" {
+		t.Fatalf("required claim without values: %v", err)
+	}
+	t.Setenv("FLOOX_OIDC_REQUIRED_VALUES", "readers, ")
+	if cfg, err = Load(); err != nil || strings.Join(cfg.OIDCRequiredValues, ",") != "readers" {
+		t.Fatalf("required values not loaded: %v %v", cfg.OIDCRequiredValues, err)
+	}
 	for _, key := range []string{"FLOOX_PUBLIC_URL", "FLOOX_OIDC_ISSUER", "FLOOX_OIDC_CLIENT_ID", "FLOOX_OIDC_CLIENT_SECRET"} {
 		t.Run(key, func(t *testing.T) {
 			t.Setenv(key, "")

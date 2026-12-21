@@ -17,6 +17,10 @@ stringData:
         file: /var/dex/dex.db
     web:
       http: 0.0.0.0:5556
+    frontend:
+      dir: /srv/dex/web
+      theme: floox
+      issuer: Floox
     grpc:
       addr: 0.0.0.0:5557
     enablePasswordDB: true
@@ -51,6 +55,8 @@ spec:
       app.kubernetes.io/component: dex
   template:
     metadata:
+      annotations:
+        checksum/dex-web: {{ include (print $.Template.BasePath "/dex-web.yaml") . | sha256sum }}
       labels:
         {{- include "floox.labels" . | nindent 8 }}
         app.kubernetes.io/component: dex
@@ -89,6 +95,9 @@ spec:
             - name: config
               mountPath: /etc/dex
               readOnly: true
+            - name: web
+              mountPath: /srv/dex/web
+              readOnly: true
             - name: data
               mountPath: /var/dex
           resources:
@@ -97,6 +106,14 @@ spec:
         - name: config
           secret:
             secretName: {{ $fullname }}-dex
+        - name: web
+          configMap:
+            name: {{ $fullname }}-dex-web
+            items:
+              {{- range $path, $_ := .Files.Glob "files/dex-web/**" }}
+              - key: {{ trimPrefix "files/dex-web/" $path | replace "/" "__" | quote }}
+                path: {{ trimPrefix "files/dex-web/" $path | quote }}
+              {{- end }}
         - name: data
           persistentVolumeClaim:
             claimName: {{ $fullname }}-dex

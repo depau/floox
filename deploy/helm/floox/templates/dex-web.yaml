@@ -1,0 +1,22 @@
+{{- if .Values.dex.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "floox.fullname" . }}-dex-web
+  labels:
+    {{- include "floox.labels" . | nindent 4 }}
+    app.kubernetes.io/component: dex
+# dex's frontend.dir replaces its defaults, so ship the pinned frontend alongside
+# the two modified templates. Compose mounts these same files without copying.
+data:
+  {{- range $path, $_ := .Files.Glob "files/dex-web/**" }}
+  {{- if not (hasSuffix ".woff2" $path) }}
+  {{ trimPrefix "files/dex-web/" $path | replace "/" "__" | quote }}: |2
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+  {{- end }}
+binaryData:
+  {{- range $path, $_ := .Files.Glob "files/dex-web/**/*.woff2" }}
+  {{ trimPrefix "files/dex-web/" $path | replace "/" "__" | quote }}: {{ $.Files.Get $path | b64enc | quote }}
+  {{- end }}
+{{- end }}

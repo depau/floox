@@ -19,6 +19,10 @@ services:
       FLOOX_DEX_GRPC_ADDR: dex:5557
       FLOOX_DEX_PROXY_URL: http://dex:5556
       FLOOX_BOOTSTRAP_ADMIN_EMAIL: ${FLOOX_BOOTSTRAP_ADMIN_EMAIL:-}
+      # With an external IdP, sign-in can require a claim value (comma-separated);
+      # dex passwords carry no groups.
+      # FLOOX_OIDC_REQUIRED_CLAIM: groups
+      # FLOOX_OIDC_REQUIRED_VALUES: floox-users
       # Files go to the data volume unless an S3-compatible bucket is set.
       # The volume is still needed for the database, secret.key and caches.
       # FLOOX_S3_ENDPOINT: https://s3.example.org   # http:// for plain HTTP
@@ -45,6 +49,7 @@ services:
       FLOOX_OIDC_CLIENT_SECRET: ${FLOOX_OIDC_CLIENT_SECRET:?Set FLOOX_OIDC_CLIENT_SECRET}
     volumes:
       - ./dex.yaml.tmpl:/etc/dex/config.yaml.tmpl:ro
+      - ../helm/floox/files/dex-web:/srv/dex/web:ro
       - dex-data:/var/dex
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5556/dex/healthz"]
