@@ -1,6 +1,7 @@
 // "Pair with a cable": connects to the tablet over WebUSB, sets up Floox Companion with
 // pair-usb-setup.js and follows the pairing. ?state=<data-state> only shows that screen.
 import { Adb, AdbDaemonTransport, AdbDaemonWebUsbDeviceManager, AdbWebCredentialStore } from "./vendor/webadb.js";
+import { stayAwake } from "./pair-usb-awake.js";
 import { setup, SetupError, stayUnfrozen, STEPS } from "./pair-usb-setup.js";
 
 const root = document.getElementById("pair-usb");
@@ -242,11 +243,13 @@ function preview(state) {
 root.addEventListener("click", (event) => {
   const action = event.target.closest("[data-action]")?.dataset.action;
   if (action === "continue") show("connect");
-  if (action === "choose") connect();
-  if (action === "retry") retry();
+  if (action === "choose") stayAwake(connect);
+  if (action === "retry") stayAwake(retry);
 });
 
 document.getElementById("pair-usb-continue").hidden = false; // of no use without this script
+// Between two USB-C devices the tablet may control the connection, which hides it from the browser.
+document.getElementById("pair-usb-role").hidden = !/Android/.test(navigator.userAgentData?.platform || navigator.userAgent);
 if (!preview(new URLSearchParams(location.search).get("state") ?? "") && !usb) {
   show(isSecureContext ? "unsupported" : "insecure");
 }

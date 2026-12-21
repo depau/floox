@@ -30,7 +30,11 @@
 <li><span>Choose it in the list your browser shows.<button class="button" type="button" id="pair-usb-choose" data-action="choose">{{template "icon" "device"}}Choose tablet</button></span></li>
 <li><span>On the tablet, tick <b>Always allow from this computer</b> and tap <b>Allow</b>.</span></li>
 </ol>
-<p class="meta muted">Not in the list? Unplug the cable, plug it back in and unlock the tablet.</p></div>
+<p class="meta muted">Not in the list? Unplug the cable, plug it back in and unlock the tablet.</p>
+<aside class="notice" id="pair-usb-role" hidden>{{template "warning"}}<div><h3>Still not in the list?</h3><ol class="steps">
+<li><span>On the tablet, swipe down and tap the USB notification. If it only expands, tap it again.</span></li>
+<li><span>Under <b>USB controlled by</b>, choose <b>Connected device</b>.</span></li>
+</ol><p>No USB notification on the tablet? Open the one on this device and choose <b>This device</b>.</p></div></aside></div>
 {{template "allow-prompt"}}</div>
 </div>
 
