@@ -235,8 +235,9 @@ func TestEnrollmentNativeUID(t *testing.T) {
 					t.Fatalf("step %d: error %v, want %q", i, body["error"], st.errorCode)
 				}
 				if st.status == 409 {
-					if body["canMoveNotes"] != true {
-						t.Fatalf("step %d: no canMoveNotes in %v", i, body)
+					// Another user's notes are never offered for moving.
+					if move := body["canMoveNotes"] == true; move != (st.errorCode == "native_identity_mismatch") {
+						t.Fatalf("step %d: canMoveNotes %v in %v", i, move, body)
 					}
 					// The tablet uses the same code again, without its ID.
 					var used int

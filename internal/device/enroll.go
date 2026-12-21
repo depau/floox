@@ -101,12 +101,12 @@ func (s *Service) enroll(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, errCodeUsed), errors.Is(err, ErrAuth):
 			s.failure(w, "enroll", ErrAuth)
 		// The code stays unused, so the tablet can enroll again without its
-		// account ID and move its notes over. That is safe for a taken ID too:
-		// everything is stored per user, so its owner's library stays as it is.
+		// account ID and move its notes over. Not offered for a taken ID: those
+		// notes belong to another user of this server.
 		case errors.Is(err, errIdentityMismatch):
 			reply(w, 409, map[string]any{"error": "native_identity_mismatch", "canMoveNotes": true})
 		case errors.Is(err, errUIDTaken):
-			reply(w, 409, map[string]any{"error": "native_identity_taken", "canMoveNotes": true})
+			reply(w, 409, map[string]string{"error": "native_identity_taken"})
 		default:
 			s.failure(w, "enroll", err)
 		}
