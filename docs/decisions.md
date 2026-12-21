@@ -539,8 +539,10 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
   - BOOX shows only the notes of the signed-in account, so pairing under a new account ID hides
     the tablet's notes. **Pairing must never do that without asking:** the app offers Floox the ID
     of the account the tablet's notebooks belong to, even when nobody is signed in, and Floox
-    adopts it when the user has none yet. When the user already has another ID, the app stops
-    before changing anything and asks whether to hide them;
+    adopts it when the user has none yet. **Extended 2026-12-22:** an account can have an ID before
+    its first tablet, for example from adding a book on the web. While no other tablet is paired,
+    Floox moves the whole library to the tablet's ID. When another tablet already uses the account,
+    the app stops before changing anything and asks whether to hide the notes;
   - BOOX freezes every new app, so the notices say it *will* freeze it. Android blocks an app from
     leaving the freeze list by itself; the USB setup does it through ADB, for good. After pairing
     on the tablet, the app still shows the snowflake steps;
