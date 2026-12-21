@@ -19,6 +19,12 @@ public interface NativeBridge {
     /** The signed-in native account. */
     Account account() throws Exception;
 
+    /**
+     * The uid of the BOOX account that owns the notebooks on this tablet, whoever is signed in,
+     * or null when none has any. BOOX shows only the signed-in account's notes.
+     */
+    String notesAccount() throws Exception;
+
     /** The /sdcard/onyx_test_server marker bytes, or null when the file is absent. */
     byte[] readMarker() throws Exception;
 

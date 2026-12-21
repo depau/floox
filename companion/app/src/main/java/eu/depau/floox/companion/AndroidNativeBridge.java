@@ -105,6 +105,12 @@ final class AndroidNativeBridge implements NativeBridge {
         }
     }
 
+    @Override
+    public String notesAccount() throws Exception {
+        if (!Environment.isExternalStorageManager()) throw new StorageAccessRequired();
+        return PairingMachine.notesAccount(new File(Environment.getExternalStorageDirectory(), ".ksync/couch").list());
+    }
+
     private File marker() throws IOException {
         if (!Environment.isExternalStorageManager()) throw new StorageAccessRequired();
         return new File(Environment.getExternalStorageDirectory(), "onyx_test_server");

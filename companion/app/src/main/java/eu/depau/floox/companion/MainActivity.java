@@ -60,7 +60,7 @@ public final class MainActivity extends Activity {
             if (data.page == CompanionScreen.Page.ONYX) {
                 try { pending = PairingRequest.of(data.server, data.code); }
                 catch (Exception e) { data.page = CompanionScreen.Page.PAIR; }
-            }
+            } else if (data.page == CompanionScreen.Page.NOTES) data.page = CompanionScreen.Page.PAIR;
         } else {
             readLaunch(getIntent());
         }
@@ -98,7 +98,8 @@ public final class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (busy) return;
-        if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.UNPAIR) cancel();
+        if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.NOTES
+                || data.page == CompanionScreen.Page.UNPAIR) cancel();
         else super.onBackPressed();
     }
 
@@ -157,16 +158,22 @@ public final class MainActivity extends Activity {
         if (last.onyxSignedIn) {
             data.page = CompanionScreen.Page.ONYX;
             render();
-        } else startPair();
+        } else startPair(false);
     }
 
-    private void startPair() {
+    private void startPair(boolean hideNotes) {
         if (pending == null || busy || preview) return;
         PairingRequest request = pending;
         pending = null;
         data.server = request.server;
         data.code = "";
-        run(false, () -> machine.pair(request.server, request.code));
+        run(false, () -> {
+            try { machine.pair(request.server, request.code, hideNotes); }
+            catch (PairingMachine.NotesWouldHide e) {
+                main.post(() -> pending = request); // asked again with hideNotes
+                throw e;
+            }
+        });
     }
 
     interface Job { void run() throws Exception; }
@@ -203,7 +210,8 @@ public final class MainActivity extends Activity {
                 data.page = CompanionScreen.Page.PAIR;
                 if (result != null) {
                     data.error = describe(result);
-                    data.page = result instanceof PairingMachine.FreshCodeRequired
+                    data.page = result instanceof PairingMachine.NotesWouldHide ? CompanionScreen.Page.NOTES
+                            : result instanceof PairingMachine.FreshCodeRequired
                             || result instanceof FlooxApi.HttpStatus h && h.status == 401
                             ? CompanionScreen.Page.CODE
                             : result instanceof java.net.ConnectException || result instanceof java.net.UnknownHostException
@@ -262,7 +270,7 @@ public final class MainActivity extends Activity {
                 data.checked = checked == 0 ? "Not checked yet" : DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(checked));
                 if (launchWaiting) { confirmOnyx(); return; }
                 if (pending != null && !pending.isAutomatic()) { render(); return; }
-                if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.UNPAIR
+                if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.UNPAIR
                         || data.page == CompanionScreen.Page.CODE || data.page == CompanionScreen.Page.ERROR
                         || data.page == CompanionScreen.Page.UNREACHABLE && data.error != null) { render(); return; }
                 if (result.removed) {
@@ -294,7 +302,7 @@ public final class MainActivity extends Activity {
     private void render() {
         screen = new CompanionScreen(this, data, new CompanionScreen.Actions() {
             public void connect(String server, String code, boolean acceptedHttp) { MainActivity.this.connect(server, code, acceptedHttp); }
-            public void continuePair() { startPair(); }
+            public void continuePair() { startPair(data.page == CompanionScreen.Page.NOTES); }
             public void cancel() { MainActivity.this.cancel(); }
             public void check() {
                 if (last != null && last.operation != null) run(PairingMachine.UNPAIR.equals(last.operation), machine::resume);

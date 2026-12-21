@@ -22,7 +22,7 @@ import java.util.Locale;
 
 /** The Companion mockups, in native Views. All sizes are dp; text still follows font scaling. */
 final class CompanionScreen extends LinearLayout {
-    enum Page { PAIR, HTTP, PROGRESS, PAIRED, FROZEN, UNREACHABLE, CODE, ONYX, UNPAIR, ERROR }
+    enum Page { PAIR, HTTP, PROGRESS, PAIRED, FROZEN, UNREACHABLE, CODE, ONYX, NOTES, UNPAIR, ERROR }
 
     static final class Data {
         Page page = Page.PAIR;
@@ -95,7 +95,7 @@ final class CompanionScreen extends LinearLayout {
             case PROGRESS -> data.unpairing ? "Unpairing" : "Pairing";
             case PAIRED, UNPAIR -> "Paired";
             case FROZEN, UNREACHABLE, CODE, ERROR -> "Needs attention";
-            case ONYX -> "Before you connect";
+            case ONYX, NOTES -> "Before you connect";
             default -> "Not paired";
         }, 11);
         tag.setPadding(dp(6), dp(4), dp(6), dp(4));
@@ -111,10 +111,11 @@ final class CompanionScreen extends LinearLayout {
             case PAIR, HTTP -> hero("Pair this tablet.", "Sync your books and notes with your Floox server.", R.drawable.art_pair);
             case PROGRESS -> hero(data.unpairing ? "Unpairing your tablet." : "Pairing your tablet.", "Keep Floox Companion open.", R.drawable.art_progress);
             case PAIRED -> hero("You’re paired.", "Books and notes sync with your Floox server.", R.drawable.art_paired);
-            case FROZEN -> hero("BOOX froze the\napp.", "Remove Floox Companion from the freeze list.", R.drawable.art_frozen);
+            case FROZEN -> hero("BOOX will freeze this app.", "To stop that, take Floox Companion off the freeze list.", R.drawable.art_frozen);
             case UNREACHABLE -> hero("Can’t reach your server.", data.server, R.drawable.art_server);
             case CODE -> hero("Use a new code.", "This code has expired, was used, or is not valid.", R.drawable.art_code);
             case ONYX -> hero("Switch from Onyx?", "This tablet is signed in to an Onyx account.", R.drawable.art_onyx);
+            case NOTES -> hero("Your notes will be hidden.", "Notes on this tablet belong to another account.", R.drawable.art_onyx);
             case ERROR -> hero("Let’s fix this.", "Check the message below, then try again.", R.drawable.art_server);
             default -> { }
         }
@@ -139,6 +140,15 @@ final class CompanionScreen extends LinearLayout {
             content.addView(text("Download any cloud-only books you want to keep before you continue.", 22, body));
             gap(content, 48);
             actions("Continue", R.drawable.ic_right, actions::continuePair, "Cancel", actions::cancel);
+            return;
+        }
+        if (data.page == Page.NOTES) {
+            gap(content, 48);
+            content.addView(notice("They are not deleted", "BOOX shows only the notes of the account in use. After pairing, your current notes stay on this tablet but you won’t see them, and they won’t sync with Floox."));
+            gap(content, 48);
+            content.addView(text("To see them again, unpair and sign in to the account they came from.", 22, body));
+            gap(content, 48);
+            actions("Pair anyway", R.drawable.ic_right, actions::continuePair, "Cancel", actions::cancel);
             return;
         }
         gap(content, 48);
@@ -346,7 +356,7 @@ final class CompanionScreen extends LinearLayout {
         gap(dialog, 24);
         dialog.addView(text(data.server, 16, mono));
         gap(dialog, 24);
-        dialog.addView(text("This tablet will stop syncing with Floox. Books and notes already on the tablet stay here.", 22, body));
+        dialog.addView(text("This tablet will stop syncing with Floox. Books stay here. Your notes stay too, but BOOX hides them until you pair again or sign in to the account they came from.", 22, body));
         gap(dialog, 24);
         dialog.addView(text("To use BOOX cloud again, sign in to your Onyx account in Settings.", 22, body));
         gap(dialog, 36);

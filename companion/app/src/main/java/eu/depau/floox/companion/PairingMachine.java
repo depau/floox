@@ -15,8 +15,12 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static eu.depau.floox.companion.EnrollmentProfile.owned;
 import static eu.depau.floox.companion.NativeBridge.CLUSTER;
@@ -50,6 +54,14 @@ public final class PairingMachine {
     /** The pairing code may already have been consumed by an interrupted attempt. */
     public static final class FreshCodeRequired extends IOException {
         FreshCodeRequired() { super("This pairing code may already have been used. Get a new code in Floox."); }
+    }
+
+    /**
+     * The tablet's notes belong to another BOOX account than the one the Floox user has, so BOOX
+     * would hide them after pairing. Nothing has changed yet and the code is still good.
+     */
+    public static final class NotesWouldHide extends IOException {
+        NotesWouldHide() { super("Notes on this tablet belong to another account."); }
     }
 
     public static final class Status {
@@ -140,8 +152,11 @@ public final class PairingMachine {
         return profile.getJSONObject("cluster").getString("clusterId");
     }
 
-    /** Enrolls with Floox using a single-use code, then switches ksync to it. */
-    public void pair(String server, String code) throws Exception {
+    /**
+     * Enrolls with Floox using a single-use code, then switches ksync to it. Throws
+     * {@link NotesWouldHide} before any change unless hideNotes accepts that.
+     */
+    public void pair(String server, String code, boolean hideNotes) throws Exception {
         PairingRequest req = PairingRequest.of(server, code);
         JSONObject s = store.read(STATE);
         if (s != null && s.has("op") && UNPAIR.equals(s.getJSONObject("op").getString("kind"))) {
@@ -158,12 +173,21 @@ public final class PairingMachine {
         if (deviceId.isEmpty()) deviceId = nativeIO.androidId();
         if (deviceId == null || deviceId.isEmpty()) throw new IOException("this tablet has no device identity");
         NativeBridge.Account a = nativeIO.account();
-        // Floox adopts the signed-in account's library identity when the user has none yet.
-        String nativeUid = a.loggedIn && a.uid != null && a.uid.matches("[0-9a-f]{24}") ? a.uid : "";
+        // Floox adopts this identity when the user has none yet, which keeps the tablet's notes
+        // visible: the signed-in account's, else that of the account the notes came from.
+        String nativeUid = hideNotes ? null : a.loggedIn ? a.uid : nativeIO.notesAccount();
+        if (nativeUid == null || !nativeUid.matches("[0-9a-f]{24}")) nativeUid = "";
         JSONObject body = new JSONObject().put("code", req.code).put("installationId", installationId())
                 .put("nativeDeviceId", deviceId).put("model", nativeIO.model() == null ? "" : nativeIO.model())
                 .put("nativeUid", nativeUid).put("preserveNativeIdentity", !nativeUid.isEmpty());
-        JSONObject profile = EnrollmentProfile.validate(req.server, api.enroll(req.server, body));
+        JSONObject reply;
+        try { reply = api.enroll(req.server, body); }
+        catch (FlooxApi.HttpStatus e) {
+            if (e.status != 409 || nativeUid.isEmpty()) throw e;
+            store.delete(REDEEM); // a refused identity leaves the code unused
+            throw new NotesWouldHide();
+        }
+        JSONObject profile = EnrollmentProfile.validate(req.server, reply);
 
         // An earlier pairing's baseline is the tablet before any Floox change: keep it.
         JSONObject baseline = s == null ? null : s.optJSONObject("baseline");
@@ -173,6 +197,22 @@ public final class PairingMachine {
         store.write(STATE, next);
         store.delete(REDEEM);
         runPair(next);
+    }
+
+    private static final Pattern NOTEBOOK = Pattern.compile("([0-9a-f]{24})-[0-9a-f]{32}\\.cblite2");
+
+    /** The account with the most notebooks: ksync keeps one database per notebook, named {uid}-{notebook}.cblite2. */
+    static String notesAccount(String[] databases) {
+        Map<String, Integer> notebooks = new TreeMap<>();
+        if (databases != null)
+            for (String name : databases) {
+                Matcher m = NOTEBOOK.matcher(name);
+                if (m.matches()) notebooks.merge(m.group(1), 1, Integer::sum);
+            }
+        String best = null;
+        for (Map.Entry<String, Integer> e : notebooks.entrySet())
+            if (best == null || e.getValue() > notebooks.get(best)) best = e.getKey();
+        return best;
     }
 
     /** Continues an interrupted pairing or unpairing; does nothing when none is in flight. */

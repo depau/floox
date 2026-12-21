@@ -26,6 +26,7 @@ final class FakeTablet implements NativeBridge {
     JSONObject cluster, system;
     Account account = Account.SIGNED_OUT;
     byte[] marker;
+    String notesAccount; // whose notebooks are on the tablet
     final Map<String, String[]> credentials = new HashMap<>(); // account -> {code, uid}
     int mutations, crashAt;
 
@@ -53,6 +54,8 @@ final class FakeTablet implements NativeBridge {
     }
 
     @Override public Account account() { return account; }
+
+    @Override public String notesAccount() { return notesAccount; }
 
     @Override public byte[] readMarker() { return marker == null ? null : marker.clone(); }
 
@@ -142,10 +145,11 @@ final class FakeTablet implements NativeBridge {
 
         @Override public JSONObject enroll(String base, JSONObject body) throws Exception {
             lastBody = body;
-            if (!codes.remove(body.getString("code"))) throw new HttpStatus(401);
+            if (!codes.contains(body.getString("code"))) throw new HttpStatus(401);
             String nativeUid = body.getString("nativeUid");
             if (uid == null) uid = nativeUid.isEmpty() ? "0123456789abcdef01234567" : nativeUid; // adopt
-            else if (!nativeUid.isEmpty() && !nativeUid.equals(uid)) throw new HttpStatus(409);
+            else if (!nativeUid.isEmpty() && !nativeUid.equals(uid)) throw new HttpStatus(409); // the code stays unused
+            codes.remove(body.getString("code"));
             JSONObject reply = new JSONObject(Fixtures.text("enroll-reply.json")
                     .replace("floox.test:8080", base.substring(base.indexOf("://") + 3))
                     .replace("0123456789abcdef01234567", uid).replace("0123456789abcdef", uid.substring(0, 16)));

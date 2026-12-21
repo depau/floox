@@ -86,7 +86,7 @@ public class PairingMachineTest {
         World w = new World();
         PairingMachine m = w.machine();
         assertFalse(m.status().paired);
-        m.pair(SERVER, "abcd2345");
+        m.pair(SERVER, "abcd2345", false);
         assertEquals(ONYX_UID, w.floox.lastBody.getString("nativeUid"));
         assertTrue(w.floox.lastBody.getBoolean("preserveNativeIdentity"));
         assertEquals("fake-device-1", w.floox.lastBody.getString("nativeDeviceId"));
@@ -106,7 +106,7 @@ public class PairingMachineTest {
             World w = new World();
             w.tablet.crashAt = n;
             try {
-                w.machine().pair(SERVER, "ABCD2345");
+                w.machine().pair(SERVER, "ABCD2345", false);
                 break; // ran past the last native change without crashing
             } catch (FakeTablet.Crash expected) {
                 points++;
@@ -130,7 +130,7 @@ public class PairingMachineTest {
         for (int n = 1; n <= PairingMachine.PairStep.values().length; n++) {
             World w = new World();
             w.tablet.crashAt = n;
-            assertThrows(FakeTablet.Crash.class, () -> w.machine().pair(SERVER, "ABCD2345"));
+            assertThrows(FakeTablet.Crash.class, () -> w.machine().pair(SERVER, "ABCD2345", false));
             w.tablet.crashAt = 0;
             w.machine().unpair();
             assertBaseline(w);
@@ -146,7 +146,7 @@ public class PairingMachineTest {
         int points = 0;
         for (int n = 1; ; n++) {
             World w = new World();
-            w.machine().pair(SERVER, "ABCD2345");
+            w.machine().pair(SERVER, "ABCD2345", false);
             w.tablet.crashAt = w.tablet.mutations + n;
             try {
                 w.machine().unpair();
@@ -182,7 +182,7 @@ public class PairingMachineTest {
         assertTrue(before.flooxEntries);
         assertTrue(before.canUnpair);
 
-        m.pair(SERVER, "ABCD2345");
+        m.pair(SERVER, "ABCD2345", false);
         assertPaired(w);
         assertEquals(SERVER, w.tablet.cluster.getJSONObject("clusterMap").getJSONObject(FLOOX_CLUSTER)
                 .getJSONObject("clusterHost").getString("onyxHostBaseUrl"));
@@ -198,7 +198,7 @@ public class PairingMachineTest {
     @Test
     public void leftoverWithoutAnyStateCanBeUnpaired() throws Exception {
         World w = new World();
-        new PairingMachine(w.tablet, w.store, w.floox).pair(SERVER, "ABCD2345");
+        new PairingMachine(w.tablet, w.store, w.floox).pair(SERVER, "ABCD2345", false);
         w.store.records.clear(); // app data cleared while paired
         PairingMachine m = w.machine();
         PairingMachine.Status st = m.status();
@@ -217,8 +217,8 @@ public class PairingMachineTest {
     public void pairingAgainWhilePairedKeepsTheOriginalBaseline() throws Exception {
         World w = new World();
         PairingMachine m = w.machine();
-        m.pair(SERVER, "ABCD2345");
-        m.pair(SERVER, "WXYZ7892");
+        m.pair(SERVER, "ABCD2345", false);
+        m.pair(SERVER, "WXYZ7892", false);
         assertPaired(w);
         assertEquals(2, w.floox.issued);
         m.unpair();
@@ -230,30 +230,61 @@ public class PairingMachineTest {
         World w = new World();
         w.floox.dropReplyOnce = true;
         PairingMachine m = w.machine();
-        IOException e = assertThrows(IOException.class, () -> m.pair(SERVER, "ABCD2345"));
+        IOException e = assertThrows(IOException.class, () -> m.pair(SERVER, "ABCD2345", false));
         assertFalse(e instanceof FlooxApi.HttpStatus);
         assertEquals(0, w.tablet.mutations);
-        assertThrows(PairingMachine.FreshCodeRequired.class, () -> m.pair(SERVER, "abcd2345"));
-        m.pair(SERVER, "WXYZ7892");
+        assertThrows(PairingMachine.FreshCodeRequired.class, () -> m.pair(SERVER, "abcd2345", false));
+        m.pair(SERVER, "WXYZ7892", false);
         assertPaired(w);
     }
 
     @Test
-    public void wrongCodeAndIdentityConflictLeaveTheTabletAlone() throws Exception {
+    public void wrongCodeLeavesTheTabletAlone() throws Exception {
         World w = new World();
-        FlooxApi.HttpStatus bad = assertThrows(FlooxApi.HttpStatus.class, () -> w.machine().pair(SERVER, "QQQQQQQQ"));
+        FlooxApi.HttpStatus bad = assertThrows(FlooxApi.HttpStatus.class, () -> w.machine().pair(SERVER, "QQQQQQQQ", false));
         assertEquals(401, bad.status);
-        w.floox.uid = "bbbbbbbbbbbbbbbbbbbbbbbb"; // the Floox user already has another library identity
-        FlooxApi.HttpStatus conflict = assertThrows(FlooxApi.HttpStatus.class, () -> w.machine().pair(SERVER, "ABCD2345"));
-        assertEquals(409, conflict.status);
         assertEquals(0, w.tablet.mutations);
         assertEquals(w.clusterBefore, NativeConfig.canonical(w.tablet.cluster));
+    }
+
+    /** Both a signed-in account and one that only left its notes behind. */
+    @Test
+    public void notesOfAnotherAccountAreNotHiddenWithoutAsking() throws Exception {
+        for (boolean signedIn : new boolean[]{true, false}) {
+            World w = new World(signedIn);
+            w.tablet.notesAccount = ONYX_UID;
+            w.floox.uid = "bbbbbbbbbbbbbbbbbbbbbbbb"; // the Floox user already has another library identity
+            assertThrows(PairingMachine.NotesWouldHide.class, () -> w.machine().pair(SERVER, "ABCD2345", false));
+            assertEquals(0, w.tablet.mutations);
+            assertEquals(w.clusterBefore, NativeConfig.canonical(w.tablet.cluster));
+            w.machine().pair(SERVER, "ABCD2345", true); // confirmed: the same code still works
+            assertTrue(w.machine().status().paired);
+            assertEquals("bbbbbbbbbbbbbbbbbbbbbbbb", w.tablet.account.uid);
+        }
+    }
+
+    @Test
+    public void signedOutTabletKeepsTheAccountItsNotesBelongTo() throws Exception {
+        World w = new World(false);
+        w.tablet.notesAccount = ONYX_UID;
+        w.machine().pair(SERVER, "ABCD2345", false);
+        assertTrue(w.machine().status().paired);
+        assertEquals(ONYX_UID, w.tablet.account.uid);
+    }
+
+    @Test
+    public void notesAccountIsTheOneWithTheMostNotebooks() {
+        String a = "aaaaaaaaaaaaaaaaaaaaaaaa", b = "bbbbbbbbbbbbbbbbbbbbbbbb", note = "0123456789abcdef0123456789abcde";
+        assertEquals(b, PairingMachine.notesAccount(new String[]{a + "-" + note + "1.cblite2", b + "-" + note + "2.cblite2",
+                b + "-" + note + "3.cblite2", a + "-NOTE_TREE.cblite2", a + "-MESSAGE.cblite2", "share_user-" + note + "4.cblite2"}));
+        assertNull(PairingMachine.notesAccount(new String[]{a + "-NOTE_TREE.cblite2", "share_user-" + note + "1.cblite2"}));
+        assertNull(PairingMachine.notesAccount(null));
     }
 
     @Test
     public void signedOutTabletGetsAGeneratedIdentity() throws Exception {
         World w = new World(false);
-        w.machine().pair(SERVER, "ABCD2345");
+        w.machine().pair(SERVER, "ABCD2345", false);
         assertEquals("", w.floox.lastBody.getString("nativeUid"));
         assertFalse(w.floox.lastBody.getBoolean("preserveNativeIdentity"));
         assertTrue(w.machine().status().paired);
@@ -264,7 +295,7 @@ public class PairingMachineTest {
     public void removedInFlooxShowsRemovedAndUnpairs() throws Exception {
         World w = new World();
         PairingMachine m = w.machine();
-        m.pair(SERVER, "ABCD2345");
+        m.pair(SERVER, "ABCD2345", false);
         w.floox.status = 401;
         PairingMachine.Status st = m.status();
         assertTrue(st.removed);
@@ -277,7 +308,7 @@ public class PairingMachineTest {
     public void statusShowsAccountAndTabletFromTheEnrollment() throws Exception {
         World w = new World();
         PairingMachine m = w.machine();
-        m.pair(SERVER, "ABCD2345");
+        m.pair(SERVER, "ABCD2345", false);
         PairingMachine.Status st = m.status();
         assertNull(st.accountName); // the fixture reply carries none
         assertNull(st.tabletName);
@@ -361,7 +392,7 @@ public class PairingMachineTest {
     public void unpairKeepsOtherServersAndRemovesSameServerLeftovers() throws Exception {
         World w = crowded();
         PairingMachine m = w.machine();
-        m.pair(SERVER, "ABCD2345");
+        m.pair(SERVER, "ABCD2345", false);
         assertTrue(m.status().paired);
         m.unpair();
         assertOnlyUnrelatedLeft(w);
@@ -370,7 +401,7 @@ public class PairingMachineTest {
     @Test
     public void unpairWithoutStateTakesTheSelectedServerAsFloox() throws Exception {
         World w = crowded();
-        w.machine().pair(SERVER, "ABCD2345");
+        w.machine().pair(SERVER, "ABCD2345", false);
         w.store.records.clear(); // app data cleared, or the state key lost
         PairingMachine m = w.machine();
         PairingMachine.Status st = m.status();
