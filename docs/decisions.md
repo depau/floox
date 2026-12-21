@@ -503,6 +503,18 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
   - Floox does not host the APK: the download link redirects to the GitHub release matching the
     server's version, or the latest release when the version is unknown. The browser can't fetch
     release files from another site, so the ADB page gets the same file through Floox.
+- **2026-12-21, pairing pages and releases:**
+  - the USB path is offered wherever the browser has WebUSB, phones included; the button is
+    disabled only when WebUSB is missing (feature check, not a browser list);
+  - BOOX tablets have no browser, so the on-tablet path first asks the user to install one
+    (e.g. from Google Play);
+  - the short-address page also tells users who already have the app to open it and type the
+    code;
+  - the companion's version is shown only when the server knows it;
+  - links use `releases/latest/download/…`, so no GitHub API calls;
+  - CI builds the app; the release flow follows the same pattern as the owner's other app
+    (nightly from `main`, tagged releases). The nightly Docker image points at the nightly app,
+    chosen at build time.
 
 ### Optional, small, later
 
