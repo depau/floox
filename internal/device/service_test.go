@@ -234,6 +234,16 @@ func TestEnrollmentNativeUID(t *testing.T) {
 				if st.errorCode != "" && body["error"] != st.errorCode {
 					t.Fatalf("step %d: error %v, want %q", i, body["error"], st.errorCode)
 				}
+				if st.status == 409 {
+					if body["canMoveNotes"] != true {
+						t.Fatalf("step %d: no canMoveNotes in %v", i, body)
+					}
+					// The tablet uses the same code again, without its ID.
+					var used int
+					if err = s.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM enrollment_codes WHERE code_hash = ? AND used_at > 0`, TokenHash(code)).Scan(&used); err != nil || used != 0 {
+						t.Fatalf("step %d: refused code was used up (%d, %v)", i, used, err)
+					}
+				}
 				if st.status != 200 {
 					continue
 				}

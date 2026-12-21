@@ -94,6 +94,7 @@ func run(args []string) error {
 			Objects:       blobs,
 			Logger:        slog.Default(),
 			Replicator:    peer.Serve,
+			CommitNotes:   journalLoop.CommitNotes,
 			AttachmentGC:  peer.GCSweep,
 		}
 		deviceService.Register(webServer)

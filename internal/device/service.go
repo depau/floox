@@ -26,6 +26,9 @@ type Service struct {
 	// Replicator serves the tablet's /boox-neocloud/_blipsync WebSocket for
 	// the authenticated user.
 	Replicator func(w http.ResponseWriter, r *http.Request, userID string)
+	// CommitNotes tells the user's other tablets that notebooks are complete,
+	// given the time of each one's newest file.
+	CommitNotes func(ctx context.Context, userID string, notebooks map[string]int64) error
 	// Backups lists the user's note backups for the Devices page; nil hides them.
 	Backups func(ctx context.Context, userID string, loc *time.Location) ([]Backup, error)
 	// AttachmentGC sweeps the replicator's per-user attachment blobs
@@ -184,6 +187,8 @@ func (s *Service) companion(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reply(w, 200, map[string]any{"deviceId": d.ID, "source": "boox_native_couchbase", "summary": "Native transport is configured.", "application": "verified"})
+	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/boox/device/notes":
+		s.notes(w, r, d.UserID, uid)
 	default:
 		reply(w, 501, map[string]any{"code": -1, "result_code": -1, "error": "unsupported companion operation"})
 	}

@@ -89,15 +89,97 @@ func (j *Journal) Publish(ctx context.Context, userID, docID string, body map[st
 			parent = fmt.Sprint(doc["uniqueId"])
 		}
 	}
-	commitID := strings.ReplaceAll(uuid.NewString(), "-", "")
-	if _, err = j.put(ctx, userID, commitID, map[string]any{"_id": commitID, "uniqueId": commitID, "user": uid, "dbId": uid + "-" + scope,
-		"documentUniqueId": parent, "commitType": commitType, "commitStatus": 1, "recordType": 1, "createdAt": now, "updatedAt": now}); err != nil {
+	if err = j.putCommit(ctx, userID, uid, scope, commitType, parent); err != nil {
 		return rev, err
 	}
-	messageID := uuid.NewString()
-	_, err = j.put(ctx, userID, messageID, map[string]any{"_id": messageID, "uniqueId": messageID, "user": uid, "dbId": uid + "-MESSAGE",
+	return rev, j.putSyncMessage(ctx, userID, uid, scope)
+}
+
+// putCommit writes a new commit point for a document.
+func (j *Journal) putCommit(ctx context.Context, userID, uid, scope string, commitType int, parent string) error {
+	id, now := strings.ReplaceAll(uuid.NewString(), "-", ""), time.Now().UnixMilli()
+	_, err := j.put(ctx, userID, id, map[string]any{"_id": id, "uniqueId": id, "user": uid, "dbId": uid + "-" + scope,
+		"documentUniqueId": parent, "commitType": commitType, "commitStatus": 1, "recordType": 1, "createdAt": now, "updatedAt": now})
+	return err
+}
+
+// putSyncMessage asks the user's tablets to pull the scope.
+func (j *Journal) putSyncMessage(ctx context.Context, userID, uid, scope string) error {
+	id, now := uuid.NewString(), time.Now().UnixMilli()
+	_, err := j.put(ctx, userID, id, map[string]any{"_id": id, "uniqueId": id, "user": uid, "dbId": uid + "-MESSAGE",
 		"msgType": 6, "replicatorName": scope, "syncAt": now, "msgStatus": 0, "clusterLang": ClusterLang(uid), "createdAt": now, "updatedAt": now})
-	return rev, err
+	return err
+}
+
+// CommitNotes writes the commit points a tablet normally writes after it
+// uploaded a notebook, for uploads where it may not have. notebooks maps each
+// ID to the time of its newest file; a notebook with a commit at least that
+// new is left alone. Like ksync, it keeps one commit per notebook and updates
+// it in place. One sync message follows if anything was written.
+func (j *Journal) CommitNotes(ctx context.Context, userID string, notebooks map[string]int64) error {
+	uid, err := j.uidForUser(ctx, userID)
+	if err != nil {
+		return err
+	}
+	type commit struct {
+		id string
+		at int64
+	}
+	commits := map[string]commit{}
+	rows, err := j.db.QueryContext(ctx, `SELECT doc_id, body, updated_at FROM docs WHERE user_id = ? AND db_id = ? AND type = '' AND deleted = FALSE`, userID, uid+"-NOTE_TREE")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c commit
+		var raw string
+		if err := rows.Scan(&c.id, &raw, &c.at); err != nil {
+			return err
+		}
+		var body map[string]any
+		if err := unmarshal([]byte(raw), &body); err != nil {
+			return err
+		}
+		if id := nativeString(body, "documentUniqueId"); nativeString(body, "commitType") == "1" && c.at >= commits[id].at {
+			commits[id] = c
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	written := false
+	for id, newest := range notebooks {
+		old := commits[id]
+		if old.id != "" && old.at >= newest {
+			continue
+		}
+		if err = j.renewCommit(ctx, userID, uid, id, old.id); err != nil {
+			break
+		}
+		written = true
+	}
+	if written {
+		// Also after an error: a retry skips the commits already written.
+		err = errors.Join(err, j.putSyncMessage(ctx, userID, uid, "NOTE_TREE"))
+	}
+	return err
+}
+
+func (j *Journal) renewCommit(ctx context.Context, userID, uid, notebook, commitID string) error {
+	if commitID != "" {
+		doc, err := j.revs.Current(ctx, userID, commitID)
+		if err != nil {
+			return err
+		}
+		if doc != nil {
+			doc["updatedAt"] = time.Now().UnixMilli()
+			_, err = j.put(ctx, userID, commitID, doc)
+			return err
+		}
+	}
+	return j.putCommit(ctx, userID, uid, "NOTE_TREE", 1, notebook)
 }
 
 // put writes one revision and ingests its projection.

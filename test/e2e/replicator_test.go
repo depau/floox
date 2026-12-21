@@ -41,7 +41,7 @@ type repPeer struct {
 	since   *sinceLog
 }
 
-type repTablet struct{ UserID, UID, Cookie string }
+type repTablet struct{ UserID, UID, Cookie, Companion string }
 
 type repDoc struct {
 	ID          string         `json:"id"`
@@ -95,7 +95,7 @@ func startReplicator(t *testing.T) *repPeer {
 	p.rep = replicator.New(p.db, blobs, p.journal)
 	p.rep.Logger = slog.New(p.since)
 	p.journal.UseRevisions(p.rep)
-	service := &device.Service{DB: p.db, Objects: blobs, Replicator: p.rep.Serve, Logger: slog.New(p.since)}
+	service := &device.Service{DB: p.db, Objects: blobs, Replicator: p.rep.Serve, CommitNotes: p.journal.CommitNotes, Logger: slog.New(p.since)}
 	p.server = httptest.NewServer(service)
 	t.Cleanup(p.server.Close)
 	service.ClusterConfig = device.ClusterConfig{PublicURL: p.server.URL}
@@ -121,8 +121,9 @@ func (p *repPeer) pairUser(t *testing.T, userID, name string) repTablet {
 		t.Fatal(err)
 	}
 	var profile struct {
-		UID     string                         `json:"nativeUid"`
-		Account struct{ Account, Code string } `json:"account"`
+		UID       string                         `json:"nativeUid"`
+		Companion string                         `json:"companionToken"`
+		Account   struct{ Account, Code string } `json:"account"`
 	}
 	p.call(t, "POST", "/api/v1/boox/enroll", nil, map[string]any{
 		"code": code, "installationId": uuid.NewString(), "nativeDeviceId": "synthetic-" + name,
@@ -141,7 +142,7 @@ func (p *repPeer) pairUser(t *testing.T, userID, name string) repTablet {
 	if session.Data.SessionID == "" {
 		t.Fatal("no replication session")
 	}
-	return repTablet{UserID: userID, UID: profile.UID, Cookie: session.Data.CookieName + "=" + session.Data.SessionID}
+	return repTablet{UserID: userID, UID: profile.UID, Cookie: session.Data.CookieName + "=" + session.Data.SessionID, Companion: profile.Companion}
 }
 
 func (p *repPeer) call(t *testing.T, method, path string, header http.Header, body, out any) {
@@ -260,6 +261,49 @@ func writeRepJSON(t *testing.T, path string, value any) {
 	}
 	if err := os.WriteFile(path, raw, 0600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A second tablet moves its notes into the account: once its records and files
+// are here, finishing the move sends the first tablet a commit to pull them by.
+func TestMovedNotesReachOtherTablet(t *testing.T) {
+	p := startReplicator(t)
+	first := p.pair(t, "alice")
+	second := p.pairUser(t, first.UserID, "alice-second")
+	if err := p.push(t, second, "second", []any{map[string]any{"id": "moved", "body": map[string]any{
+		"uniqueId": "moved", "user": second.UID, "dbId": second.UID + "-NOTE_TREE", "title": "Moved",
+		"type": "1", "status": "1", // Client.java would push the number as 1.0
+	}}}); err != nil {
+		t.Fatal("push failed")
+	}
+	finish := func() (reply struct{ Deleted, Absent, Missing []string }) {
+		p.call(t, "POST", "/api/v1/boox/device/notes", http.Header{"Authorization": {"Bearer " + second.Companion}},
+			map[string]any{"ids": []string{"moved"}, "files": []string{"moved/shape/a.zip"}, "finish": true}, &reply)
+		return reply
+	}
+	if reply := finish(); len(reply.Deleted)+len(reply.Absent) != 0 || len(reply.Missing) != 1 {
+		t.Fatalf("before the upload: %+v", reply)
+	}
+	if docs := p.pull(t, first, "first"); len(docs) != 1 {
+		t.Fatalf("documents before the upload: %+v", docs)
+	}
+	if err := p.server.Config.Handler.(*device.Service).PutObject(p.ctx, second.UserID, second.UID+"/note/moved/shape/a.zip", "", []byte("synthetic")); err != nil {
+		t.Fatal(err)
+	}
+	if reply := finish(); len(reply.Missing) != 0 {
+		t.Fatalf("after the upload: %+v", reply)
+	}
+	commits, messages := 0, 0
+	for _, d := range p.pull(t, first, "first") {
+		if d.Body["documentUniqueId"] == "moved" && d.Body["commitType"] == 1.0 {
+			commits++
+		}
+		if d.Body["replicatorName"] == "NOTE_TREE" {
+			messages++
+		}
+	}
+	if commits != 1 || messages != 1 {
+		t.Fatalf("first tablet got %d commits and %d messages", commits, messages)
 	}
 }
 
