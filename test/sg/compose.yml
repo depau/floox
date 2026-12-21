@@ -1,0 +1,21 @@
+# Derived from Aragonite Alexandria Server deploy/compose/boox.yml, Apache-2.0.
+# Disposable fixture only. Admin and replication ports bind to loopback.
+services:
+  couchbase:
+    image: docker.io/couchbase/server:community-7.6.2
+    ports: ["127.0.0.1:${FLOOX_TEST_CB_PORT:-18095}:8091"]
+  sync-gateway:
+    image: docker.io/couchbase/sync-gateway:3.2.2-community
+    command: [/run/secrets/gateway.json]
+    volumes:
+      - ./.runtime/gateway.json:/run/secrets/gateway.json:ro
+    depends_on: [couchbase]
+    ports:
+      - "127.0.0.1:${FLOOX_TEST_SG_PUBLIC_PORT:-14984}:4984"
+      - "127.0.0.1:${FLOOX_TEST_SG_ADMIN_PORT:-14985}:4985"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:4984/"]
+      interval: 1s
+      timeout: 2s
+      retries: 90
+      start_period: 5s
