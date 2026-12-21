@@ -1,6 +1,7 @@
 package books
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -169,6 +171,38 @@ func (h *harness) ossGet(key string) *httptest.ResponseRecorder {
 
 func epub(n int, seed byte) []byte { return bytes.Repeat([]byte{seed, 'b', 'o', 'o', 'k'}, n) }
 
+// syntheticEPUB builds a minimal valid EPUB around the given metadata.
+func syntheticEPUB(t *testing.T, title string, creators ...string) []byte {
+	t.Helper()
+	creatorsXML := ""
+	for _, c := range creators {
+		creatorsXML += "<dc:creator>" + c + "</dc:creator>"
+	}
+	container := `<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+ <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>`
+	opf := `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/" version="3.0" unique-identifier="id">
+ <metadata><dc:identifier id="id">urn:uuid:synthetic</dc:identifier><dc:title>` + title + `</dc:title>` + creatorsXML + `</metadata>
+</package>`
+	var out bytes.Buffer
+	z := zip.NewWriter(&out)
+	for name, body := range map[string]string{"META-INF/container.xml": container, "OEBPS/content.opf": opf, "mimetype": "application/epub+zip"} {
+		f, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = f.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
 func TestFingerprintSamples(t *testing.T) {
 	small := []byte("a small synthetic book")
 	got, _ := Fingerprint(bytes.NewReader(small), int64(len(small)))
@@ -271,6 +305,42 @@ func TestUploadPublishesDownloadsAndIsolates(t *testing.T) {
 	}
 	if bad := h.upload(0, "notes.exe", raw); bad.Header().Get("Location") != "/library?notice=invalid" {
 		t.Fatalf("invalid upload = %s", bad.Header().Get("Location"))
+	}
+}
+
+func TestUploadReadsEPUBMetadata(t *testing.T) {
+	h := setup(t)
+	raw := syntheticEPUB(t, "Synthetic Title", "Jane Austen", "Another Author")
+	w := h.upload(0, "synthetic.epub", raw)
+	if w.Code != 303 || !strings.HasPrefix(w.Header().Get("Location"), "/library/") {
+		t.Fatalf("upload = %d %s", w.Code, w.Header().Get("Location"))
+	}
+	id := strings.TrimPrefix(w.Header().Get("Location"), "/library/")
+	doc := h.revs.docs[uidA+"#"+id]
+	if doc == nil || doc["title"] != "Synthetic Title" || doc["authors"] != "Jane Austen, Another Author" || doc["name"] != "synthetic.epub" {
+		t.Fatalf("published record = %v", doc)
+	}
+	if b, err := h.books.Get(context.Background(), "alice", id); err != nil || b.Title != "Synthetic Title" || b.Author != "Jane Austen, Another Author" {
+		t.Fatalf("library book = %+v, %v", b, err)
+	}
+	// The web library shows the metadata.
+	if page := h.get(0, "/library"); !strings.Contains(page.Body.String(), "Synthetic Title") {
+		t.Fatal("library page does not show the title")
+	}
+	// Non-EPUB and broken files keep the filename behaviour.
+	for _, bad := range []struct{ name string; raw []byte }{
+		{"notes.txt", epub(300, 't')},
+		{"broken.epub", epub(300, 'b')},
+	} {
+		w := h.upload(0, bad.name, bad.raw)
+		if w.Code != 303 || !strings.HasPrefix(w.Header().Get("Location"), "/library/") {
+			t.Fatalf("upload %s = %d %s", bad.name, w.Code, w.Header().Get("Location"))
+		}
+		id := strings.TrimPrefix(w.Header().Get("Location"), "/library/")
+		b, err := h.books.Get(context.Background(), "alice", id)
+		if err != nil || b.Title != strings.TrimSuffix(bad.name, path.Ext(bad.name)) || b.Author != "" {
+			t.Fatalf("fallback %s = %+v, %v", bad.name, b, err)
+		}
 	}
 }
 

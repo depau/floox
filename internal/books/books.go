@@ -6,12 +6,14 @@
 package books
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/md5"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +33,10 @@ import (
 )
 
 const maxBook = 128 << 20
+
+// maxMetaBytes bounds the container.xml and OPF entries epubMeta reads, so a
+// hostile zip cannot make an upload parse unbounded metadata.
+const maxMetaBytes = 1 << 20
 
 var (
 	ErrInvalid     = errors.New("Choose a supported book up to 128 MiB with a plain filename.")
@@ -125,14 +131,77 @@ func (s *Service) Upload(ctx context.Context, userID, filename string, r io.Read
 	if s.device == nil {
 		return "", ErrUnavailable
 	}
+	b := NewBook{Filename: filename, Size: int64(len(raw)), Fingerprint: fp}
+	if format(filename) == "epub" {
+		b.Title, b.Author = epubMeta(raw)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id, _, err := s.publish(ctx, userID, NewBook{Filename: filename, Size: int64(len(raw)), Fingerprint: fp}, func(_, key string) error {
+	id, _, err := s.publish(ctx, userID, b, func(_, key string) error {
 		s.writing.Store(userID+"\x00"+key, true)
 		defer s.writing.Delete(userID + "\x00" + key)
 		return s.device.PutObject(ctx, userID, key, contentType(filename), raw)
 	})
 	return id, err
+}
+
+// epubMeta reads an EPUB's title and creators out of its package document:
+// META-INF/container.xml names the OPF, whose metadata carries the dc:title
+// and every dc:creator. Any failure answers empty strings, so the record
+// falls back to the filename as before.
+func epubMeta(raw []byte) (title, author string) {
+	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		return "", ""
+	}
+	read := func(name string) ([]byte, bool) {
+		for _, f := range zr.File {
+			if f.Name != name {
+				continue
+			}
+			if f.UncompressedSize64 > maxMetaBytes {
+				return nil, false
+			}
+			rc, err := f.Open()
+			if err != nil {
+				return nil, false
+			}
+			defer rc.Close()
+			b, err := io.ReadAll(io.LimitReader(rc, maxMetaBytes+1))
+			return b, err == nil && len(b) <= maxMetaBytes
+		}
+		return nil, false
+	}
+	containerXML, ok := read("META-INF/container.xml")
+	if !ok {
+		return "", ""
+	}
+	var c struct {
+		Rootfiles []struct {
+			FullPath string `xml:"full-path,attr"`
+		} `xml:"rootfiles>rootfile"`
+	}
+	if xml.Unmarshal(containerXML, &c) != nil || len(c.Rootfiles) == 0 || c.Rootfiles[0].FullPath == "" {
+		return "", ""
+	}
+	opfXML, ok := read(c.Rootfiles[0].FullPath)
+	if !ok {
+		return "", ""
+	}
+	var m struct {
+		Titles   []string `xml:"metadata>title"`
+		Creators []string `xml:"metadata>creator"`
+	}
+	if xml.Unmarshal(opfXML, &m) != nil || len(m.Titles) == 0 {
+		return "", ""
+	}
+	var creators []string
+	for _, n := range m.Creators {
+		if n = strings.TrimSpace(n); n != "" {
+			creators = append(creators, n)
+		}
+	}
+	return strings.TrimSpace(m.Titles[0]), strings.Join(creators, ", ")
 }
 
 func contentType(name string) string {
