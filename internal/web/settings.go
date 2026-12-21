@@ -35,8 +35,8 @@ func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, status int,
 			return
 		}
 	}
-	p := s.Page(r, "Account", "settings", data)
-	p.Crumbs = []Crumb{{Label: "Settings", URL: "/settings/account"}, {Label: "Account"}}
+	p := s.Page(r, "Account", "", data)
+	p.Crumbs = []Crumb{{Label: "Account"}}
 	Render(w, status, "account", p)
 }
 func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request) {
@@ -129,9 +129,7 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, status int, m
 	if !data.Dex {
 		title = "Allowed users"
 	}
-	p := s.Page(r, title, "settings", data)
-	p.Crumbs = []Crumb{{Label: "Settings", URL: "/settings/account"}, {Label: title}}
-	Render(w, status, "users", p)
+	Render(w, status, "users", s.Page(r, title, "settings", data))
 }
 func (s *Server) saveUser(w http.ResponseWriter, r *http.Request) {
 	id := r.PostForm.Get("id")

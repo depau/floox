@@ -138,7 +138,6 @@ func (s *Service) renderDictionary(w http.ResponseWriter, r *http.Request, statu
 		return
 	}
 	page := s.server.Page(r, "Dictionary & translation", "settings", dictionaryData{p.TranslateBing, p.TranslateGoogle, p.GoogleKeyEnc != "", p.OnyxDictionary, message})
-	page.Crumbs = settingsCrumbs("Dictionary & translation")
 	web.Render(w, status, "dictionary", page)
 }
 

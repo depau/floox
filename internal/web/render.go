@@ -19,10 +19,18 @@ type Page struct {
 	User                 *UserView
 	CSRF                 string
 	Crumbs               []Crumb
+	Settings             []Setting
 	Flash                string
 	Data                 any
 }
 type RailItem struct{ Key, Label, URL string }
+
+// Setting is one entry of the settings navigation, sorted by Order.
+type Setting struct {
+	Label, URL     string
+	Admin, Current bool
+	Order          int
+}
 type UserView struct {
 	ID, Name, Email string
 	IsAdmin         bool

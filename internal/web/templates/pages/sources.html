@@ -1,5 +1,5 @@
 {{define "content"}}<header class="page-header"><h1 class="page-title">Library sources</h1><a class="button" href="/settings/sources?new=1">Add source</a></header>
-<nav class="tabs" aria-label="Settings"><a href="/settings/account">Account</a><a href="/settings/devices">Devices</a><a href="/settings/sources" aria-current="page">Library sources</a>{{if .User.IsAdmin}}<a href="/settings/catalogues">Store catalogues</a><a href="/settings/users">Users</a>{{end}}</nav>
+{{template "settings-nav" .}}
 {{if .Data.Error}}<p class="error" role="alert">{{.Data.Error}}</p>{{end}}{{if .Data.Notice}}<p class="flash" role="status">{{.Data.Notice}}</p>{{end}}
 <div{{if .Data.Edit}} class="split"{{end}}><section class="page stack">
 <p class="section-label">My sources · {{len .Data.Sources}}</p>

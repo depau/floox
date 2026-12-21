@@ -18,7 +18,8 @@ type Server struct {
 	Dex     *auth.Dex
 	OIDC    *auth.OIDC
 	Static  string
-	rail    []RailItem
+	rail     []RailItem
+	settings []Setting
 	landing string
 	handler http.Handler
 }
@@ -55,7 +56,13 @@ func New(ctx context.Context, cfg config.Config, database *bun.DB, sealer *confi
 	s.Mux.HandleFunc("GET /auth/callback", s.callback)
 	s.Mux.Handle("POST /logout", s.Require(http.HandlerFunc(s.logout)))
 	s.Mux.Handle("GET /{$}", s.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, s.landing, 303) })))
-	s.Register(RailItem{Key: "settings", Label: "Settings", URL: "/settings/account"})
+	s.Register(RailItem{Key: "settings", Label: "Settings", URL: "/settings"})
+	s.Mux.Handle("GET /settings", s.Require(http.HandlerFunc(s.settingsIndex)))
+	usersLabel := "Users"
+	if s.Dex == nil {
+		usersLabel = "Allowed users"
+	}
+	s.RegisterSetting(Setting{Label: usersLabel, URL: "/settings/users", Admin: true, Order: 70})
 	s.Mux.Handle("GET /settings/account", s.Require(http.HandlerFunc(s.account)))
 	s.Mux.Handle("POST /settings/account", s.Require(http.HandlerFunc(s.saveAccount)))
 	// The account menu's canonical short link reaches the account settings page.
@@ -96,6 +103,24 @@ func (s *Server) Register(item RailItem, routes ...Route) {
 	}
 }
 
+// RegisterSetting adds a page to the settings navigation shown on every
+// settings page; Admin entries are listed only to administrators.
+func (s *Server) RegisterSetting(item Setting) {
+	s.settings = append(s.settings, item)
+	slices.SortStableFunc(s.settings, func(a, b Setting) int { return a.Order - b.Order })
+}
+
+// settingsIndex opens the first settings page the user may see.
+func (s *Server) settingsIndex(w http.ResponseWriter, r *http.Request) {
+	for _, item := range s.settings {
+		if !item.Admin || UserFrom(r.Context()).IsAdmin {
+			http.Redirect(w, r, item.URL, 303)
+			return
+		}
+	}
+	http.NotFound(w, r)
+}
+
 type Route struct {
 	Pattern string
 	Handler http.Handler
@@ -116,6 +141,16 @@ func (s *Server) Page(r *http.Request, title, nav string, data any) *Page {
 		u := session.User
 		p.User = &UserView{ID: u.ID, Name: u.Name, Email: u.Email, IsAdmin: u.IsAdmin}
 		p.CSRF = session.CSRF
+		if nav == "settings" {
+			for _, item := range s.settings {
+				if item.Admin && !u.IsAdmin {
+					continue
+				}
+				item.Current = item.URL == r.URL.Path
+				p.Settings = append(p.Settings, item)
+			}
+			p.Crumbs = []Crumb{{Label: "Settings", URL: "/settings"}, {Label: title}}
+		}
 	}
 	return p
 }

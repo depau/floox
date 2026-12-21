@@ -145,9 +145,7 @@ func (s *Service) assetsPage(w http.ResponseWriter, r *http.Request, kind, title
 		}
 		data.OnyxTemplates = p.OnyxTemplates
 	}
-	p := s.server.Page(r, title, "settings", data)
-	p.Crumbs = settingsCrumbs(title)
-	web.Render(w, status, kind+"s", p)
+	web.Render(w, status, kind+"s", s.server.Page(r, title, "settings", data))
 }
 
 func (s *Service) templatesPage(w http.ResponseWriter, r *http.Request) {

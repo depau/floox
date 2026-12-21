@@ -54,6 +54,9 @@ func Register(srv *web.Server, devices *device.Service, blobs blob.Store, sealer
 	s.onyx, _ = url.Parse(base)
 	page := func(h http.HandlerFunc) http.Handler { return limit(srv.Require(h)) }
 	tablet := func(h http.HandlerFunc) http.Handler { return limit(h) }
+	srv.RegisterSetting(web.Setting{Label: "Templates", URL: "/settings/templates", Order: 30})
+	srv.RegisterSetting(web.Setting{Label: "Screensavers", URL: "/settings/screensavers", Order: 40})
+	srv.RegisterSetting(web.Setting{Label: "Dictionary & translation", URL: "/settings/dictionary", Order: 50})
 	srv.Register(web.RailItem{},
 		web.Route{Pattern: "GET /help", Handler: srv.Require(http.HandlerFunc(s.help))},
 		web.Route{Pattern: "GET /help/{category}", Handler: srv.Require(http.HandlerFunc(s.help))},
@@ -165,10 +168,6 @@ func randomID() string {
 }
 
 func now() int64 { return time.Now().UnixMilli() }
-
-func settingsCrumbs(title string) []web.Crumb {
-	return []web.Crumb{{Label: "Settings", URL: "/settings/account"}, {Label: title}}
-}
 
 func sizeLabel(n int64) string {
 	if n >= 1<<20 {

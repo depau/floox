@@ -72,6 +72,8 @@ func Register(srv *web.Server, b *books.Service, j *journal.Journal, d *device.S
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{DB: srv.DB, Books: b, Devices: d, Sealer: sealer, HTTP: &http.Client{Timeout: 2 * time.Minute}, server: srv, journal: j, ctx: ctx, cancel: cancel}
 	srv.Register(web.RailItem{Key: "store", Label: "Store", URL: "/store"})
+	srv.RegisterSetting(web.Setting{Label: "Library sources", URL: "/settings/sources", Order: 20})
+	srv.RegisterSetting(web.Setting{Label: "Store catalogues", URL: "/settings/catalogues", Admin: true, Order: 60})
 	srv.Mux.Handle("GET /settings/sources", srv.Require(http.HandlerFunc(s.sourcesPage)))
 	srv.Mux.Handle("POST /settings/sources", srv.Require(http.HandlerFunc(s.saveSource)))
 	srv.Mux.Handle("GET /settings/catalogues", srv.Admin(http.HandlerFunc(s.cataloguesPage)))

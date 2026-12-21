@@ -1,5 +1,5 @@
 {{define "content"}}<header class="page-header"><h1 class="page-title">Store catalogues</h1><a class="button" href="/settings/catalogues?new=1">Add catalogue</a></header>
-<nav class="tabs" aria-label="Settings"><a href="/settings/account">Account</a><a href="/settings/devices">Devices</a><a href="/settings/sources">Library sources</a><a href="/settings/catalogues" aria-current="page">Store catalogues</a><a href="/settings/users">Users</a></nav>
+{{template "settings-nav" .}}
 {{if .Data.Error}}<p class="error" role="alert">{{.Data.Error}}</p>{{end}}
 <div{{if .Data.Edit}} class="split"{{end}}><section class="page stack">
 <p class="section-label">Catalogues · {{len .Data.Catalogues}}</p>

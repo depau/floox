@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ func testServer(t *testing.T, admin bool) (*Server, *http.Cookie, string) {
 		t.Fatal(err)
 	}
 	s := &Server{DB: database, Config: config.Config{PublicURL: "https://floox.example"}, Mux: http.NewServeMux()}
-	s.Register(RailItem{Key: "settings", Label: "Settings", URL: "/settings/account"})
+	s.Register(RailItem{Key: "settings", Label: "Settings", URL: "/settings"})
 	prefix, _, err := Static()
 	if err != nil {
 		t.Fatal(err)
@@ -233,6 +234,63 @@ func TestUsersAndAccount(t *testing.T) {
 	var count int
 	if err := s.DB.QueryRowContext(context.Background(), "SELECT count(*) FROM users WHERE id = ?", bob.ID).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("deleted user count %d %v", count, err)
+	}
+}
+func TestSettingsNavigation(t *testing.T) {
+	pages := []struct {
+		template, url, label string
+		admin                bool
+	}{
+		{"devices", "/settings/devices", "Devices", false}, {"sources", "/settings/sources", "Library sources", false},
+		{"templates", "/settings/templates", "Templates", false}, {"screensavers", "/settings/screensavers", "Screensavers", false},
+		{"dictionary", "/settings/dictionary", "Dictionary & translation", false},
+		{"catalogues", "/settings/catalogues", "Store catalogues", true}, {"users", "/settings/users", "Users", true},
+	}
+	nav := regexp.MustCompile(`<nav class="tabs" aria-label="Settings">(.*?)</nav>`)
+	link := regexp.MustCompile(`<a class="chip" href="([^"]+)"( aria-current="page")?>`)
+	for _, admin := range []bool{false, true} {
+		s, cookie, _ := testServer(t, admin)
+		// Registered out of order: the navigation follows Order, not registration.
+		for i := len(pages) - 1; i >= 0; i-- {
+			s.RegisterSetting(Setting{Label: pages[i].label, URL: pages[i].url, Admin: pages[i].admin, Order: i})
+		}
+		var want []string
+		for _, page := range pages {
+			if admin || !page.admin {
+				want = append(want, page.url)
+			}
+		}
+		for _, page := range pages {
+			if page.admin && !admin {
+				continue
+			}
+			r := httptest.NewRequest("GET", page.url, nil)
+			r.AddCookie(cookie)
+			var p *Page
+			s.Sessions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				p = s.Page(r, page.label, "settings", map[string]any{"Pager": Pager{Page: 1, Pages: 1}, "Sources": []any{}, "Catalogues": []any{}})
+			})).ServeHTTP(httptest.NewRecorder(), r)
+			w := httptest.NewRecorder()
+			Render(w, 200, page.template, p)
+			found := nav.FindStringSubmatch(w.Body.String())
+			if w.Code != 200 || found == nil {
+				t.Fatalf("%s: no settings navigation: %d %s", page.template, w.Code, w.Body.String())
+			}
+			var got []string
+			for _, m := range link.FindAllStringSubmatch(found[1], -1) {
+				got = append(got, m[1])
+				if (m[2] != "") != (m[1] == page.url) {
+					t.Fatalf("%s: wrong current item %s", page.template, m[1])
+				}
+			}
+			if strings.Join(got, " ") != strings.Join(want, " ") {
+				t.Fatalf("%s (admin %v): navigation %v, want %v", page.template, admin, got, want)
+			}
+		}
+		s.Mux.Handle("GET /settings", s.Require(http.HandlerFunc(s.settingsIndex)))
+		if w := request(s, "GET", "/settings", nil, cookie); w.Code != 303 || w.Header().Get("Location") != "/settings/devices" {
+			t.Fatalf("settings index: %d %s", w.Code, w.Header().Get("Location"))
+		}
 	}
 }
 func TestRenderingModes(t *testing.T) {

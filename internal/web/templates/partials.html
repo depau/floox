@@ -6,6 +6,8 @@
 {{template "account-menu" .}}
 </aside>{{end}}
 
+{{define "settings-nav"}}{{with .Settings}}<nav class="tabs" aria-label="Settings">{{range .}}<a class="chip" href="{{.URL}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}{{if .Admin}}<span class="meta">Admin</span>{{end}}</a>{{end}}</nav>{{end}}{{end}}
+
 {{define "crumbs"}}{{if .Crumbs}}<nav class="crumbs" aria-label="Breadcrumb"><ol>{{range .Crumbs}}<li>{{if .URL}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<span aria-current="page">{{.Label}}</span>{{end}}</li>{{end}}</ol></nav>{{end}}{{end}}
 
 {{define "account-menu"}}{{if .User}}<details class="account-menu">

@@ -22,6 +22,7 @@ type SettingsData struct {
 // browser UI; a request that owns none falls through to 404.
 func (s *Service) Register(srv *web.Server) {
 	s.server = srv
+	srv.RegisterSetting(web.Setting{Label: "Devices", URL: "/settings/devices", Order: 10})
 	srv.Register(web.RailItem{},
 		web.Route{Pattern: "/api/", Handler: http.HandlerFunc(s.route)},
 		web.Route{Pattern: "/boox-neocloud/", Handler: http.HandlerFunc(s.route)},
@@ -80,9 +81,7 @@ func (s *Service) render(w http.ResponseWriter, r *http.Request, status int, mes
 		}
 		data.Code = code
 	}
-	p := s.server.Page(r, "Devices", "settings", data)
-	p.Crumbs = []web.Crumb{{Label: "Settings", URL: "/settings/account"}, {Label: "Devices"}}
-	web.Render(w, status, "devices", p)
+	web.Render(w, status, "devices", s.server.Page(r, "Devices", "settings", data))
 }
 
 func (s *Service) save(w http.ResponseWriter, r *http.Request) {
