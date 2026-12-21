@@ -522,8 +522,16 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
     on the tablet, and the USB page says so;
   - the app asks about leaving Onyx before it redeems the code, so the USB page shows "confirm on
     the tablet" when the code stays unused for a few seconds;
-  - the app also tries once to take itself off the BOOX freeze list; whether BOOX allows it is not
-    tested yet.
+- **2026-12-21, first pairing of a real tablet with the companion:**
+  - BOOX shows only the notes of the signed-in account, so pairing under a new account ID hides
+    the tablet's notes. **Pairing must never do that without asking:** the app offers Floox the ID
+    of the account the tablet's notebooks belong to, even when nobody is signed in, and Floox
+    adopts it when the user has none yet. When the user already has another ID, the app stops
+    before changing anything and asks whether to hide them;
+  - BOOX freezes every new app, so the notices say it *will* freeze it. Android blocks an app from
+    leaving the freeze list by itself; the USB setup does it through ADB, for good. After pairing
+    on the tablet, the app still shows the snowflake steps;
+  - a tablet that pairs again replaces its earlier entry, keeping its name and reading history.
 
 ### Optional, small, later
 
