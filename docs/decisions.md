@@ -403,6 +403,15 @@ The native variants above (download then adopt, or rewrite the shop record) stay
   cloud.
 - Remote delivery of books is covered by publishing into `READER_LIBRARY`.
 
+### Settings from the environment (decided 2026-12-21)
+
+- Store catalogues and a server-wide Google Translate key can come from the environment or the
+  chart. Catalogues are named, not numbered, because books remember where they came from. They are
+  locked in the UI and never become catalogue rows, but the Store's cache keeps links from their
+  feeds, like for any catalogue. A user's own Google key wins over the server's.
+- A mistake in these variables stops Floox at startup, naming the variable but not its value.
+- Library sources, kosync and the Onyx options stay per user.
+
 ### Notes cloud backup
 
 Recommended yes: native, cheap (4 metadata endpoints; the zip already arrives through OSS), and
