@@ -4,7 +4,10 @@ A small, self-hosted server that BOOX tablets sync to instead of the Onyx cloud:
 reading progress. It is meant to plug into what a homelab already runs (an OIDC provider, an
 OPDS library such as Grimmory, a CalDAV server) rather than reimplementing them.
 
-Status: design. Nothing is built yet.
+Status (2026-12-21): every milestone of the [plan](docs/plan.md) is built and tested with
+synthetic data, CBL-java clients and Docker Compose; nothing has been checked on a real tablet
+yet. Open points are listed under "Open questions" in the [decisions](docs/decisions.md).
+Kubernetes users can install the chart in `deploy/helm/floox`.
 
 - [Decisions](docs/decisions.md)
 - [Implementation plan](docs/plan.md)
