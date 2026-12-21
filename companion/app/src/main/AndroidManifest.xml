@@ -32,5 +32,13 @@
                 <data android:scheme="flooxcompanion" android:host="pair" />
             </intent-filter>
         </activity>
+        <!-- ADB-only automatic pairing: am start -n eu.depau.floox.companion/.AdbPair
+             with server and code extras. DUMP is held by the shell user and cannot be
+             granted to ordinary apps, so no other app can start this entry point. -->
+        <activity-alias
+            android:name="eu.depau.floox.companion.AdbPair"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>

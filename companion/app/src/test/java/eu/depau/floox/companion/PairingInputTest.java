@@ -7,6 +7,7 @@ import java.io.IOException;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -42,6 +43,26 @@ public class PairingInputTest {
         assertEquals("https://floox.example:8443", PairingRequest.of(" floox.example:8443 ", " abcd2345 ").server);
         assertThrows(IOException.class, () -> PairingRequest.of(null, "ABCD2345"));
         assertThrows(IOException.class, () -> PairingRequest.of("https://x", "ABC"));
+    }
+
+    @Test
+    public void onlyTheAdbAliasWithExtrasIsAutomatic() throws Exception {
+        String main = "eu.depau.floox.companion.MainActivity", link = "flooxcompanion://pair?server=https://x&code=ABCD2345";
+        PairingRequest adb = PairingRequest.fromLaunch(PairingRequest.ADB_ALIAS, null, "floox.example", "abcd2345");
+        assertTrue(adb.isAutomatic());
+        assertEquals("https://floox.example", adb.server);
+        assertEquals("ABCD2345", adb.code);
+        // The same extras sent to the exported activity, a link (even through the alias) and the launcher never are.
+        assertFalse(PairingRequest.fromLaunch(main, null, "floox.example", "ABCD2345").isAutomatic());
+        assertFalse(PairingRequest.fromLaunch(null, null, "floox.example", "ABCD2345").isAutomatic());
+        assertFalse(PairingRequest.fromLaunch(main, link, null, null).isAutomatic());
+        assertFalse(PairingRequest.fromLaunch(PairingRequest.ADB_ALIAS, link, "floox.example", "ABCD2345").isAutomatic());
+        assertFalse(PairingRequest.of("floox.example", "ABCD2345").isAutomatic());
+        assertNull(PairingRequest.fromLaunch(main, null, null, null));
+        assertNull(PairingRequest.fromLaunch(PairingRequest.ADB_ALIAS, null, null, null));
+        // Invalid extras through the alias are refused, never paired.
+        assertThrows(IOException.class, () -> PairingRequest.fromLaunch(PairingRequest.ADB_ALIAS, null, "floox.example", null));
+        assertThrows(IOException.class, () -> PairingRequest.fromLaunch(PairingRequest.ADB_ALIAS, null, "ftp://x", "ABCD2345"));
     }
 
     @Test
