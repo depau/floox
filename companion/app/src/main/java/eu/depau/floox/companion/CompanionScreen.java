@@ -2,6 +2,7 @@ package eu.depau.floox.companion;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
@@ -191,12 +192,19 @@ final class CompanionScreen extends LinearLayout {
         gap(content, 48);
         if (data.page == Page.PAIRED) {
             line(content, 2);
+            uploads();
             detail(data.server, "Server address", R.drawable.ic_link);
             if (data.accountName != null || data.accountEmail != null)
                 detail(data.accountName == null ? data.accountEmail : data.accountName, data.accountName == null ? "Account" : data.accountEmail, R.drawable.ic_user);
             detail(data.tablet, "Tablet name", R.drawable.ic_tablet);
             detail(data.checked, "Last check · Connected", 0);
-            notes();
+            if (data.hiddenNotebooks > 0) {
+                gap(content, 32);
+                content.addView(notice("Some notes are hidden", notebooks(data.hiddenNotebooks) + " on this tablet " + (data.hiddenNotebooks == 1 ? "is" : "are")
+                        + " not in your Floox account, so you can’t see " + (data.hiddenNotebooks == 1 ? "it" : "them") + "."));
+                gap(content, 24);
+                content.addView(button("Move notes", false, 0, actions::askNotes));
+            }
         } else if (data.page == Page.FROZEN) {
             content.addView(notice("Change this app only", getResources().getString(R.string.freeze_steps)));
         } else if (data.page == Page.UNREACHABLE) {
@@ -220,20 +228,13 @@ final class CompanionScreen extends LinearLayout {
 
     private static String notebooks(int n) { return n + (n == 1 ? " notebook" : " notebooks"); }
 
-    private void notes() {
+    private void uploads() {
         if (data.notesUploaded && data.movedNotebooks > 0)
             detail("All notes are on your server", notebooks(data.movedNotebooks) + " moved", 0);
         else if (data.movedNotebooks > 0)
             detail("Uploading notes: " + data.uploadedNotebooks + " of " + data.movedNotebooks, "If this stops, open Notes and tap Sync", 0);
         if (data.unsyncedNotebooks > 0)
             detail(notebooks(data.unsyncedNotebooks) + " not uploaded", "Sync is off for " + (data.unsyncedNotebooks == 1 ? "it" : "them") + " in Notes", 0);
-        if (data.hiddenNotebooks > 0) {
-            gap(content, 32);
-            content.addView(notice("Some notes are hidden", notebooks(data.hiddenNotebooks) + " on this tablet " + (data.hiddenNotebooks == 1 ? "is" : "are")
-                    + " not in your Floox account, so you can’t see " + (data.hiddenNotebooks == 1 ? "it" : "them") + "."));
-            gap(content, 24);
-            content.addView(button("Move notes", false, 0, actions::askNotes));
-        }
     }
 
     private void form() {
@@ -360,7 +361,11 @@ final class CompanionScreen extends LinearLayout {
             LayoutParams p = new LayoutParams(0, -2, 1);
             p.leftMargin = dp(24);
             row.addView(word, p);
-            if (i == data.progress) row.addView(label("Now", 14));
+            if (i == data.progress) {
+                row.addView(label("Now", 14));
+                // Below the edge of small screens otherwise.
+                row.post(() -> row.requestRectangleOnScreen(new Rect(0, 0, row.getWidth(), row.getHeight()), true));
+            }
             content.addView(row);
             line(content, 2);
         }

@@ -410,6 +410,10 @@ public final class MainActivity extends Activity {
         data.uploadedNotebooks = intent.getIntExtra("previewUploaded", 0);
         data.notesUploaded = data.movedNotebooks > 0 && data.uploadedNotebooks == data.movedNotebooks;
         data.hiddenNotebooks = intent.getIntExtra("previewHidden", 0);
+        data.unsyncedNotebooks = intent.getIntExtra("previewUnsynced", 0);
+        data.notesProblem = intent.getStringExtra("previewProblem");
+        data.notesMoved = data.movedNotebooks > 0;
+        data.notesToReturn = intent.getBooleanExtra("previewReturn", false);
         data.moving = intent.getBooleanExtra("previewMoving", false);
         data.progress = Math.max(0, Math.min(4, intent.getIntExtra("previewProgress", 1)));
         data.unpairing = intent.getBooleanExtra("previewUnpairing", false);

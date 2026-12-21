@@ -288,13 +288,23 @@ public final class PairingMachine {
         return out;
     }
 
-    /** Syncing a note the account has deleted would delete it here too, so then nothing moves. */
-    private void requireNotDeleted(JSONObject profile, List<NativeBridge.Note> rows, String from) throws Exception {
+    /**
+     * The notes of {@code from} to move. Syncing a note the account has deleted would delete it here
+     * too, so then nothing moves. A note in the bin here that is live in Floox stays behind: moving
+     * it would put it in the bin there.
+     */
+    private List<NativeBridge.Note> toMove(JSONObject profile, List<NativeBridge.Note> rows, String from) throws Exception {
         int notebooks = NotesMove.notebooks(rows, from);
-        List<String> live = new ArrayList<>();
-        for (NativeBridge.Note n : NotesMove.movable(rows, from)) if (n.status == NativeBridge.Note.LIVE) live.add(n.id);
+        List<NativeBridge.Note> out = NotesMove.movable(rows, from);
+        List<String> live = new ArrayList<>(), bin = new ArrayList<>();
+        for (NativeBridge.Note n : out) (n.status == NativeBridge.Note.LIVE ? live : bin).add(n.id);
         boolean deleted;
-        try { deleted = !lacking(profile, live, List.of(), false).deleted.isEmpty(); }
+        try {
+            deleted = !lacking(profile, live, List.of(), false).deleted.isEmpty();
+            Lacking binned = lacking(profile, bin, List.of(), false);
+            bin.removeAll(binned.deleted);
+            bin.removeAll(binned.absent);
+        }
         catch (IOException | JSONException e) {
             listener.warning("Could not ask the server about the notes: " + e.getMessage(), e);
             if (e instanceof JSONException || e instanceof FlooxApi.HttpStatus h && (h.status == 400 || h.status == 404 || h.status == 501))
@@ -302,6 +312,8 @@ public final class PairingMachine {
             throw new NotesWouldHide(notebooks, true, "Your server did not answer. Nothing was changed. Try again.");
         }
         if (deleted) throw new NotesWouldHide(notebooks, false, "Some of these notes were deleted in Floox. Moving them would delete them on this tablet too, so none were moved.");
+        out.removeIf(n -> bin.contains(n.id));
+        return out;
     }
 
     /** Tries a change that matches no note, before anything on the tablet changes. */
@@ -324,8 +336,7 @@ public final class PairingMachine {
         String from = NotesMove.owner(rows, movableOwners(s), uid);
         if (from != null) {
             requireWritable(rows, from);
-            requireNotDeleted(profile, rows, from);
-            move = NotesMove.add(move, rows, from, uid);
+            move = NotesMove.add(move, toMove(profile, rows, from), from, uid);
         } else if (move == null || NotesMove.left(rows, move, uid).isEmpty()) return;
         move.remove("uploaded");
         s.put("move", move).put("op", new JSONObject().put("kind", PAIR).put("step", PairStep.RELEASE_NOTES.ordinal()).put("move", true));
@@ -413,8 +424,7 @@ public final class PairingMachine {
         JSONObject move = s == null ? null : s.optJSONObject("move"); // an earlier pairing's undo list
         boolean moving = choice == Notes.MOVE && !owner.equals(uid);
         if (moving) {
-            requireNotDeleted(profile, rows, owner);
-            move = NotesMove.add(move, rows, owner, uid);
+            move = NotesMove.add(move, toMove(profile, rows, owner), owner, uid);
         } else if (move != null) NotesMove.via(move, uid);
 
         // An earlier pairing's baseline is the tablet before any Floox change: keep it.
@@ -671,7 +681,7 @@ public final class PairingMachine {
             bestEffort("sign out", nativeIO::logout);
             if (nativeIO.account().loggedIn) throw new IOException("BOOX did not sign out, so your notes were not moved yet. Continue to try again.");
         }
-        try { nativeIO.reassignNotes(NotesMove.ids(move), move.getString("from"), NotesMove.SIGNED_OUT); }
+        try { nativeIO.reassignNotes(NotesMove.now(move), move.getString("from"), NotesMove.SIGNED_OUT); }
         catch (Exception e) { throw notesTrouble(e); }
     }
 

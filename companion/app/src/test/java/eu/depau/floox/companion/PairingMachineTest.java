@@ -599,6 +599,37 @@ public class PairingMachineTest {
         assertEquals(ORIGINAL, owners(w));
     }
 
+    /** Moving it would put Floox's live copy in the bin too. */
+    @Test
+    public void binnedNoteThatIsLiveInFlooxStaysBehind() throws Exception {
+        World w = withNotes(true);
+        w.floox.live.add("bin");
+        w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+        Map<String, String> expected = new TreeMap<>(MOVED);
+        expected.put("bin", ONYX_UID);
+        assertEquals(expected, owners(w));
+        assertFalse(NotesMove.ids(w.store.read(PairingMachine.STATE).getJSONObject("move")).contains("bin"));
+        assertEquals(0, w.machine().status().hiddenNotebooks);
+        w.machine().unpair();
+        assertBaseline(w);
+        assertEquals(ORIGINAL, owners(w));
+
+        w = withNotes(true);
+        w.floox.deleted.add("bin"); // in both bins: moves, and blocks nothing
+        w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+        assertMoved(w);
+
+        // Live on a second server: stays with the first one's account, and still goes back when unpairing.
+        w.floox.uid = "dddddddddddddddddddddddd";
+        w.floox.deleted.clear();
+        w.floox.live.add("bin");
+        w.machine().pair("http://second.test", "WXYZ7892", Notes.MOVE);
+        assertEquals(FLOOX_UID, w.tablet.ownerOf("bin"));
+        assertEquals("dddddddddddddddddddddddd", w.tablet.ownerOf("note1"));
+        w.machine().unpair();
+        assertEquals(ORIGINAL, owners(w));
+    }
+
     @Test
     public void anythingWrongBeforeTheFirstChangeMovesNothing() throws Exception {
         for (int status : new int[]{404, 501}) {

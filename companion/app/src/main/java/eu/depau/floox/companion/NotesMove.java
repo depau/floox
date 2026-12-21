@@ -7,8 +7,8 @@ import org.json.JSONObject;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,7 +20,8 @@ import java.util.TreeMap;
  * {@link #SIGNED_OUT} and signs in. Only the owner ever changes.
  *
  * <p>The undo list, saved before the first change:
- * {"from": account being moved, "ids": {id: owner before any move}, "via": [owners given by moves]}.
+ * {"from": account being moved, "now": [IDs of this move], "ids": {id: owner before any move},
+ * "via": [owners given by moves]}.
  * It outlives a move to a second server, so unpairing still finds the first owner.
  */
 final class NotesMove {
@@ -61,12 +62,16 @@ final class NotesMove {
         return out;
     }
 
-    /** Adds the notes of {@code from} to an undo list (null for a new one); an earlier entry keeps its first owner. */
-    static JSONObject add(JSONObject move, List<NativeBridge.Note> rows, String from, String to) throws JSONException {
+    /** Starts a move of these notes, all owned by {@code from}, on an undo list (null for a new one); an earlier entry keeps its first owner. */
+    static JSONObject add(JSONObject move, List<NativeBridge.Note> notes, String from, String to) throws JSONException {
         if (move == null) move = new JSONObject().put("ids", new JSONObject()).put("via", new JSONArray().put(SIGNED_OUT));
         JSONObject ids = move.getJSONObject("ids");
-        for (NativeBridge.Note n : movable(rows, from)) if (!ids.has(n.id)) ids.put(n.id, from);
-        move.put("from", from);
+        JSONArray now = new JSONArray();
+        for (NativeBridge.Note n : notes) {
+            now.put(n.id);
+            if (!ids.has(n.id)) ids.put(n.id, from);
+        }
+        move.put("from", from).put("now", now);
         via(move, to);
         return move;
     }
@@ -77,10 +82,14 @@ final class NotesMove {
     }
 
     /** The owners our own changes, or the sign-ins after them, gave the listed notes. */
-    static Set<String> owners(JSONObject move) throws JSONException {
-        Set<String> out = new HashSet<>();
-        JSONArray via = move.getJSONArray("via");
-        for (int i = 0; i < via.length(); i++) out.add(via.getString(i));
+    static Set<String> owners(JSONObject move) throws JSONException { return strings(move.getJSONArray("via")); }
+
+    /** The notes that change owner in the current move. */
+    static Set<String> now(JSONObject move) throws JSONException { return strings(move.getJSONArray("now")); }
+
+    private static Set<String> strings(JSONArray from) throws JSONException {
+        Set<String> out = new LinkedHashSet<>();
+        for (int i = 0; i < from.length(); i++) out.add(from.getString(i));
         return out;
     }
 
@@ -94,10 +103,11 @@ final class NotesMove {
     /** The listed notes that the Floox account {@code uid} has not taken over. */
     static List<NativeBridge.Note> left(List<NativeBridge.Note> rows, JSONObject move, String uid) throws JSONException {
         JSONObject ids = move.getJSONObject("ids");
+        Set<String> now = now(move);
         String from = move.getString("from");
         List<NativeBridge.Note> out = new ArrayList<>();
         for (NativeBridge.Note n : rows)
-            if (ids.has(n.id) && !n.owner.equals(uid) && (n.owner.equals(SIGNED_OUT) || n.owner.equals(from))) out.add(n);
+            if (!n.owner.equals(uid) && (n.owner.equals(SIGNED_OUT) && ids.has(n.id) || n.owner.equals(from) && now.contains(n.id))) out.add(n);
         return out;
     }
 
