@@ -480,6 +480,14 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
   - UI mockups on the design canvas first (Pair, Paired, Needs attention), in the e-ink style of
     the Store banners; the app lives in `companion/` in this repository so Floox serves the
     matching APK.
+- **2026-12-21, after the mockups (approved):**
+  - unpair removes Floox's server entry, plus PowerSync or Alexandria leftovers only where they
+    would get in the way; other servers' entries stay;
+  - ADB setup shows its warnings on the web page beforehand and pairs straight away, without
+    showing or confirming the code; the tablet only asks to confirm switching away from an Onyx
+    account when one is signed in. Other apps must not be able to trigger that path;
+  - the app keeps its saved pairing encrypted with the Android Keystore;
+  - unfreezing on BOOX: Apps tab of the Home screen, snowflake icon at the top right.
 
 ### Optional, small, later
 
