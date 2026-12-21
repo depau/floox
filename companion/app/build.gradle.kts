@@ -8,15 +8,29 @@ android {
         applicationId = "eu.depau.floox.companion"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // Set by CI from .github/scripts/version.sh.
+        versionCode = System.getenv("FLOOX_VERSION_CODE")?.toInt() ?: 1
+        versionName = System.getenv("FLOOX_VERSION") ?: "0.1.0"
     }
 
-    // Debug signing only, as decided 2026-12-21: the release keystore lives
-    // outside the repository and is configured by the owner when needed.
+    // The release key lives outside the repository: CI decodes it from its secrets. Without
+    // COMPANION_KEYSTORE_FILE the release APK is left unsigned.
+    signingConfigs {
+        System.getenv("COMPANION_KEYSTORE_FILE")?.let { store ->
+            create("release") {
+                storeFile = file(store)
+                storePassword = System.getenv("COMPANION_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("COMPANION_KEY_ALIAS")
+                keyPassword = System.getenv("COMPANION_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
-        getByName("debug") { }
-        getByName("release") { isMinifyEnabled = false }
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     compileOptions {

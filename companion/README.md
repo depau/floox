@@ -16,8 +16,21 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-The APK is `app/build/outputs/apk/debug/app-debug.apk`. Builds are signed with the
-debug key for now.
+The APK is `app/build/outputs/apk/debug/app-debug.apk`. `FLOOX_VERSION` and
+`FLOOX_VERSION_CODE` set its versionName and versionCode (default `0.1.0` and 1).
+
+## Releases
+
+CI publishes the APK as `floox-companion.apk` on GitHub: every push to `main` replaces the
+`nightly` prerelease, and each `vYY.M.N` tag (on the commit of a nightly that passed CI)
+gets its own release. Floox links to the matching one: nightly images to the nightly,
+release images to their version.
+
+Published APKs are signed with the release key, which CI takes from the repository secrets
+`COMPANION_KEYSTORE` (the keystore, base64), `COMPANION_KEYSTORE_PASSWORD`,
+`COMPANION_KEY_ALIAS` and `COMPANION_KEY_PASSWORD`. Without them CI builds a debug-signed
+APK and publishes nothing. Locally, `COMPANION_KEYSTORE_FILE` (a path) and the same three
+passwords sign `./gradlew :app:assembleRelease`; without them it builds unsigned.
 
 ## Install and pair over ADB
 
