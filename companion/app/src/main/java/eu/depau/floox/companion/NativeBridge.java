@@ -2,6 +2,9 @@ package eu.depau.floox.companion;
 
 import org.json.JSONObject;
 
+import java.util.Collection;
+import java.util.List;
+
 /**
  * The tablet's native sync stack as the pairing state machine sees it. The
  * Android implementation talks to onyx_device_service and ksync; tests use a fake.
@@ -19,11 +22,23 @@ public interface NativeBridge {
     /** The signed-in native account. */
     Account account() throws Exception;
 
+    /** Every row of the Notes app's list, without titles. Fails when this firmware doesn't share it. */
+    List<Note> notes() throws Exception;
+
     /**
-     * The uid of the BOOX account that owns the notebooks on this tablet, whoever is signed in,
-     * or null when none has any. BOOX shows only the signed-in account's notes.
+     * Changes the owner of those of the given notes, and of their tags, that belong to {@code from}
+     * right now, then checks that none is left. Changes nothing else.
      */
-    String notesAccount() throws Exception;
+    void reassignNotes(Collection<String> ids, String from, String to) throws Exception;
+
+    /** The notebook's files that ksync uploads, see {@link NotesMove#files}. */
+    List<String> noteFiles(String notebook) throws Exception;
+
+    /**
+     * For when {@link #notes} fails: the account with the most notebooks that ksync has synced, or
+     * null. Its files stay behind when notes change owner.
+     */
+    String notesAccountByFiles() throws Exception;
 
     /** The /sdcard/onyx_test_server marker bytes, or null when the file is absent. */
     byte[] readMarker() throws Exception;
@@ -51,6 +66,30 @@ public interface NativeBridge {
     String androidId();
 
     String model();
+
+    default void sleep(long ms) throws InterruptedException { Thread.sleep(ms); }
+
+    /** A row of the Notes app's list: a notebook or a folder. */
+    final class Note {
+        /** Values of {@link #status}. */
+        static final int BIN = 0, LIVE = 1, PURGED = 2;
+        /** Values of {@link #type}. */
+        static final int FOLDER = 0, NOTEBOOK = 1;
+        public final String id, owner;
+        public final int type, status;
+        /** The user left sync on for it. */
+        public final boolean synced;
+
+        public Note(String id, String owner, int type, int status, boolean synced) {
+            this.id = id;
+            this.owner = owner == null ? "" : owner;
+            this.type = type;
+            this.status = status;
+            this.synced = synced;
+        }
+
+        boolean isNotebook() { return type == NOTEBOOK && status == LIVE; }
+    }
 
     final class Account {
         public static final Account SIGNED_OUT = new Account(false, null, null);

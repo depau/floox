@@ -2,6 +2,7 @@
 package eu.depau.floox.companion;
 
 import android.content.ComponentName;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
@@ -31,6 +32,9 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
@@ -39,6 +43,8 @@ import java.util.concurrent.TimeUnit;
 final class AndroidNativeBridge implements NativeBridge {
     static final String KSYNC = "com.onyx.android.ksync";
     static final Uri ACCOUNTS = Uri.parse("content://com.onyx.account.database.ContentProvider.KSyncAccountContentProvider/OnyxAccountModel");
+    static final Uri NOTES = Uri.parse("content://com.onyx.android.sdk.note.ContentProvider/NoteModel"),
+            TAGS = Uri.parse("content://com.onyx.android.sdk.note.ContentProvider/TagModel");
     private static final int MARKER_LIMIT = 1 << 20;
     private final Context context;
 
@@ -105,10 +111,57 @@ final class AndroidNativeBridge implements NativeBridge {
         }
     }
 
+    private Cursor query(Uri table, String[] columns, String where, String[] args) throws IOException {
+        Cursor c = context.getContentResolver().query(table, columns, where, args, null);
+        if (c == null) throw new IOException("BOOX Notes does not share its list");
+        return c;
+    }
+
     @Override
-    public String notesAccount() throws Exception {
+    public List<Note> notes() throws Exception {
+        List<Note> notes = new ArrayList<>();
+        try (Cursor c = query(NOTES, new String[]{"uniqueId", "userId", "type", "status", "noteSyncStatus"}, null, null)) {
+            while (c.moveToNext()) {
+                if (c.isNull(0)) continue;
+                // BOOX reads an empty status or sync flag as 1.
+                notes.add(new Note(c.getString(0), c.getString(1), c.getInt(2), c.isNull(3) ? Note.LIVE : c.getInt(3), c.isNull(4) || c.getInt(4) == 1));
+            }
+        }
+        return notes;
+    }
+
+    @Override
+    public void reassignNotes(Collection<String> ids, String from, String to) throws Exception {
+        List<String> all = new ArrayList<>(ids);
+        for (int i = 0; i < all.size(); i += 100) { // SQLite limits the arguments of a statement
+            List<String> args = new ArrayList<>(all.subList(i, Math.min(all.size(), i + 100)));
+            String in = " IN (" + String.join(",", Collections.nCopies(args.size(), "?")) + ")";
+            args.add(0, from);
+            changeOwner(NOTES, "userId=? AND uniqueId" + in, args.toArray(new String[0]), to);
+            changeOwner(TAGS, "userId=? AND documentId" + in, args.toArray(new String[0]), to);
+        }
+    }
+
+    private void changeOwner(Uri table, String where, String[] args, String to) throws IOException {
+        ContentValues owner = new ContentValues();
+        owner.put("userId", to);
+        context.getContentResolver().update(table, owner, where, args);
+        try (Cursor c = query(table, new String[]{"uniqueId"}, where, args)) {
+            if (c.getCount() != 0) throw new IOException("BOOX Notes did not change the owner");
+        }
+    }
+
+    private static File ksyncFiles() throws IOException {
         if (!Environment.isExternalStorageManager()) throw new StorageAccessRequired();
-        return PairingMachine.notesAccount(new File(Environment.getExternalStorageDirectory(), ".ksync/couch").list());
+        return new File(Environment.getExternalStorageDirectory(), ".ksync");
+    }
+
+    @Override
+    public List<String> noteFiles(String notebook) throws Exception { return NotesMove.files(ksyncFiles(), notebook); }
+
+    @Override
+    public String notesAccountByFiles() throws Exception {
+        return PairingMachine.notesAccount(new File(ksyncFiles(), "couch").list());
     }
 
     private File marker() throws IOException {

@@ -56,6 +56,19 @@ Take the app off BOOX's freeze list: on the Home screen open the Apps tab, tap t
 snowflake icon at the top right, and remove Floox Companion. The app shows a warning
 while it is on the list.
 
+## Notes of another account
+
+BOOX shows only the notes of the account in use. When the tablet's notes belong to another
+account than the Floox user's, the app asks before pairing:
+
+- **Move notes** gives them to the Floox account and shows the upload on the status page.
+  Nothing is deleted, but the old account no longer has them on this tablet. Unpairing gives
+  them back.
+- **Keep them hidden** leaves them as they are. "Move notes" on the status page moves them later.
+
+Notes that were deleted in Floox can't be moved, since syncing would delete them on the tablet
+too. Servers and BOOX firmware that don't support moving only offer to hide the notes.
+
 ## Unpairing
 
 Unpairing returns the tablet to the BOOX server it used before pairing. It removes Floox's

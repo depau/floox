@@ -2,6 +2,7 @@
 package eu.depau.floox.companion;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -41,9 +43,14 @@ public final class PairingMachine {
     static final String NOTES = "key_enable_sync_note_data", READER = "key_enable_sync_reader_data";
     static final String PAIR = "pair", UNPAIR = "unpair";
 
-    enum PairStep { FLAGS_OFF, CLUSTER_MAP, MARKER, REFRESH, SELECT, SIGN_IN, FLAGS_ON, LIBRARY_RESTART }
+    /** What to do with notes of another account than the Floox user's, which BOOX would hide. */
+    public enum Notes { ASK, MOVE, HIDE }
 
-    enum UnpairStep { FLAGS_OFF, SIGN_OUT, SELECT_BASELINE, CLUSTER_MAP, MARKER, REFRESH, CLUSTER_MAP_AGAIN, FLAGS_RESTORE }
+    // Stored by number. An operation saved by a version without the notes steps resumes one or two
+    // steps early, which is harmless: every step checks the live state.
+    enum PairStep { FLAGS_OFF, CLUSTER_MAP, MARKER, REFRESH, SELECT, RELEASE_NOTES, SIGN_IN, FLAGS_ON, LIBRARY_RESTART, CONFIRM_NOTES }
+
+    enum UnpairStep { FLAGS_OFF, SIGN_OUT, RETURN_NOTES, SELECT_BASELINE, CLUSTER_MAP, MARKER, REFRESH, CLUSTER_MAP_AGAIN, FLAGS_RESTORE }
 
     public interface Listener {
         default void step(String operation, String step) {}
@@ -58,10 +65,29 @@ public final class PairingMachine {
 
     /**
      * The tablet's notes belong to another BOOX account than the one the Floox user has, so BOOX
-     * would hide them after pairing. Nothing has changed yet and the code is still good.
+     * would hide them after pairing. Nothing on the tablet has changed yet, and pairing again with
+     * the same code and another {@link Notes} choice goes on.
      */
     public static final class NotesWouldHide extends IOException {
-        NotesWouldHide() { super("Notes on this tablet belong to another account."); }
+        /** How many notebooks, or -1 when unknown. */
+        public final int notebooks;
+        public final boolean canMove;
+        /** Why a move the user asked for did not start, else null. */
+        public final String problem;
+
+        NotesWouldHide(int notebooks, boolean canMove, String problem) {
+            super(problem == null ? "Notes on this tablet belong to another account." : problem);
+            this.notebooks = notebooks;
+            this.canMove = canMove;
+            this.problem = problem;
+        }
+    }
+
+    /** Unpaired, but moved notes still belong to the Floox account; {@link #unpair} tries again. */
+    public static final class NotesNotReturned extends IOException {
+        NotesNotReturned() {
+            super("This tablet is unpaired, but your notes are not back in their old account yet. They are still on this tablet. Open the Notes app once, then try again.");
+        }
     }
 
     public static final class Status {
@@ -87,12 +113,26 @@ public final class PairingMachine {
         /** This tablet's model (Build.MODEL). */
         public String model;
         public boolean markerReadable = true;
+        /** Unpairing gives notes back to the account they came from. */
+        public boolean notesMoved;
+        /** Notebooks on this tablet that BOOX hides and {@link #moveNotes} can move. */
+        public int hiddenNotebooks;
+        /** Moved notebooks that sync, how many of them the server has, and whether all was confirmed. */
+        public int movedNotebooks, uploadedNotebooks;
+        public boolean notesUploaded, notesUploading;
+        /** Moved notebooks that won't upload because their sync is off. */
+        public int unsyncedNotebooks;
+        /** Unpaired with moved notes still to give back, see {@link NotesNotReturned}. */
+        public boolean notesToReturn;
     }
 
     private final NativeBridge nativeIO;
     private final StateStore store;
     private final FlooxApi api;
     private Listener listener = new Listener() {};
+    /** The last redeemed code's reply, until it is saved: the user may still have to choose about the notes. */
+    private JSONObject enrolled;
+    private String enrolledDigest;
 
     public PairingMachine(NativeBridge nativeIO, StateStore store, FlooxApi api) {
         this.nativeIO = nativeIO;
@@ -130,7 +170,178 @@ public final class PairingMachine {
             try { st.removed = api.status(st.server, profile.getString("companionToken")) == 401; }
             catch (Exception e) { st.serverUnreachable = true; }
         }
+        st.notesMoved = s != null && s.has("move");
+        st.notesToReturn = s != null && op == null && profile == null && s.has("move");
+        if (st.paired && !st.removed && !st.serverUnreachable) {
+            try { notesStatus(st, s, profile); }
+            catch (Exception e) { listener.warning("Could not check the notes: " + e.getMessage(), e); }
+        }
         return st;
+    }
+
+    private void notesStatus(Status st, JSONObject s, JSONObject profile) throws Exception {
+        List<NativeBridge.Note> rows = nativeIO.notes();
+        JSONObject move = s.optJSONObject("move");
+        String uid = profile.getString("nativeUid"), hidden = NotesMove.owner(rows, movableOwners(s), uid);
+        int count = hidden == null ? 0 : NotesMove.notebooks(rows, hidden);
+        Set<String> pending = new HashSet<>(); // notebooks the server doesn't have in full
+        if (move != null) {
+            for (NativeBridge.Note n : NotesMove.left(rows, move, uid)) {
+                if (!n.isNotebook()) continue;
+                if (n.owner.equals(NotesMove.SIGNED_OUT)) count++;
+                if (n.synced) pending.add(n.id);
+            }
+        }
+        if (count > 0) {
+            try {
+                api.notes(st.server, profile.getString("companionToken"), new JSONObject());
+                st.hiddenNotebooks = count;
+            } catch (FlooxApi.HttpStatus e) { /* this server can't take notes */ }
+        }
+        if (move == null) return;
+
+        JSONObject saved = move.getJSONObject("ids");
+        Set<String> notebooks = new LinkedHashSet<>();
+        List<String> ids = new ArrayList<>(), files = new ArrayList<>();
+        int unsynced = 0;
+        for (NativeBridge.Note n : rows) {
+            if (!saved.has(n.id) || !n.owner.equals(uid) || n.status != NativeBridge.Note.LIVE) continue;
+            if (n.synced) {
+                ids.add(n.id);
+                if (n.isNotebook()) notebooks.add(n.id);
+            } else if (n.isNotebook()) unsynced++;
+        }
+        st.unsyncedNotebooks = unsynced;
+        if (move.has("uploaded")) { // later edits are ordinary syncing
+            st.movedNotebooks = st.uploadedNotebooks = move.getInt("uploaded");
+            st.notesUploaded = true;
+            return;
+        }
+        st.notesUploading = true;
+        for (String id : notebooks) files.addAll(nativeIO.noteFiles(id));
+        Lacking lacking = lacking(profile, ids, files, false);
+        // Deleted on another tablet since: BOOX will delete them here too.
+        ids.removeAll(lacking.deleted);
+        notebooks.removeAll(lacking.deleted);
+        for (String id : lacking.absent) if (notebooks.contains(id)) pending.add(id);
+        for (String file : lacking.missing) {
+            String id = file.substring(0, file.indexOf('/'));
+            if (notebooks.contains(id)) pending.add(id);
+        }
+        boolean all = pending.isEmpty() && lacking.absent.isEmpty() && lacking(profile, ids, List.of(), true).none();
+        if (all) {
+            store.write(STATE, s.put("move", move.put("uploaded", notebooks.size())));
+            st.notesUploaded = true;
+            st.notesUploading = false;
+        }
+        notebooks.addAll(pending);
+        st.movedNotebooks = notebooks.size();
+        st.uploadedNotebooks = notebooks.size() - pending.size();
+    }
+
+    /** What the account lacks of some notes. */
+    private static final class Lacking {
+        final Set<String> deleted = new HashSet<>(), absent = new HashSet<>(), missing = new HashSet<>();
+
+        boolean none() { return deleted.isEmpty() && absent.isEmpty() && missing.isEmpty(); }
+    }
+
+    private Lacking lacking(JSONObject profile, List<String> ids, List<String> files, boolean finish) throws Exception {
+        Lacking out = new Lacking();
+        for (String kind : new String[]{"ids", "files"}) {
+            List<String> all = kind.equals("ids") ? ids : files;
+            for (int i = 0; i < all.size(); ) {
+                // The server takes 400 entries and 64 KiB per request.
+                JSONArray batch = new JSONArray();
+                for (int size = 0; i < all.size() && batch.length() < 400; i++) {
+                    size += JSONObject.quote(all.get(i)).getBytes(StandardCharsets.UTF_8).length + 1;
+                    if (size > 60000 && batch.length() > 0) break;
+                    batch.put(all.get(i));
+                }
+                JSONObject reply = api.notes(profile.getString("serverURL"), profile.getString("companionToken"),
+                        new JSONObject().put(kind, batch).put("finish", finish));
+                addAll(out.deleted, reply.getJSONArray("deleted"));
+                addAll(out.absent, reply.getJSONArray("absent"));
+                addAll(out.missing, reply.getJSONArray("missing"));
+            }
+        }
+        return out;
+    }
+
+    private static void addAll(Set<String> to, JSONArray from) throws JSONException {
+        for (int i = 0; i < from.length(); i++) to.add(from.getString(i));
+    }
+
+    /**
+     * The accounts whose notes a move may take: the one signed in before pairing and those of
+     * earlier moves. Empty when neither is known, which allows any.
+     */
+    private static Set<String> movableOwners(JSONObject s) throws Exception {
+        Set<String> out = new HashSet<>();
+        JSONObject baseline = s == null ? null : s.optJSONObject("baseline"), move = s == null ? null : s.optJSONObject("move");
+        if (baseline != null && baseline.has("uid")) out.add(baseline.getString("uid"));
+        if (move != null) {
+            out.addAll(NotesMove.owners(move));
+            out.add(move.getString("from"));
+            out.remove(NotesMove.SIGNED_OUT);
+        }
+        return out;
+    }
+
+    /** Syncing a note the account has deleted would delete it here too, so then nothing moves. */
+    private void requireNotDeleted(JSONObject profile, List<NativeBridge.Note> rows, String from) throws Exception {
+        int notebooks = NotesMove.notebooks(rows, from);
+        List<String> live = new ArrayList<>();
+        for (NativeBridge.Note n : NotesMove.movable(rows, from)) if (n.status == NativeBridge.Note.LIVE) live.add(n.id);
+        boolean deleted;
+        try { deleted = !lacking(profile, live, List.of(), false).deleted.isEmpty(); }
+        catch (IOException | JSONException e) {
+            listener.warning("Could not ask the server about the notes: " + e.getMessage(), e);
+            if (e instanceof JSONException || e instanceof FlooxApi.HttpStatus h && (h.status == 400 || h.status == 404 || h.status == 501))
+                throw new NotesWouldHide(notebooks, false, "This Floox server can’t take these notes.");
+            throw new NotesWouldHide(notebooks, true, "Your server did not answer. Nothing was changed. Try again.");
+        }
+        if (deleted) throw new NotesWouldHide(notebooks, false, "Some of these notes were deleted in Floox. Moving them would delete them on this tablet too, so none were moved.");
+    }
+
+    /** Tries a change that matches no note, before anything on the tablet changes. */
+    private void requireWritable(List<NativeBridge.Note> rows, String from) throws NotesWouldHide {
+        try { nativeIO.reassignNotes(List.of("-"), from, from); }
+        catch (Exception e) {
+            listener.warning("Notes can't be changed: " + e.getMessage(), e);
+            throw new NotesWouldHide(NotesMove.notebooks(rows, from), false, NOT_ALLOWED);
+        }
+    }
+
+    /** Moves the hidden notes of a paired tablet to the Floox account, or the ones an earlier move left over. */
+    public void moveNotes() throws Exception {
+        JSONObject s = store.read(STATE);
+        if (s == null || s.has("op") || !s.has("profile")) throw new IOException("Pair this tablet first.");
+        JSONObject profile = s.getJSONObject("profile"), move = s.optJSONObject("move");
+        String uid = profile.getString("nativeUid");
+        List<NativeBridge.Note> rows = notes();
+        if (rows == null) throw new NotesWouldHide(-1, false, NOT_ALLOWED);
+        String from = NotesMove.owner(rows, movableOwners(s), uid);
+        if (from != null) {
+            requireWritable(rows, from);
+            requireNotDeleted(profile, rows, from);
+            move = NotesMove.add(move, rows, from, uid);
+        } else if (move == null || NotesMove.left(rows, move, uid).isEmpty()) return;
+        move.remove("uploaded");
+        s.put("move", move).put("op", new JSONObject().put("kind", PAIR).put("step", PairStep.RELEASE_NOTES.ordinal()).put("move", true));
+        store.write(STATE, s);
+        runPair(s);
+    }
+
+    private static final String NOT_ALLOWED = "BOOX does not let Floox Companion change these notes.";
+
+    /** The Notes app's list, or null when this firmware doesn't share it. */
+    private List<NativeBridge.Note> notes() {
+        try { return nativeIO.notes(); }
+        catch (Exception e) {
+            listener.warning("Could not list the notes: " + e.getMessage(), e);
+            return null;
+        }
     }
 
     private static String optText(JSONObject o, String key) {
@@ -154,49 +365,82 @@ public final class PairingMachine {
 
     /**
      * Enrolls with Floox using a single-use code, then switches ksync to it. Throws
-     * {@link NotesWouldHide} before any change unless hideNotes accepts that.
+     * {@link NotesWouldHide} before any change unless {@code choice} settles that.
      */
-    public void pair(String server, String code, boolean hideNotes) throws Exception {
+    public void pair(String server, String code, Notes choice) throws Exception {
         PairingRequest req = PairingRequest.of(server, code);
         JSONObject s = store.read(STATE);
         if (s != null && s.has("op") && UNPAIR.equals(s.getJSONObject("op").getString("kind"))) {
             runUnpair(s);
             s = null;
         }
-        // A consumed or ambiguously consumed code is never redeemed twice.
-        String digest = sha256(req.server + "\n" + req.code);
-        JSONObject guard = store.read(REDEEM);
-        if (guard != null && digest.equals(guard.optString("digest"))) throw new FreshCodeRequired();
-        store.write(REDEEM, new JSONObject().put("digest", digest));
-
-        String deviceId = nativeIO.read(SYSTEM).optString("deviceUniqueId", "");
-        if (deviceId.isEmpty()) deviceId = nativeIO.androidId();
-        if (deviceId == null || deviceId.isEmpty()) throw new IOException("this tablet has no device identity");
         NativeBridge.Account a = nativeIO.account();
         // Floox adopts this identity when the user has none yet, which keeps the tablet's notes
         // visible: the signed-in account's, else that of the account the notes came from.
-        String nativeUid = hideNotes ? null : a.loggedIn ? a.uid : nativeIO.notesAccount();
-        if (nativeUid == null || !nativeUid.matches("[0-9a-f]{24}")) nativeUid = "";
-        JSONObject body = new JSONObject().put("code", req.code).put("installationId", installationId())
-                .put("nativeDeviceId", deviceId).put("model", nativeIO.model() == null ? "" : nativeIO.model())
-                .put("nativeUid", nativeUid).put("preserveNativeIdentity", !nativeUid.isEmpty());
-        JSONObject reply;
-        try { reply = api.enroll(req.server, body); }
-        catch (FlooxApi.HttpStatus e) {
-            if (e.status != 409 || nativeUid.isEmpty()) throw e;
-            store.delete(REDEEM); // a refused identity leaves the code unused
-            throw new NotesWouldHide();
+        List<NativeBridge.Note> rows = choice == Notes.HIDE ? null : notes();
+        String owner = choice == Notes.HIDE ? null : a.loggedIn ? a.uid
+                : rows == null ? nativeIO.notesAccountByFiles() : NotesMove.owner(rows, movableOwners(s), null);
+        if (!NotesMove.account(owner)) owner = "";
+        int notebooks = rows == null ? -1 : NotesMove.notebooks(rows, owner);
+        if (choice == Notes.MOVE) {
+            if (rows == null || owner.isEmpty()) throw new NotesWouldHide(notebooks, false, NOT_ALLOWED);
+            requireWritable(rows, owner);
         }
-        JSONObject profile = EnrollmentProfile.validate(req.server, reply);
+        // A consumed or ambiguously consumed code is never redeemed twice.
+        String digest = sha256(req.server + "\n" + req.code);
+        JSONObject profile = digest.equals(enrolledDigest) ? enrolled : null;
+        // Nothing to hide when the account has no notes here.
+        boolean mayHide = choice == Notes.ASK && !owner.isEmpty() && (rows == null || !NotesMove.movable(rows, owner).isEmpty());
+        if (profile == null) {
+            JSONObject guard = store.read(REDEEM);
+            if (guard != null && digest.equals(guard.optString("digest"))) throw new FreshCodeRequired();
+            store.write(REDEEM, new JSONObject().put("digest", digest));
+            try { profile = enroll(req, choice == Notes.ASK ? owner : ""); }
+            catch (FlooxApi.HttpStatus e) {
+                if (e.status != 409 || choice != Notes.ASK || owner.isEmpty()) throw e;
+                store.delete(REDEEM); // a refused identity leaves the code unused
+                if (mayHide) throw new NotesWouldHide(notebooks, e.canMoveNotes && rows != null, null);
+                pair(server, code, Notes.HIDE);
+                return;
+            }
+            enrolled = profile;
+            enrolledDigest = digest;
+        } else if (mayHide && !owner.equals(profile.getString("nativeUid"))) {
+            throw new NotesWouldHide(notebooks, rows != null, null);
+        }
+
+        String uid = profile.getString("nativeUid");
+        JSONObject move = s == null ? null : s.optJSONObject("move"); // an earlier pairing's undo list
+        boolean moving = choice == Notes.MOVE && !owner.equals(uid);
+        if (moving) {
+            requireNotDeleted(profile, rows, owner);
+            move = NotesMove.add(move, rows, owner, uid);
+        } else if (move != null) NotesMove.via(move, uid);
 
         // An earlier pairing's baseline is the tablet before any Floox change: keep it.
         JSONObject baseline = s == null ? null : s.optJSONObject("baseline");
-        if (baseline == null) baseline = captureBaseline(profile);
+        if (baseline == null) baseline = captureBaseline(profile, a);
         JSONObject next = new JSONObject().put("profile", profile).put("baseline", baseline)
-                .put("op", new JSONObject().put("kind", PAIR).put("step", 0));
+                .put("op", new JSONObject().put("kind", PAIR).put("step", 0).put("move", moving));
+        if (move != null) {
+            move.remove("uploaded");
+            next.put("move", move);
+        }
         store.write(STATE, next);
         store.delete(REDEEM);
+        enrolled = null;
+        enrolledDigest = null;
         runPair(next);
+    }
+
+    private JSONObject enroll(PairingRequest req, String nativeUid) throws Exception {
+        String deviceId = nativeIO.read(SYSTEM).optString("deviceUniqueId", "");
+        if (deviceId.isEmpty()) deviceId = nativeIO.androidId();
+        if (deviceId == null || deviceId.isEmpty()) throw new IOException("this tablet has no device identity");
+        JSONObject body = new JSONObject().put("code", req.code).put("installationId", installationId())
+                .put("nativeDeviceId", deviceId).put("model", nativeIO.model() == null ? "" : nativeIO.model())
+                .put("nativeUid", nativeUid).put("preserveNativeIdentity", !nativeUid.isEmpty());
+        return EnrollmentProfile.validate(req.server, api.enroll(req.server, body));
     }
 
     private static final Pattern NOTEBOOK = Pattern.compile("([0-9a-f]{24})-[0-9a-f]{32}\\.cblite2");
@@ -209,10 +453,7 @@ public final class PairingMachine {
                 Matcher m = NOTEBOOK.matcher(name);
                 if (m.matches()) notebooks.merge(m.group(1), 1, Integer::sum);
             }
-        String best = null;
-        for (Map.Entry<String, Integer> e : notebooks.entrySet())
-            if (best == null || e.getValue() > notebooks.get(best)) best = e.getKey();
-        return best;
+        return NotesMove.most(notebooks);
     }
 
     /** Continues an interrupted pairing or unpairing; does nothing when none is in flight. */
@@ -227,6 +468,12 @@ public final class PairingMachine {
     public void unpair() throws Exception {
         JSONObject s = store.read(STATE);
         JSONObject op = s == null ? null : s.optJSONObject("op");
+        if (s != null && op == null && !s.has("profile")) { // only the notes are left to give back
+            try { returnNotes(s.getJSONObject("move")); }
+            catch (Exception e) { throw notReturned(e); }
+            store.delete(STATE);
+            return;
+        }
         if (op == null || !UNPAIR.equals(op.getString("kind"))) {
             // Fixed once at the start: later steps sign out and switch away from what identifies Floox without saved state.
             JSONObject map = nativeIO.read(CLUSTER);
@@ -329,8 +576,9 @@ public final class PairingMachine {
         }
     }
 
-    private JSONObject captureBaseline(JSONObject profile) throws Exception {
+    private JSONObject captureBaseline(JSONObject profile, NativeBridge.Account a) throws Exception {
         JSONObject b = new JSONObject();
+        if (a.loggedIn && !owned(a.clusterId)) b.put("uid", a.uid);
         JSONObject map = nativeIO.read(CLUSTER);
         String cur = map.optString("curClusterId", "");
         if (!cur.isEmpty() && !owned(cur)) {
@@ -353,9 +601,10 @@ public final class PairingMachine {
         JSONObject profile = s.getJSONObject("profile"), op = s.getJSONObject("op");
         JSONObject cluster = profile.getJSONObject("cluster");
         String id = cluster.getString("clusterId");
+        boolean moving = op.optBoolean("move");
         PairStep[] steps = PairStep.values();
         for (int i = op.getInt("step"); i < steps.length; i++) {
-            listener.step(PAIR, steps[i].name());
+            if (moving || steps[i] != PairStep.RELEASE_NOTES && steps[i] != PairStep.CONFIRM_NOTES) listener.step(PAIR, steps[i].name());
             switch (steps[i]) {
                 case FLAGS_OFF -> setFlags("false", "false");
                 case CLUSTER_MAP -> {
@@ -386,9 +635,14 @@ public final class PairingMachine {
                 case SELECT -> {
                     if (!id.equals(nativeIO.read(CLUSTER).optString("curClusterId"))) nativeIO.switchCluster(id);
                 }
+                case RELEASE_NOTES -> {
+                    if (moving) releaseNotes(s.getJSONObject("move"));
+                }
                 case SIGN_IN -> {
                     // Enrollment issued fresh credentials: an account signed in with older ones is signed out first.
                     if (nativeIO.account().loggedIn) bestEffort("sign out", nativeIO::logout);
+                    // BOOX uploads the notes it takes over right after sign-in, if sync is on by then.
+                    if (s.has("move")) setFlags("true", "false");
                     JSONObject account = profile.getJSONObject("account");
                     nativeIO.login(account.getString("account"), account.getString("code"));
                     if (!accountMatches(profile, nativeIO.account()))
@@ -396,12 +650,58 @@ public final class PairingMachine {
                 }
                 case FLAGS_ON -> setFlags("true", "true");
                 case LIBRARY_RESTART -> bestEffort("restart the Library sync", nativeIO::restartLibraryReplicator);
+                case CONFIRM_NOTES -> {
+                    // Notes still left after a second try are shown by status().
+                    if (moving && !notesTakenOver(s.getJSONObject("move"), profile.getString("nativeUid")) && !op.optBoolean("again")) {
+                        op.put("again", true);
+                        i = PairStep.RELEASE_NOTES.ordinal() - 1;
+                    }
+                }
             }
             op.put("step", i + 1);
             store.write(STATE, s);
         }
         s.remove("op");
         store.write(STATE, s);
+    }
+
+    /** Turns the listed notes into notes made while signed out, which the next sign-in takes over. */
+    private void releaseNotes(JSONObject move) throws Exception {
+        if (nativeIO.account().loggedIn) {
+            bestEffort("sign out", nativeIO::logout);
+            if (nativeIO.account().loggedIn) throw new IOException("BOOX did not sign out, so your notes were not moved yet. Continue to try again.");
+        }
+        try { nativeIO.reassignNotes(NotesMove.ids(move), move.getString("from"), NotesMove.SIGNED_OUT); }
+        catch (Exception e) { throw notesTrouble(e); }
+    }
+
+    /** Waits up to a minute for BOOX to give the listed notes to the Floox account. */
+    private boolean notesTakenOver(JSONObject move, String uid) throws Exception {
+        for (int i = 0; ; i++) {
+            try { if (NotesMove.left(nativeIO.notes(), move, uid).isEmpty()) return true; }
+            catch (Exception e) { throw notesTrouble(e); }
+            if (i == 60) return false;
+            nativeIO.sleep(1000);
+        }
+    }
+
+    private static IOException notesTrouble(Exception e) {
+        return new IOException("The BOOX Notes app did not answer. Your notes are still on this tablet. Open Notes once, then continue here, or unpair to put them back.", e);
+    }
+
+    /** Gives the listed notes that a sign-in took over, or that still wait for one, back to their first owner. */
+    private void returnNotes(JSONObject move) throws Exception {
+        JSONObject ids = move.getJSONObject("ids");
+        Map<String, List<String>> owners = new TreeMap<>();
+        for (String id : NotesMove.ids(move)) owners.computeIfAbsent(ids.getString(id), k -> new ArrayList<>()).add(id);
+        for (Map.Entry<String, List<String>> e : owners.entrySet())
+            for (String now : NotesMove.owners(move))
+                if (!now.equals(e.getKey())) nativeIO.reassignNotes(e.getValue(), now, e.getKey());
+    }
+
+    private NotesNotReturned notReturned(Exception e) {
+        listener.warning("Could not give the notes back: " + e.getMessage(), e);
+        return new NotesNotReturned();
     }
 
     private void runUnpair(JSONObject s) throws Exception {
@@ -415,6 +715,15 @@ public final class PairingMachine {
                     NativeBridge.Account a = nativeIO.account();
                     // Switching servers signs out natively anyway; this only makes it explicit.
                     if (a.loggedIn && owned(a.clusterId)) bestEffort("sign out", nativeIO::logout);
+                }
+                case RETURN_NOTES -> {
+                    // A failure must not block unpairing: the undo list stays for another try.
+                    if (s.has("move")) {
+                        try {
+                            returnNotes(s.getJSONObject("move"));
+                            s.remove("move");
+                        } catch (Exception e) { notReturned(e); }
+                    }
                 }
                 case SELECT_BASELINE -> {
                     JSONObject map = nativeIO.read(CLUSTER);
@@ -441,6 +750,10 @@ public final class PairingMachine {
             }
             op.put("step", i + 1);
             store.write(STATE, s);
+        }
+        if (s.has("move")) {
+            store.write(STATE, new JSONObject().put("move", s.getJSONObject("move")));
+            throw new NotesNotReturned();
         }
         store.delete(STATE);
     }

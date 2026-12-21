@@ -18,7 +18,9 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 /** The HTTP client against a minimal local server (the Android unit-test classpath has no HttpServer). */
 public class HttpFlooxApiTest {
@@ -55,8 +57,14 @@ public class HttpFlooxApiTest {
         if (request[1].equals("/api/v1/boox/enroll") && request[0].equals("POST")) {
             body.set(new String(content));
             boolean ok = new JSONObject(body.get()).getString("code").equals("ABCD2345");
-            status = ok ? 200 : 401;
-            reply = ok ? "{\"version\":1}" : "{\"code\":-1}";
+            boolean another = !new JSONObject(body.get()).optString("nativeUid").isEmpty();
+            status = !ok ? 401 : another ? 409 : 200;
+            reply = !ok ? "{\"code\":-1}" : another ? "{\"error\":\"native_identity_mismatch\",\"canMoveNotes\":true}" : "{\"version\":1}";
+        } else if (request[1].equals("/api/v1/boox/device/notes") && request[0].equals("POST")) {
+            body.set(new String(content));
+            auth.set(headers.get("authorization"));
+            status = "Bearer good".equals(auth.get()) ? 200 : 501;
+            reply = "{\"deleted\":[],\"absent\":[\"n1\"],\"missing\":[]}";
         } else if (request[1].equals("/api/v1/boox/device/status")) {
             auth.set(headers.get("authorization"));
             status = "Bearer good".equals(auth.get()) ? 200 : 401;
@@ -79,6 +87,18 @@ public class HttpFlooxApiTest {
         assertEquals("ABCD2345", new JSONObject(body.get()).getString("code"));
         FlooxApi.HttpStatus refused = assertThrows(FlooxApi.HttpStatus.class, () -> api.enroll(base, new JSONObject().put("code", "WXYZ7892")));
         assertEquals(401, refused.status);
+        assertFalse(refused.canMoveNotes);
+        refused = assertThrows(FlooxApi.HttpStatus.class, () -> api.enroll(base, new JSONObject().put("code", "ABCD2345").put("nativeUid", "a")));
+        assertEquals(409, refused.status);
+        assertTrue(refused.canMoveNotes);
+    }
+
+    @Test
+    public void notesPostsWithTheCompanionToken() throws Exception {
+        FlooxApi api = new FlooxApi.Http();
+        assertEquals("n1", api.notes(base, "good", new JSONObject().put("finish", true)).getJSONArray("absent").getString(0));
+        assertTrue(new JSONObject(body.get()).getBoolean("finish"));
+        assertEquals(501, assertThrows(FlooxApi.HttpStatus.class, () -> api.notes(base, "old", new JSONObject())).status);
     }
 
     @Test

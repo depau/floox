@@ -29,7 +29,12 @@ public final class MainActivity extends Activity {
     private PairingMachine.Status last;
     private CompanionScreen screen;
     private PairingRequest pending;
-    private boolean busy, refreshing, preview, launchWaiting, statusKnown;
+    private boolean busy, refreshing, preview, launchWaiting, statusKnown, resumed, polling;
+    private final Runnable poll = () -> {
+        if (busy || refreshing) return; // that check schedules the next one
+        polling = true;
+        refresh();
+    };
     private volatile boolean stopping;
 
     @Override protected void onCreate(Bundle saved) {
@@ -47,6 +52,7 @@ public final class MainActivity extends Activity {
                 main.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     data.progress = progress(operation, step);
+                    if ("RELEASE_NOTES".equals(step) || "CONFIRM_NOTES".equals(step)) data.moving = true;
                     render();
                 });
             }
@@ -60,7 +66,7 @@ public final class MainActivity extends Activity {
             if (data.page == CompanionScreen.Page.ONYX) {
                 try { pending = PairingRequest.of(data.server, data.code); }
                 catch (Exception e) { data.page = CompanionScreen.Page.PAIR; }
-            } else if (data.page == CompanionScreen.Page.NOTES) data.page = CompanionScreen.Page.PAIR;
+            } else if (data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.MOVE) data.page = CompanionScreen.Page.PAIR;
         } else {
             readLaunch(getIntent());
         }
@@ -83,7 +89,14 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
         if (!preview) refresh();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        resumed = false;
+        main.removeCallbacks(poll);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -98,7 +111,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (busy) return;
-        if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.NOTES
+        if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.MOVE
                 || data.page == CompanionScreen.Page.UNPAIR) cancel();
         else super.onBackPressed();
     }
@@ -158,19 +171,21 @@ public final class MainActivity extends Activity {
         if (last.onyxSignedIn) {
             data.page = CompanionScreen.Page.ONYX;
             render();
-        } else startPair(false);
+        } else startPair(PairingMachine.Notes.ASK);
     }
 
-    private void startPair(boolean hideNotes) {
+    private void startPair(PairingMachine.Notes choice) {
         if (pending == null || busy || preview) return;
         PairingRequest request = pending;
         pending = null;
         data.server = request.server;
         data.code = "";
+        data.paired = false;
+        data.moving = choice == PairingMachine.Notes.MOVE;
         run(false, () -> {
-            try { machine.pair(request.server, request.code, hideNotes); }
+            try { machine.pair(request.server, request.code, choice); }
             catch (PairingMachine.NotesWouldHide e) {
-                main.post(() -> pending = request); // asked again with hideNotes
+                main.post(() -> pending = request); // asked again with the user's choice
                 throw e;
             }
         });
@@ -210,13 +225,21 @@ public final class MainActivity extends Activity {
                 data.page = CompanionScreen.Page.PAIR;
                 if (result != null) {
                     data.error = describe(result);
-                    data.page = result instanceof PairingMachine.NotesWouldHide ? CompanionScreen.Page.NOTES
+                    if (result instanceof PairingMachine.NotesWouldHide n) {
+                        data.askedNotebooks = n.notebooks;
+                        data.notesProblem = n.problem;
+                    }
+                    data.page = result instanceof PairingMachine.NotesWouldHide n && (pending != null || n.canMove)
+                            ? n.canMove ? CompanionScreen.Page.MOVE : CompanionScreen.Page.NOTES
+                            : result instanceof PairingMachine.NotesNotReturned ? CompanionScreen.Page.PAIR
                             : result instanceof PairingMachine.FreshCodeRequired
                             || result instanceof FlooxApi.HttpStatus h && h.status == 401
                             ? CompanionScreen.Page.CODE
                             : result instanceof java.net.ConnectException || result instanceof java.net.UnknownHostException
                             || result instanceof java.net.SocketTimeoutException || result instanceof javax.net.ssl.SSLException
                             ? CompanionScreen.Page.UNREACHABLE : CompanionScreen.Page.ERROR;
+                    // These pages say it themselves.
+                    if (data.page == CompanionScreen.Page.MOVE || data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.PAIR) data.error = null;
                 }
                 refresh();
             });
@@ -234,6 +257,9 @@ public final class MainActivity extends Activity {
     private void refresh() {
         if (busy || refreshing || preview || isDestroyed()) return;
         refreshing = true;
+        main.removeCallbacks(poll);
+        boolean quiet = polling;
+        polling = false;
         data.storageAccess = Environment.isExternalStorageManager();
         worker.execute(() -> {
             Boolean frozen = FreezeCheck.frozen(getPackageName());
@@ -246,6 +272,7 @@ public final class MainActivity extends Activity {
             main.post(() -> {
                 refreshing = false;
                 if (busy || isFinishing() || isDestroyed()) return;
+                String shown = data.page + notesShown();
                 last = result;
                 statusKnown = result != null;
                 rememberFields();
@@ -258,6 +285,15 @@ public final class MainActivity extends Activity {
                 }
                 data.canUnpair = result.canUnpair;
                 data.interrupted = result.operation != null;
+                data.paired = result.paired && pending == null;
+                data.hiddenNotebooks = result.hiddenNotebooks;
+                data.movedNotebooks = result.movedNotebooks;
+                data.uploadedNotebooks = result.uploadedNotebooks;
+                data.unsyncedNotebooks = result.unsyncedNotebooks;
+                data.notesUploaded = result.notesUploaded;
+                data.notesMoved = result.notesMoved;
+                data.notesToReturn = result.notesToReturn;
+                if (result.notesUploading && resumed) main.postDelayed(poll, 30000);
                 data.accountName = result.accountName;
                 data.accountEmail = result.accountEmail;
                 data.tablet = result.tabletName != null ? result.tabletName : result.model == null ? "" : result.model;
@@ -270,7 +306,7 @@ public final class MainActivity extends Activity {
                 data.checked = checked == 0 ? "Not checked yet" : DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(checked));
                 if (launchWaiting) { confirmOnyx(); return; }
                 if (pending != null && !pending.isAutomatic()) { render(); return; }
-                if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.UNPAIR
+                if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.MOVE || data.page == CompanionScreen.Page.UNPAIR
                         || data.page == CompanionScreen.Page.CODE || data.page == CompanionScreen.Page.ERROR
                         || data.page == CompanionScreen.Page.UNREACHABLE && data.error != null) { render(); return; }
                 if (result.removed) {
@@ -283,9 +319,14 @@ public final class MainActivity extends Activity {
                     data.page = CompanionScreen.Page.ERROR;
                     data.error = "The last " + result.operation + " did not finish. Continue, or unpair this tablet.";
                 } else data.page = CompanionScreen.Page.PAIR;
-                render();
+                // No e-ink flash for a repeated check that found nothing new.
+                if (!quiet || !shown.equals(data.page + notesShown())) render();
             });
         });
+    }
+
+    private String notesShown() {
+        return " " + data.hiddenNotebooks + " " + data.movedNotebooks + " " + data.uploadedNotebooks + " " + data.unsyncedNotebooks + " " + data.notesUploaded;
     }
 
     private void rememberFields() {
@@ -302,9 +343,23 @@ public final class MainActivity extends Activity {
     private void render() {
         screen = new CompanionScreen(this, data, new CompanionScreen.Actions() {
             public void connect(String server, String code, boolean acceptedHttp) { MainActivity.this.connect(server, code, acceptedHttp); }
-            public void continuePair() { startPair(data.page == CompanionScreen.Page.NOTES); }
+            public void continuePair() { startPair(PairingMachine.Notes.ASK); }
+            public void askNotes() {
+                data.paired = true;
+                data.askedNotebooks = data.hiddenNotebooks;
+                data.notesProblem = null;
+                data.page = CompanionScreen.Page.MOVE;
+                render();
+            }
+            public void moveNotes() {
+                if (pending != null) { startPair(PairingMachine.Notes.MOVE); return; }
+                data.moving = true;
+                run(false, machine::moveNotes);
+            }
+            public void hideNotes() { startPair(PairingMachine.Notes.HIDE); }
             public void cancel() { MainActivity.this.cancel(); }
             public void check() {
+                data.moving = false;
                 if (last != null && last.operation != null) run(PairingMachine.UNPAIR.equals(last.operation), machine::resume);
                 else { data.error = null; data.page = CompanionScreen.Page.PAIR; refresh(); }
             }
@@ -329,6 +384,7 @@ public final class MainActivity extends Activity {
         return switch (step) {
             case "SIGN_IN" -> 2;
             case "FLAGS_ON", "LIBRARY_RESTART" -> 3;
+            case "CONFIRM_NOTES" -> 4;
             default -> 1;
         };
     }
@@ -348,7 +404,14 @@ public final class MainActivity extends Activity {
         data.accountEmail = "avery@example.org";
         data.checked = "Today, 14:32";
         data.canUnpair = true;
-        data.progress = Math.max(0, Math.min(3, intent.getIntExtra("previewProgress", 1)));
+        data.askedNotebooks = 12;
+        data.paired = data.page == CompanionScreen.Page.PAIRED;
+        data.movedNotebooks = intent.getIntExtra("previewMoved", 0);
+        data.uploadedNotebooks = intent.getIntExtra("previewUploaded", 0);
+        data.notesUploaded = data.movedNotebooks > 0 && data.uploadedNotebooks == data.movedNotebooks;
+        data.hiddenNotebooks = intent.getIntExtra("previewHidden", 0);
+        data.moving = intent.getBooleanExtra("previewMoving", false);
+        data.progress = Math.max(0, Math.min(4, intent.getIntExtra("previewProgress", 1)));
         data.unpairing = intent.getBooleanExtra("previewUnpairing", false);
         data.storageAccess = intent.getBooleanExtra("previewStorage", true);
         data.interrupted = intent.getBooleanExtra("previewInterrupted", data.page == CompanionScreen.Page.ERROR);

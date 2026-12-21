@@ -120,7 +120,7 @@ public class StateStoreTest {
         PairingMachineTest.World w = new PairingMachineTest.World();
         MemoryKeys keys = new MemoryKeys();
         StateStore.FileStore s = store(keys);
-        new PairingMachine(w.tablet, s, w.floox).pair(PairingMachineTest.SERVER, "ABCD2345", false);
+        new PairingMachine(w.tablet, s, w.floox).pair(PairingMachineTest.SERVER, "ABCD2345", PairingMachine.Notes.ASK);
         assertTrue(new PairingMachine(w.tablet, s, w.floox).status().paired);
         keys.delete();
         PairingMachine m = new PairingMachine(w.tablet, s, w.floox);

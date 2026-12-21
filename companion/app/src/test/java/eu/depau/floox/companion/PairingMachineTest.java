@@ -7,6 +7,10 @@ import org.junit.Test;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Map;
+import java.util.TreeMap;
+
+import eu.depau.floox.companion.PairingMachine.Notes;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
@@ -18,6 +22,9 @@ import static org.junit.Assert.assertTrue;
 public class PairingMachineTest {
     static final String SERVER = "http://floox.test:18080";
     static final String ONYX_UID = "aaaaaaaaaaaaaaaaaaaaaaaa";
+    /** Native changes of a pairing that moves no notes. */
+    static final int PAIR_CHANGES = 8;
+    static final String FLOOX_UID = "bbbbbbbbbbbbbbbbbbbbbbbb", OTHER_UID = "cccccccccccccccccccccccc";
     static final String FLOOX_CLUSTER = "powersync_aaaaaaaaaaaaaaaa";
     /** An unrelated marker entry with odd formatting: unpairing must restore these exact bytes. */
     static final byte[] LAB_MARKER = ("[ {\"serverId\":\"lab\",\"lang\":\"lab\",\"name\":\"Lab\",\"region\":\"x\",\n"
@@ -86,7 +93,7 @@ public class PairingMachineTest {
         World w = new World();
         PairingMachine m = w.machine();
         assertFalse(m.status().paired);
-        m.pair(SERVER, "abcd2345", false);
+        m.pair(SERVER, "abcd2345", Notes.ASK);
         assertEquals(ONYX_UID, w.floox.lastBody.getString("nativeUid"));
         assertTrue(w.floox.lastBody.getBoolean("preserveNativeIdentity"));
         assertEquals("fake-device-1", w.floox.lastBody.getString("nativeDeviceId"));
@@ -106,7 +113,7 @@ public class PairingMachineTest {
             World w = new World();
             w.tablet.crashAt = n;
             try {
-                w.machine().pair(SERVER, "ABCD2345", false);
+                w.machine().pair(SERVER, "ABCD2345", Notes.ASK);
                 break; // ran past the last native change without crashing
             } catch (FakeTablet.Crash expected) {
                 points++;
@@ -122,15 +129,15 @@ public class PairingMachineTest {
             restarted.unpair();
             assertBaseline(w);
         }
-        assertEquals(PairingMachine.PairStep.values().length, points);
+        assertEquals(PAIR_CHANGES, points);
     }
 
     @Test
     public void crashAfterEveryPairStepThenUnpairReturnsToBaseline() throws Exception {
-        for (int n = 1; n <= PairingMachine.PairStep.values().length; n++) {
+        for (int n = 1; n <= PAIR_CHANGES; n++) {
             World w = new World();
             w.tablet.crashAt = n;
-            assertThrows(FakeTablet.Crash.class, () -> w.machine().pair(SERVER, "ABCD2345", false));
+            assertThrows(FakeTablet.Crash.class, () -> w.machine().pair(SERVER, "ABCD2345", Notes.ASK));
             w.tablet.crashAt = 0;
             w.machine().unpair();
             assertBaseline(w);
@@ -146,7 +153,7 @@ public class PairingMachineTest {
         int points = 0;
         for (int n = 1; ; n++) {
             World w = new World();
-            w.machine().pair(SERVER, "ABCD2345", false);
+            w.machine().pair(SERVER, "ABCD2345", Notes.ASK);
             w.tablet.crashAt = w.tablet.mutations + n;
             try {
                 w.machine().unpair();
@@ -182,7 +189,7 @@ public class PairingMachineTest {
         assertTrue(before.flooxEntries);
         assertTrue(before.canUnpair);
 
-        m.pair(SERVER, "ABCD2345", false);
+        m.pair(SERVER, "ABCD2345", Notes.ASK);
         assertPaired(w);
         assertEquals(SERVER, w.tablet.cluster.getJSONObject("clusterMap").getJSONObject(FLOOX_CLUSTER)
                 .getJSONObject("clusterHost").getString("onyxHostBaseUrl"));
@@ -198,7 +205,7 @@ public class PairingMachineTest {
     @Test
     public void leftoverWithoutAnyStateCanBeUnpaired() throws Exception {
         World w = new World();
-        new PairingMachine(w.tablet, w.store, w.floox).pair(SERVER, "ABCD2345", false);
+        new PairingMachine(w.tablet, w.store, w.floox).pair(SERVER, "ABCD2345", Notes.ASK);
         w.store.records.clear(); // app data cleared while paired
         PairingMachine m = w.machine();
         PairingMachine.Status st = m.status();
@@ -217,8 +224,8 @@ public class PairingMachineTest {
     public void pairingAgainWhilePairedKeepsTheOriginalBaseline() throws Exception {
         World w = new World();
         PairingMachine m = w.machine();
-        m.pair(SERVER, "ABCD2345", false);
-        m.pair(SERVER, "WXYZ7892", false);
+        m.pair(SERVER, "ABCD2345", Notes.ASK);
+        m.pair(SERVER, "WXYZ7892", Notes.ASK);
         assertPaired(w);
         assertEquals(2, w.floox.issued);
         m.unpair();
@@ -230,34 +237,35 @@ public class PairingMachineTest {
         World w = new World();
         w.floox.dropReplyOnce = true;
         PairingMachine m = w.machine();
-        IOException e = assertThrows(IOException.class, () -> m.pair(SERVER, "ABCD2345", false));
+        IOException e = assertThrows(IOException.class, () -> m.pair(SERVER, "ABCD2345", Notes.ASK));
         assertFalse(e instanceof FlooxApi.HttpStatus);
         assertEquals(0, w.tablet.mutations);
-        assertThrows(PairingMachine.FreshCodeRequired.class, () -> m.pair(SERVER, "abcd2345", false));
-        m.pair(SERVER, "WXYZ7892", false);
+        assertThrows(PairingMachine.FreshCodeRequired.class, () -> m.pair(SERVER, "abcd2345", Notes.ASK));
+        m.pair(SERVER, "WXYZ7892", Notes.ASK);
         assertPaired(w);
     }
 
     @Test
     public void wrongCodeLeavesTheTabletAlone() throws Exception {
         World w = new World();
-        FlooxApi.HttpStatus bad = assertThrows(FlooxApi.HttpStatus.class, () -> w.machine().pair(SERVER, "QQQQQQQQ", false));
+        FlooxApi.HttpStatus bad = assertThrows(FlooxApi.HttpStatus.class, () -> w.machine().pair(SERVER, "QQQQQQQQ", Notes.ASK));
         assertEquals(401, bad.status);
         assertEquals(0, w.tablet.mutations);
         assertEquals(w.clusterBefore, NativeConfig.canonical(w.tablet.cluster));
     }
 
-    /** Both a signed-in account and one that only left its notes behind. */
+    /** Both a signed-in account and one that only left its notes behind, on firmware that doesn't share the note list. */
     @Test
     public void notesOfAnotherAccountAreNotHiddenWithoutAsking() throws Exception {
         for (boolean signedIn : new boolean[]{true, false}) {
             World w = new World(signedIn);
-            w.tablet.notesAccount = ONYX_UID;
+            w.tablet.notesClosed = true;
+            w.tablet.filesAccount = ONYX_UID;
             w.floox.uid = "bbbbbbbbbbbbbbbbbbbbbbbb"; // the Floox user already has another library identity
-            assertThrows(PairingMachine.NotesWouldHide.class, () -> w.machine().pair(SERVER, "ABCD2345", false));
+            assertFalse(assertThrows(PairingMachine.NotesWouldHide.class, () -> w.machine().pair(SERVER, "ABCD2345", Notes.ASK)).canMove);
             assertEquals(0, w.tablet.mutations);
             assertEquals(w.clusterBefore, NativeConfig.canonical(w.tablet.cluster));
-            w.machine().pair(SERVER, "ABCD2345", true); // confirmed: the same code still works
+            w.machine().pair(SERVER, "ABCD2345", Notes.HIDE); // confirmed: the same code still works
             assertTrue(w.machine().status().paired);
             assertEquals("bbbbbbbbbbbbbbbbbbbbbbbb", w.tablet.account.uid);
         }
@@ -266,8 +274,9 @@ public class PairingMachineTest {
     @Test
     public void signedOutTabletKeepsTheAccountItsNotesBelongTo() throws Exception {
         World w = new World(false);
-        w.tablet.notesAccount = ONYX_UID;
-        w.machine().pair(SERVER, "ABCD2345", false);
+        w.tablet.addNote("note1", ONYX_UID, 1, 1);
+        w.tablet.filesAccount = OTHER_UID; // files stay behind when notes change owner
+        w.machine().pair(SERVER, "ABCD2345", Notes.ASK);
         assertTrue(w.machine().status().paired);
         assertEquals(ONYX_UID, w.tablet.account.uid);
     }
@@ -284,7 +293,7 @@ public class PairingMachineTest {
     @Test
     public void signedOutTabletGetsAGeneratedIdentity() throws Exception {
         World w = new World(false);
-        w.machine().pair(SERVER, "ABCD2345", false);
+        w.machine().pair(SERVER, "ABCD2345", Notes.ASK);
         assertEquals("", w.floox.lastBody.getString("nativeUid"));
         assertFalse(w.floox.lastBody.getBoolean("preserveNativeIdentity"));
         assertTrue(w.machine().status().paired);
@@ -295,7 +304,7 @@ public class PairingMachineTest {
     public void removedInFlooxShowsRemovedAndUnpairs() throws Exception {
         World w = new World();
         PairingMachine m = w.machine();
-        m.pair(SERVER, "ABCD2345", false);
+        m.pair(SERVER, "ABCD2345", Notes.ASK);
         w.floox.status = 401;
         PairingMachine.Status st = m.status();
         assertTrue(st.removed);
@@ -308,7 +317,7 @@ public class PairingMachineTest {
     public void statusShowsAccountAndTabletFromTheEnrollment() throws Exception {
         World w = new World();
         PairingMachine m = w.machine();
-        m.pair(SERVER, "ABCD2345", false);
+        m.pair(SERVER, "ABCD2345", Notes.ASK);
         PairingMachine.Status st = m.status();
         assertNull(st.accountName); // the fixture reply carries none
         assertNull(st.tabletName);
@@ -392,7 +401,7 @@ public class PairingMachineTest {
     public void unpairKeepsOtherServersAndRemovesSameServerLeftovers() throws Exception {
         World w = crowded();
         PairingMachine m = w.machine();
-        m.pair(SERVER, "ABCD2345", false);
+        m.pair(SERVER, "ABCD2345", Notes.ASK);
         assertTrue(m.status().paired);
         m.unpair();
         assertOnlyUnrelatedLeft(w);
@@ -401,7 +410,7 @@ public class PairingMachineTest {
     @Test
     public void unpairWithoutStateTakesTheSelectedServerAsFloox() throws Exception {
         World w = crowded();
-        w.machine().pair(SERVER, "ABCD2345", false);
+        w.machine().pair(SERVER, "ABCD2345", Notes.ASK);
         w.store.records.clear(); // app data cleared, or the state key lost
         PairingMachine m = w.machine();
         PairingMachine.Status st = m.status();
@@ -438,5 +447,395 @@ public class PairingMachineTest {
         assertTrue(w.tablet.cluster.getJSONObject("clusterMap").has("powersync_samehost0001"));
         assertTrue(w.tablet.cluster.getJSONObject("clusterMap").has(OTHER_POWERSYNC));
         assertFalse(m.status().canUnpair);
+    }
+
+    /** A tablet with notes of two accounts, pairing with a Floox user that already has another ID. */
+    static World withNotes(boolean signedIn) throws Exception {
+        World w = new World(signedIn);
+        w.floox.uid = FLOOX_UID;
+        FakeTablet t = w.tablet;
+        t.addNote("folder", ONYX_UID, 0, 1);
+        t.addNote("note1", ONYX_UID, 1, 1);
+        t.addNote("note2", ONYX_UID, 1, 1);
+        t.addNote("bin", ONYX_UID, 1, 0);
+        t.addNote("purged", ONYX_UID, 1, 2);
+        t.addNote("other", OTHER_UID, 1, 1);
+        t.tags.put("tag1", new String[]{"note1", ONYX_UID});
+        t.tags.put("tag2", new String[]{"other", OTHER_UID});
+        t.files.put("note1", java.util.List.of("note1/shape/a.zip", "note1/point/b"));
+        t.files.put("note2", java.util.List.of("note2/shape/c.zip"));
+        t.filesAccount = ONYX_UID;
+        return w;
+    }
+
+    static Map<String, String> owners(World w) {
+        Map<String, String> out = new TreeMap<>();
+        w.tablet.notes.forEach((id, n) -> out.put(id, n.owner));
+        w.tablet.tags.forEach((id, t) -> out.put(id, t[1]));
+        return out;
+    }
+
+    static final Map<String, String> ORIGINAL = Map.of("folder", ONYX_UID, "note1", ONYX_UID, "note2", ONYX_UID,
+            "bin", ONYX_UID, "purged", ONYX_UID, "other", OTHER_UID, "tag1", ONYX_UID, "tag2", OTHER_UID);
+    static final Map<String, String> MOVED = Map.of("folder", FLOOX_UID, "note1", FLOOX_UID, "note2", FLOOX_UID,
+            "bin", FLOOX_UID, "purged", ONYX_UID, "other", OTHER_UID, "tag1", FLOOX_UID, "tag2", OTHER_UID);
+
+    static PairingMachine.NotesWouldHide refused(World w, Notes choice) {
+        return refused(w.machine(), choice);
+    }
+
+    static PairingMachine.NotesWouldHide refused(PairingMachine m, Notes choice) {
+        return assertThrows(PairingMachine.NotesWouldHide.class, () -> m.pair(SERVER, "ABCD2345", choice));
+    }
+
+    static void assertMoved(World w) throws Exception {
+        assertEquals(MOVED, owners(w));
+        PairingMachine.Status st = w.machine().status();
+        assertTrue(st.paired);
+        assertEquals(FLOOX_UID, w.tablet.account.uid);
+        assertEquals(0, st.hiddenNotebooks);
+        assertEquals("true", w.tablet.noteSyncAtSignIn);
+    }
+
+    @Test
+    public void movesNotesToTheFlooxAccountAndBack() throws Exception {
+        for (boolean signedIn : new boolean[]{true, false}) {
+            World w = withNotes(signedIn);
+            PairingMachine.NotesWouldHide ask = refused(w, Notes.ASK);
+            assertTrue(ask.canMove);
+            assertEquals(2, ask.notebooks);
+            assertEquals(0, w.tablet.mutations);
+            w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+            assertMoved(w);
+            w.tablet.addNote("new", FLOOX_UID, 1, 1); // written, or synced, after pairing
+            w.machine().unpair();
+            assertBaseline(w);
+            assertEquals(FLOOX_UID, w.tablet.notes.remove("new").owner);
+            assertEquals(ORIGINAL, owners(w));
+        }
+    }
+
+    @Test
+    public void crashAfterEveryChangeOfAMoveThenResumeOrUnpair() throws Exception {
+        for (boolean undo : new boolean[]{false, true}) {
+            int points = 0;
+            for (int n = 1; ; n++) {
+                World w = withNotes(true);
+                w.tablet.crashAt = n;
+                try {
+                    w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+                    break;
+                } catch (FakeTablet.Crash expected) {
+                    points++;
+                }
+                w.tablet.crashAt = 0;
+                assertEquals("pair", w.machine().status().operation);
+                if (!undo) {
+                    w.machine().resume();
+                    assertMoved(w);
+                }
+                w.machine().unpair();
+                assertBaseline(w);
+                assertEquals(ORIGINAL, owners(w));
+            }
+            assertTrue("crash points: " + points, points >= PAIR_CHANGES + 5);
+        }
+    }
+
+    @Test
+    public void crashAfterEveryChangeOfUnpairingAMoveThenResume() throws Exception {
+        int points = 0;
+        for (int n = 1; ; n++) {
+            World w = withNotes(true);
+            w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+            w.tablet.crashAt = w.tablet.mutations + n;
+            try {
+                w.machine().unpair();
+                break;
+            } catch (FakeTablet.Crash expected) {
+                points++;
+            }
+            w.tablet.crashAt = 0;
+            w.machine().resume();
+            assertBaseline(w);
+            assertEquals(ORIGINAL, owners(w));
+        }
+        assertTrue("crash points: " + points, points >= 10);
+    }
+
+    @Test
+    public void failedSignInLeavesSignedOutNotesThatUnpairingReturns() throws Exception {
+        World w = withNotes(true);
+        w.tablet.crashAt = 10; // everything before the sign-in: 5 steps, 4 notes and a tag
+        assertThrows(FakeTablet.Crash.class, () -> w.machine().pair(SERVER, "ABCD2345", Notes.MOVE));
+        w.tablet.crashAt = 0;
+        w.tablet.credentials.clear();
+        assertThrows(IOException.class, () -> w.machine().resume());
+        assertEquals("share_user", w.tablet.ownerOf("note1"));
+        assertEquals("share_user", w.tablet.ownerOf("bin"));
+        assertEquals(ONYX_UID, w.tablet.ownerOf("purged"));
+        w.machine().unpair();
+        assertBaseline(w);
+        assertEquals(ORIGINAL, owners(w));
+    }
+
+    @Test
+    public void notesDeletedInFlooxNeverMove() throws Exception {
+        World w = withNotes(true);
+        w.floox.deleted.add("folder");
+        PairingMachine m = w.machine();
+        refused(m, Notes.ASK);
+        PairingMachine.NotesWouldHide e = refused(m, Notes.MOVE);
+        assertFalse(e.canMove);
+        assertTrue(e.problem.contains("deleted"));
+        assertEquals(0, w.tablet.mutations);
+        assertEquals(ORIGINAL, owners(w));
+        assertNull(w.store.read(PairingMachine.STATE));
+        // The redeemed code still pairs with the notes hidden, but never without asking.
+        refused(m, Notes.ASK);
+        m.pair(SERVER, "ABCD2345", Notes.HIDE);
+        assertTrue(m.status().paired);
+        assertEquals(1, w.floox.issued);
+        assertEquals(ORIGINAL, owners(w));
+    }
+
+    @Test
+    public void anythingWrongBeforeTheFirstChangeMovesNothing() throws Exception {
+        for (int status : new int[]{404, 501}) {
+            World w = withNotes(true);
+            w.floox.notesStatus = status;
+            assertFalse(refused(w, Notes.MOVE).canMove);
+            assertEquals(0, w.tablet.mutations);
+        }
+        World w = withNotes(true);
+        w.tablet.notesReadOnly = true;
+        assertFalse(refused(w, Notes.MOVE).canMove);
+        assertEquals(0, w.floox.issued); // the code is still good
+        assertEquals(0, w.tablet.mutations);
+
+        w = withNotes(true);
+        w.floox.canMoveNotes = false; // an older server, or notes of another user of this one
+        assertFalse(refused(w, Notes.ASK).canMove);
+
+        w = withNotes(true);
+        w.floox.notesFailure = new java.net.SocketTimeoutException();
+        PairingMachine m = w.machine();
+        assertTrue(refused(m, Notes.MOVE).canMove);
+        assertEquals(0, w.tablet.mutations);
+        w.floox.notesFailure = null;
+        m.pair(SERVER, "ABCD2345", Notes.MOVE); // the same code, once the server answers
+        assertMoved(w);
+    }
+
+    @Test
+    public void aNoteSavedUnderTheOldAccountMovesOnTheSecondTry() throws Exception {
+        World w = withNotes(true);
+        w.tablet.revert.put("note1", ONYX_UID);
+        w.tablet.reverts = 1;
+        w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+        assertMoved(w);
+    }
+
+    @Test
+    public void notesLeftAfterTwoTriesAreReportedAndCanMoveLater() throws Exception {
+        for (String owner : new String[]{ONYX_UID, "share_user"}) {
+            World w = withNotes(true);
+            w.tablet.revert.put("note1", owner);
+            w.tablet.reverts = 2;
+            w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+            PairingMachine.Status st = w.machine().status();
+            assertTrue(st.paired);
+            assertEquals(1, st.hiddenNotebooks);
+            assertFalse(st.notesUploaded);
+            w.machine().moveNotes();
+            w.tablet.tags.get("tag1")[1] = FLOOX_UID;
+            assertMoved(w);
+            w.machine().unpair();
+            assertEquals(ORIGINAL, owners(w));
+        }
+    }
+
+    @Test
+    public void hiddenNotesOfAPairedTabletMoveLater() throws Exception {
+        World w = withNotes(true);
+        w.machine().pair(SERVER, "ABCD2345", Notes.HIDE);
+        assertEquals(ORIGINAL, owners(w));
+        assertEquals(2, w.machine().status().hiddenNotebooks);
+        w.floox.notesStatus = 501;
+        assertEquals(0, w.machine().status().hiddenNotebooks); // no button for a server that can't
+        w.floox.notesStatus = 200;
+        int before = w.tablet.mutations;
+        w.floox.deleted.add("note2");
+        assertThrows(PairingMachine.NotesWouldHide.class, () -> w.machine().moveNotes());
+        assertEquals(before, w.tablet.mutations);
+        w.floox.deleted.clear();
+        w.machine().moveNotes();
+        assertMoved(w); // the third account's notes are not offered
+        w.machine().unpair();
+        assertBaseline(w);
+        assertEquals(ORIGINAL, owners(w));
+    }
+
+    @Test
+    public void pairingAgainAfterAMoveDoesNotAsk() throws Exception {
+        for (boolean signedOut : new boolean[]{false, true}) {
+            World w = withNotes(true);
+            w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+            if (signedOut) w.tablet.logout(); // ksync's files still name the old account
+            w.machine().pair(SERVER, "WXYZ7892", Notes.ASK);
+            assertMoved(w);
+            w.machine().unpair();
+            assertBaseline(w);
+            assertEquals(ORIGINAL, owners(w));
+        }
+    }
+
+    @Test
+    public void newCodeAfterAnInterruptedMoveFinishesIt() throws Exception {
+        World w = withNotes(true);
+        w.tablet.crashAt = 10; // 5 steps, 4 notes and a tag: all released, not signed in
+        assertThrows(FakeTablet.Crash.class, () -> w.machine().pair(SERVER, "ABCD2345", Notes.MOVE));
+        w.tablet.crashAt = 0;
+        assertEquals("share_user", w.tablet.ownerOf("note2"));
+        w.machine().pair(SERVER, "WXYZ7892", Notes.ASK);
+        assertMoved(w);
+        w.machine().unpair();
+        assertBaseline(w);
+        assertEquals(ORIGINAL, owners(w));
+    }
+
+    @Test
+    public void unpairingAfterASecondServerReturnsNotesToTheirFirstAccount() throws Exception {
+        World w = withNotes(true);
+        w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+        w.floox.uid = "dddddddddddddddddddddddd";
+        assertTrue(assertThrows(PairingMachine.NotesWouldHide.class, () -> w.machine().pair("http://second.test", "WXYZ7892", Notes.ASK)).canMove);
+        w.machine().pair("http://second.test", "WXYZ7892", Notes.MOVE);
+        assertEquals("dddddddddddddddddddddddd", w.tablet.ownerOf("note1"));
+        w.machine().unpair();
+        assertEquals(ORIGINAL, owners(w));
+    }
+
+    @Test
+    public void accountWithoutNotesIsNotAskedAbout() throws Exception {
+        World w = withNotes(true);
+        w.tablet.notes.keySet().removeIf(id -> w.tablet.ownerOf(id).equals(ONYX_UID));
+        w.machine().pair(SERVER, "ABCD2345", Notes.ASK);
+        assertEquals(FLOOX_UID, w.tablet.account.uid);
+    }
+
+    @Test
+    public void unpairingWorksWhenTheNotesCannotBeReturnedYet() throws Exception {
+        World w = withNotes(true);
+        w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+        w.tablet.notesClosed = true;
+        assertThrows(PairingMachine.NotesNotReturned.class, () -> w.machine().unpair());
+        assertEquals(w.clusterBefore, NativeConfig.canonical(w.tablet.cluster));
+        assertTrue(w.tablet.ownedEverywhere().isEmpty());
+        assertTrue(w.machine().status().notesToReturn);
+        assertThrows(PairingMachine.NotesNotReturned.class, () -> w.machine().unpair());
+        w.tablet.notesClosed = false;
+        w.machine().unpair();
+        assertBaseline(w);
+        assertEquals(ORIGINAL, owners(w));
+    }
+
+    @Test
+    public void uploadIsDoneWhenTheServerHasEveryNoteAndFile() throws Exception {
+        World w = withNotes(true);
+        w.tablet.notes.put("unsynced", new NativeBridge.Note("unsynced", ONYX_UID, 1, 1, false));
+        w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+        PairingMachine.Status st = w.machine().status();
+        assertEquals("0 of 2", st.uploadedNotebooks + " of " + st.movedNotebooks);
+        assertEquals(1, st.unsyncedNotebooks);
+        w.floox.live.addAll(Arrays.asList("note1", "note2"));
+        w.floox.objects.addAll(Arrays.asList("note1/shape/a.zip", "note2/shape/c.zip"));
+        st = w.machine().status();
+        assertEquals("1 of 2", st.uploadedNotebooks + " of " + st.movedNotebooks);
+        w.floox.objects.add("note1/point/b");
+        assertFalse(w.machine().status().notesUploaded); // the folder is not there yet
+        assertTrue(w.floox.finished.isEmpty());
+        w.floox.live.add("folder");
+        st = w.machine().status();
+        assertTrue(st.notesUploaded);
+        assertEquals("2 of 2", st.uploadedNotebooks + " of " + st.movedNotebooks);
+        assertEquals(java.util.Set.of("folder", "note1", "note2"), w.floox.finished);
+        int requests = w.floox.noteRequests.size();
+        assertTrue(w.machine().status().notesUploaded);
+        assertEquals(requests, w.floox.noteRequests.size());
+        w.floox.notesStatus = 501;
+        assertTrue(w.machine().status().paired);
+    }
+
+    @Test
+    public void requestsFitTheServersLimits() throws Exception {
+        World w = withNotes(true);
+        java.util.List<String> files = new java.util.ArrayList<>();
+        for (int i = 0; i < 1000; i++) files.add("note1/shape/" + "x".repeat(200) + i + ".zip");
+        w.tablet.files.put("note1", files);
+        w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+        w.floox.noteRequests.clear();
+        w.machine().status();
+        int sent = 0;
+        for (JSONObject body : w.floox.noteRequests) {
+            assertTrue(body.toString().length() <= 65536);
+            JSONArray batch = body.optJSONArray("files");
+            if (batch == null) continue;
+            assertTrue(batch.length() <= 400);
+            sent += batch.length();
+        }
+        assertEquals(1001, sent);
+    }
+
+    /** Step numbers saved before the notes steps existed point one step too early. */
+    @Test
+    public void operationInterruptedByAnAppUpdateResumes() throws Exception {
+        for (int step = 0; step <= 8; step++) {
+            World w = new World();
+            if (step > 0) {
+                w.tablet.crashAt = step; // the steps before it ran
+                int saved = step;
+                assertThrows(FakeTablet.Crash.class, () -> w.machine().pair(SERVER, "ABCD2345", Notes.ASK));
+                w.tablet.crashAt = 0;
+                JSONObject s = w.store.read(PairingMachine.STATE);
+                s.put("op", new JSONObject().put("kind", "pair").put("step", saved));
+                w.store.write(PairingMachine.STATE, s);
+                w.machine().resume();
+            } else w.machine().pair(SERVER, "ABCD2345", Notes.ASK);
+            assertPaired(w);
+        }
+        for (int step = 0; step <= 8; step++) {
+            World w = new World();
+            w.machine().pair(SERVER, "ABCD2345", Notes.ASK);
+            if (step > 0) {
+                w.tablet.crashAt = w.tablet.mutations + Math.min(step, 5);
+                assertThrows(FakeTablet.Crash.class, () -> w.machine().unpair());
+                w.tablet.crashAt = 0;
+                JSONObject s = w.store.read(PairingMachine.STATE);
+                // Old numbering: no RETURN_NOTES, so everything from the third step on was one less.
+                int now = s.getJSONObject("op").getInt("step");
+                s.getJSONObject("op").put("step", now >= 2 ? now - 1 : now);
+                w.store.write(PairingMachine.STATE, s);
+            }
+            w.machine().unpair();
+            assertBaseline(w);
+        }
+    }
+
+    @Test
+    public void noteFilesAreNamedAsKsyncUploadsThem() throws Exception {
+        java.io.File root = java.nio.file.Files.createTempDirectory("ksync").toFile();
+        String[] kept = {"document/n1/shape/p#r#1.zip", "document/n1/virtual/page/pb/v", "document/n1/virtual/doc/pb/n1", "document/n1/resource/data/i.png", "point/n1/p/p#r#points"};
+        String[] skipped = {"document/n1/shape/p#r.zip", "document/n1/stash/archivedShape/1/p#r#1.zip", "document/n1/template/json/t", "document/n2/shape/p#r#1.zip", "point/n1/p/tmp"};
+        for (String[] group : new String[][]{kept, skipped})
+            for (String f : group) {
+                java.io.File file = new java.io.File(root, f);
+                file.getParentFile().mkdirs();
+                java.nio.file.Files.write(file.toPath(), new byte[]{1});
+            }
+        assertTrue(new java.io.File(root, "document/n1/shape/p#empty#2.zip").createNewFile());
+        assertEquals(java.util.Set.of("n1/shape/p#r#1.zip", "n1/virtual/page/pb/v", "n1/virtual/doc/pb/n1", "n1/resource/data/i.png", "n1/point/p#r#points"),
+                new java.util.HashSet<>(NotesMove.files(root, "n1")));
+        assertThrows(IllegalArgumentException.class, () -> NotesMove.files(root, "../n1"));
     }
 }

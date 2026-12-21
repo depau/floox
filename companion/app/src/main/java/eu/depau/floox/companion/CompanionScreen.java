@@ -22,18 +22,31 @@ import java.util.Locale;
 
 /** The Companion mockups, in native Views. All sizes are dp; text still follows font scaling. */
 final class CompanionScreen extends LinearLayout {
-    enum Page { PAIR, HTTP, PROGRESS, PAIRED, FROZEN, UNREACHABLE, CODE, ONYX, NOTES, UNPAIR, ERROR }
+    enum Page { PAIR, HTTP, PROGRESS, PAIRED, FROZEN, UNREACHABLE, CODE, ONYX, MOVE, NOTES, UNPAIR, ERROR }
 
     static final class Data {
         Page page = Page.PAIR;
         String server = "", code = "", accountName, accountEmail, tablet = "", checked = "Not checked yet", error;
         boolean canUnpair, storageAccess = true, interrupted, unpairing, stopping;
         int progress;
+        /** The pairing or the paired tablet's operation under way also moves notes. */
+        boolean moving;
+        /** The tablet is paired already: the notes question comes from the status page. */
+        boolean paired;
+        /** Notebooks the notes question is about; -1 when unknown. */
+        int askedNotebooks = -1;
+        /** Why the notes did not move, on the pages that ask about them. */
+        String notesProblem;
+        int hiddenNotebooks, movedNotebooks, uploadedNotebooks, unsyncedNotebooks;
+        boolean notesMoved, notesUploaded, notesToReturn;
     }
 
     interface Actions {
         void connect(String server, String code, boolean acceptedHttp);
         void continuePair();
+        void askNotes();
+        void moveNotes();
+        void hideNotes();
         void cancel();
         void check();
         void confirmUnpair();
@@ -96,6 +109,7 @@ final class CompanionScreen extends LinearLayout {
             case PAIRED, UNPAIR -> "Paired";
             case FROZEN, UNREACHABLE, CODE, ERROR -> "Needs attention";
             case ONYX, NOTES -> "Before you connect";
+            case MOVE -> data.paired ? "Paired" : "Before you connect";
             default -> "Not paired";
         }, 11);
         tag.setPadding(dp(6), dp(4), dp(6), dp(4));
@@ -109,12 +123,14 @@ final class CompanionScreen extends LinearLayout {
         if (data.page == Page.UNPAIR) { dialog(); return; }
         switch (data.page) {
             case PAIR, HTTP -> hero("Pair this tablet.", "Sync your books and notes with your Floox server.", R.drawable.art_pair);
-            case PROGRESS -> hero(data.unpairing ? "Unpairing your tablet." : "Pairing your tablet.", "Keep Floox Companion open.", R.drawable.art_progress);
+            case PROGRESS -> hero(data.unpairing ? "Unpairing your tablet." : data.paired && data.moving ? "Moving your notes." : "Pairing your tablet.", "Keep Floox Companion open.", R.drawable.art_progress);
             case PAIRED -> hero("You’re paired.", "Books and notes sync with your Floox server.", R.drawable.art_paired);
             case FROZEN -> hero("BOOX will freeze this app.", "To stop that, take Floox Companion off the freeze list.", R.drawable.art_frozen);
             case UNREACHABLE -> hero("Can’t reach your server.", data.server, R.drawable.art_server);
             case CODE -> hero("Use a new code.", "This code has expired, was used, or is not valid.", R.drawable.art_code);
             case ONYX -> hero("Switch from Onyx?", "This tablet is signed in to an Onyx account.", R.drawable.art_onyx);
+            case MOVE -> hero("Move your notes to Floox?", (data.askedNotebooks > 0 ? notebooks(data.askedNotebooks) + " on this tablet " + (data.askedNotebooks == 1 ? "belongs" : "belong")
+                    : "Notes on this tablet belong") + " to another account. Move them to use them with Floox.", R.drawable.art_onyx);
             case NOTES -> hero("Your notes will be hidden.", "Notes on this tablet belong to another account.", R.drawable.art_onyx);
             case ERROR -> hero("Let’s fix this.", "Check the message below, then try again.", R.drawable.art_server);
             default -> { }
@@ -142,13 +158,34 @@ final class CompanionScreen extends LinearLayout {
             actions("Continue", R.drawable.ic_right, actions::continuePair, "Cancel", actions::cancel);
             return;
         }
+        if (data.page == Page.MOVE) {
+            gap(content, 48);
+            if (data.notesProblem != null) {
+                content.addView(notice("Not moved", data.notesProblem));
+                gap(content, 32);
+            }
+            content.addView(notice("They leave the other account", "Nothing is deleted. After the move, this tablet no longer shows these notes when you sign in to the other account. Unpairing gives them back to it."));
+            gap(content, 48);
+            content.addView(text("Close any open note first." + (data.paired ? "" : " If you keep them hidden, they stay on this tablet but don’t sync with Floox."), 22, body));
+            gap(content, 48);
+            actions("Move notes", R.drawable.ic_right, actions::moveNotes, "Cancel", actions::cancel);
+            if (!data.paired) {
+                gap(content, 24);
+                content.addView(button("Keep them hidden", false, 0, actions::hideNotes));
+            }
+            return;
+        }
         if (data.page == Page.NOTES) {
             gap(content, 48);
+            if (data.notesProblem != null) {
+                content.addView(notice("Not moved", data.notesProblem));
+                gap(content, 32);
+            }
             content.addView(notice("They are not deleted", "BOOX shows only the notes of the account in use. After pairing, your current notes stay on this tablet but you won’t see them, and they won’t sync with Floox."));
             gap(content, 48);
             content.addView(text("To see them again, unpair and sign in to the account they came from.", 22, body));
             gap(content, 48);
-            actions("Pair anyway", R.drawable.ic_right, actions::continuePair, "Cancel", actions::cancel);
+            actions("Pair anyway", R.drawable.ic_right, actions::hideNotes, "Cancel", actions::cancel);
             return;
         }
         gap(content, 48);
@@ -159,6 +196,7 @@ final class CompanionScreen extends LinearLayout {
                 detail(data.accountName == null ? data.accountEmail : data.accountName, data.accountName == null ? "Account" : data.accountEmail, R.drawable.ic_user);
             detail(data.tablet, "Tablet name", R.drawable.ic_tablet);
             detail(data.checked, "Last check · Connected", 0);
+            notes();
         } else if (data.page == Page.FROZEN) {
             content.addView(notice("Change this app only", getResources().getString(R.string.freeze_steps)));
         } else if (data.page == Page.UNREACHABLE) {
@@ -180,8 +218,32 @@ final class CompanionScreen extends LinearLayout {
                 data.canUnpair ? actions::confirmUnpair : actions::cancel);
     }
 
+    private static String notebooks(int n) { return n + (n == 1 ? " notebook" : " notebooks"); }
+
+    private void notes() {
+        if (data.notesUploaded && data.movedNotebooks > 0)
+            detail("All notes are on your server", notebooks(data.movedNotebooks) + " moved", 0);
+        else if (data.movedNotebooks > 0)
+            detail("Uploading notes: " + data.uploadedNotebooks + " of " + data.movedNotebooks, "If this stops, open Notes and tap Sync", 0);
+        if (data.unsyncedNotebooks > 0)
+            detail(notebooks(data.unsyncedNotebooks) + " not uploaded", "Sync is off for " + (data.unsyncedNotebooks == 1 ? "it" : "them") + " in Notes", 0);
+        if (data.hiddenNotebooks > 0) {
+            gap(content, 32);
+            content.addView(notice("Some notes are hidden", notebooks(data.hiddenNotebooks) + " on this tablet " + (data.hiddenNotebooks == 1 ? "is" : "are")
+                    + " not in your Floox account, so you can’t see " + (data.hiddenNotebooks == 1 ? "it" : "them") + "."));
+            gap(content, 24);
+            content.addView(button("Move notes", false, 0, actions::askNotes));
+        }
+    }
+
     private void form() {
         gap(content, 48);
+        if (data.notesToReturn) {
+            content.addView(notice("Your notes are not back yet", "The notes you moved to Floox are still on this tablet, but not back in their old account. Open the Notes app once, then try again."));
+            gap(content, 24);
+            content.addView(button("Give notes back", false, 0, actions::unpair));
+            gap(content, 48);
+        }
         if (data.page == Page.CODE) {
             content.addView(notice("Get a new pairing code", "In Floox, open Settings / Devices and choose Pair a tablet."));
             gap(content, 48);
@@ -276,6 +338,7 @@ final class CompanionScreen extends LinearLayout {
         gap(content, 48);
         line(content, 2);
         String[] steps = data.unpairing ? new String[]{"Stopping sync", "Signing out", "Switching back", "Restoring sync"}
+                : data.moving ? new String[]{"Connecting to server", "Switching sync", "Signing in", "Starting library sync", "Moving your notes"}
                 : new String[]{"Connecting to server", "Switching sync", "Signing in", "Starting library sync"};
         for (int i = 0; i < steps.length; i++) {
             LinearLayout row = row();
@@ -357,6 +420,10 @@ final class CompanionScreen extends LinearLayout {
         dialog.addView(text(data.server, 16, mono));
         gap(dialog, 24);
         dialog.addView(text("This tablet will stop syncing with Floox. Books stay here. Your notes stay too, but BOOX hides them until you pair again or sign in to the account they came from.", 22, body));
+        if (data.notesMoved) {
+            gap(dialog, 24);
+            dialog.addView(text("The notes you moved go back to their old account.", 22, body));
+        }
         gap(dialog, 24);
         dialog.addView(text("To use BOOX cloud again, sign in to your Onyx account in Settings.", 22, body));
         gap(dialog, 36);
