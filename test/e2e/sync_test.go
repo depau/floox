@@ -161,8 +161,8 @@ func (f *syncFixture) pair(t *testing.T, name string) syncTablet {
 	if err != nil || response.StatusCode != 200 || response.Request.URL.Path != "/settings/devices" {
 		t.Fatalf("%s devices page HTTP %d at %s: %v", name, response.StatusCode, response.Request.URL.Path, err)
 	}
-	code := regexp.MustCompile(`<p class="meta">([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8})</p>`).FindSubmatch(body)
-	if len(code) != 2 {
+	code := regexp.MustCompile(`<p class="pairing-code"><span>([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4})</span><span>([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4})</span></p>`).FindSubmatch(body)
+	if len(code) != 3 {
 		t.Fatal("devices page has no pairing code")
 	}
 	var profile struct {
@@ -170,7 +170,7 @@ func (f *syncFixture) pair(t *testing.T, name string) syncTablet {
 		Account struct{ Account, Code string } `json:"account"`
 	}
 	f.requestJSON(t, client, "POST", "/api/v1/boox/enroll", "", map[string]any{
-		"code": string(code[1]), "installationId": uuid.NewString(), "nativeDeviceId": "synthetic-" + name,
+		"code": string(code[1]) + string(code[2]), "installationId": uuid.NewString(), "nativeDeviceId": "synthetic-" + name,
 		"nativeUid": "", "preserveNativeIdentity": true, "model": "NoteAir2P",
 	}, &profile)
 	if !regexp.MustCompile(`^[0-9a-f]{24}$`).MatchString(profile.UID) {
