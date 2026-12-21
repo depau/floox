@@ -25,11 +25,30 @@ debug key for now.
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell pm enable eu.depau.floox.companion   # BOOX may freeze new apps on install
 adb shell appops set --uid eu.depau.floox.companion MANAGE_EXTERNAL_STORAGE allow
-adb shell am start -n eu.depau.floox.companion/.MainActivity --es server https://floox.example --es code ABCD2345
+adb shell am start -n eu.depau.floox.companion/.AdbPair --es server https://floox.example --es code ABCD2345
 ```
 
-A link works too: `flooxcompanion://pair?server=https%3A%2F%2Ffloox.example&code=ABCD2345`.
-Both only fill in the form; pairing starts when you confirm on the tablet.
+Started through `.AdbPair`, the app pairs straight away without showing the code. If a
+BOOX account is signed in, it first asks to confirm leaving the BOOX cloud. `.AdbPair` is
+an activity alias that needs `android.permission.DUMP`: the ADB shell holds it and other
+apps can't get it, so no other app can start a pairing this way.
 
-Exempt the app in the BOOX launcher's Freeze settings; the app shows a warning while
-it is on the freeze list.
+To only fill in the form, start `.MainActivity` with the same extras, or open a link:
+`flooxcompanion://pair?server=https%3A%2F%2Ffloox.example&code=ABCD2345`. Pairing then
+starts when you confirm on the tablet.
+
+Take the app off BOOX's freeze list: on the Home screen open the Apps tab, tap the
+snowflake icon at the top right, and remove Floox Companion. The app shows a warning
+while it is on the list.
+
+## Unpairing
+
+Unpairing returns the tablet to the BOOX server it used before pairing. It removes Floox's
+server entry and any other entry pointing at the same Floox server, such as one left by an
+earlier PowerSync pairing. Entries for other servers, PowerSync ones included, stay.
+
+## Saved state
+
+The pairing state is encrypted with a key held in the Android Keystore. If that key is
+lost, the app forgets its saved state. It can still unpair, using what the tablet itself
+shows as selected.

@@ -109,8 +109,24 @@ final class FakeTablet implements NativeBridge {
 
     @Override public String model() { return "NoteAir2P"; }
 
+    /** Android's org.json has no keySet(). */
+    static Set<String> keys(JSONObject o) {
+        Set<String> keys = new HashSet<>();
+        o.keys().forEachRemaining(keys::add);
+        return keys;
+    }
+
+    /** Every powersync_* id in the server list or the marker file. */
     Set<String> ownedEverywhere() throws Exception {
-        return PairingMachine.ownedIds(cluster, PairingMachine.parseMarker(marker), null);
+        Set<String> ids = new HashSet<>();
+        for (String id : keys(cluster.getJSONObject("clusterMap"))) if (EnrollmentProfile.owned(id)) ids.add(id);
+        JSONArray m = PairingMachine.parseMarker(marker);
+        if (m != null)
+            for (int i = 0; i < m.length(); i++) {
+                String id = m.getJSONObject(i).optString("serverId");
+                if (EnrollmentProfile.owned(id)) ids.add(id);
+            }
+        return ids;
     }
 
     /** The Floox side: single-use codes, one boox_uid per user, rotating credentials. */

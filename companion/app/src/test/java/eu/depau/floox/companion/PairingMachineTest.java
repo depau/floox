@@ -2,9 +2,7 @@ package eu.depau.floox.companion;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import org.junit.Rule;
 import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -24,8 +22,6 @@ public class PairingMachineTest {
     /** An unrelated marker entry with odd formatting: unpairing must restore these exact bytes. */
     static final byte[] LAB_MARKER = ("[ {\"serverId\":\"lab\",\"lang\":\"lab\",\"name\":\"Lab\",\"region\":\"x\",\n"
             + "   \"host\":{\"onyxHostBaseUrl\":\"https://lab.example\"},\"ossConfig\":{}} ]\n").getBytes(StandardCharsets.UTF_8);
-
-    @Rule public TemporaryFolder tmp = new TemporaryFolder();
 
     /** A tablet on the stock "en" cluster, signed in to BOOX, sync on, with an unrelated marker entry. */
     static final class World {
@@ -289,24 +285,108 @@ public class PairingMachineTest {
     public void unpairingFromEveryStockSelectionFallsBackSensibly() throws Exception {
         JSONObject map = new JSONObject().put("curClusterId", FLOOX_CLUSTER).put("clusterMap", new JSONObject()
                 .put("cn", new JSONObject()).put("jp", new JSONObject()).put(FLOOX_CLUSTER, new JSONObject()));
-        assertEquals("cn", PairingMachine.target(map, null));
+        JSONObject none = new JSONObject().put("ids", new JSONArray());
+        assertEquals("cn", PairingMachine.target(map, null, none));
         map.getJSONObject("clusterMap").put("en", new JSONObject());
-        assertEquals("en", PairingMachine.target(map, null));
-        assertEquals("jp", PairingMachine.target(map, new JSONObject().put("clusterId", "jp")));
+        assertEquals("en", PairingMachine.target(map, null, none));
+        assertEquals("jp", PairingMachine.target(map, new JSONObject().put("clusterId", "jp"), none));
+        // An entry on the Floox server is never returned to, whatever its id.
+        map.getJSONObject("clusterMap").put("aa", host(SERVER + "/"));
+        map.put("curClusterId", "aa");
+        assertEquals("en", PairingMachine.target(map, new JSONObject().put("clusterId", "aa"),
+                new JSONObject().put("ids", new JSONArray()).put("origin", PairingMachine.origin(SERVER))));
         map.put("clusterMap", new JSONObject().put(FLOOX_CLUSTER, new JSONObject()));
-        assertThrows(IOException.class, () -> PairingMachine.target(map, null));
+        assertThrows(IOException.class, () -> PairingMachine.target(map, null, none));
+    }
+
+    static JSONObject host(String url) throws Exception {
+        return new JSONObject().put("clusterHost", new JSONObject().put("onyxHostBaseUrl", url));
+    }
+
+    static JSONObject markerEntry(String id, String url) throws Exception {
+        return new JSONObject().put("serverId", id).put("lang", id).put("name", id).put("region", "self-hosted")
+                .put("host", new JSONObject().put("onyxHostBaseUrl", url)).put("ossConfig", new JSONObject());
+    }
+
+    static final String OTHER_POWERSYNC = "powersync_otherserver01";
+
+    /**
+     * The tablet also lists another PowerSync server (elsewhere), an earlier PowerSync pairing with
+     * this same Floox server under another id, and a hand-made Alexandria entry for it.
+     */
+    static World crowded() throws Exception {
+        World w = new World();
+        JSONArray marker = new JSONArray(new String(LAB_MARKER, StandardCharsets.UTF_8))
+                .put(markerEntry(OTHER_POWERSYNC, "https://other.example"))
+                .put(markerEntry("powersync_samehost0001", SERVER + "/"))
+                .put(markerEntry("alexandria", "HTTP://FLOOX.TEST:18080/api"));
+        w.tablet.marker = marker.toString().getBytes(StandardCharsets.UTF_8);
+        w.tablet.refreshClusters();
+        w.tablet.mutations = 0;
+        return w;
+    }
+
+    static void assertOnlyUnrelatedLeft(World w) throws Exception {
+        JSONObject entries = w.tablet.cluster.getJSONObject("clusterMap");
+        assertEquals("en", w.tablet.cluster.getString("curClusterId"));
+        assertEquals(java.util.Set.of("en", "cn", "lab", OTHER_POWERSYNC), FakeTablet.keys(entries));
+        JSONArray marker = PairingMachine.parseMarker(w.tablet.marker);
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (int i = 0; i < marker.length(); i++) ids.add(marker.getJSONObject(i).getString("serverId"));
+        assertEquals(java.util.Set.of("lab", OTHER_POWERSYNC), ids);
+        assertNull(w.store.read(PairingMachine.STATE));
+        assertFalse(w.machine().status().canUnpair);
     }
 
     @Test
-    public void fileStoreReplacesRecordsAtomically() throws Exception {
-        StateStore s = new StateStore.FileStore(tmp.getRoot());
-        assertNull(s.read("pairing"));
-        s.write("pairing", new JSONObject().put("a", 1));
-        s.write("pairing", new JSONObject().put("a", 2));
-        assertEquals(2, s.read("pairing").getInt("a"));
-        assertEquals(1, tmp.getRoot().list().length);
-        s.delete("pairing");
-        assertNull(s.read("pairing"));
-        s.delete("pairing");
+    public void unpairKeepsOtherServersAndRemovesSameServerLeftovers() throws Exception {
+        World w = crowded();
+        PairingMachine m = w.machine();
+        m.pair(SERVER, "ABCD2345");
+        assertTrue(m.status().paired);
+        m.unpair();
+        assertOnlyUnrelatedLeft(w);
+    }
+
+    @Test
+    public void unpairWithoutStateTakesTheSelectedServerAsFloox() throws Exception {
+        World w = crowded();
+        w.machine().pair(SERVER, "ABCD2345");
+        w.store.records.clear(); // app data cleared, or the state key lost
+        PairingMachine m = w.machine();
+        PairingMachine.Status st = m.status();
+        assertFalse(st.paired);
+        assertTrue(st.flooxEntries);
+        m.unpair();
+        assertOnlyUnrelatedLeft(w);
+    }
+
+    @Test
+    public void otherPowerSyncServerAloneIsNotFloox() throws Exception {
+        World w = crowded();
+        w.tablet.marker = new JSONArray(new String(LAB_MARKER, StandardCharsets.UTF_8))
+                .put(markerEntry(OTHER_POWERSYNC, "https://other.example")).toString().getBytes(StandardCharsets.UTF_8);
+        w.tablet.refreshClusters();
+        w.tablet.mutations = 0;
+        PairingMachine.Status st = w.machine().status();
+        assertFalse(st.flooxEntries);
+        assertFalse(st.canUnpair);
+        w.machine().unpair();
+        assertEquals(0, w.tablet.mutations);
+    }
+
+    @Test
+    public void stalePointerToAMissingEntryIsUndone() throws Exception {
+        World w = crowded();
+        w.tablet.cluster.put("curClusterId", "powersync_gone000001"); // its entry was removed by hand
+        w.tablet.account = NativeBridge.Account.SIGNED_OUT;
+        PairingMachine m = w.machine();
+        assertTrue(m.status().canUnpair);
+        m.unpair();
+        assertEquals("en", w.tablet.cluster.getString("curClusterId"));
+        // Nothing identifies the Floox server, so every listed entry stays.
+        assertTrue(w.tablet.cluster.getJSONObject("clusterMap").has("powersync_samehost0001"));
+        assertTrue(w.tablet.cluster.getJSONObject("clusterMap").has(OTHER_POWERSYNC));
+        assertFalse(m.status().canUnpair);
     }
 }

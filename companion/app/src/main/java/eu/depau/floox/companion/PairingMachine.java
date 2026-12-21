@@ -5,6 +5,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -56,7 +57,7 @@ public final class PairingMachine {
         public boolean paired;
         /** "pair" or "unpair" when an operation was interrupted, else null. */
         public String operation;
-        /** Floox-owned servers are in ksync's server list or the marker file. */
+        /** Entries unpairing would remove (see {@link #scope}) are in ksync's server list or the marker file. */
         public boolean flooxEntries;
         public boolean canUnpair;
         /** A BOOX (non-Floox) account is signed in. */
@@ -94,8 +95,10 @@ public final class PairingMachine {
         catch (Exception e) { st.markerReadable = false; }
         st.operation = op == null ? null : op.getString("kind");
         st.paired = op == null && profile != null && live(profile, map, a);
-        st.flooxEntries = !ownedIds(map, marker, null).isEmpty();
-        st.canUnpair = st.paired || st.flooxEntries || s != null || (a.loggedIn && owned(a.clusterId));
+        JSONObject scope = scope(profile, map, marker, a);
+        st.flooxEntries = !present(map, marker, scope).isEmpty();
+        // Without saved state, a selection of or sign-in to a powersync_* server (even a missing one) is undone too.
+        st.canUnpair = st.paired || st.flooxEntries || s != null || scope.getJSONArray("ids").length() > 0;
         st.onyxSignedIn = a.loggedIn && !owned(a.clusterId);
         if (profile != null) {
             st.server = profile.getString("serverURL");
@@ -147,7 +150,7 @@ public final class PairingMachine {
 
         // An earlier pairing's baseline is the tablet before any Floox change: keep it.
         JSONObject baseline = s == null ? null : s.optJSONObject("baseline");
-        if (baseline == null) baseline = captureBaseline();
+        if (baseline == null) baseline = captureBaseline(profile);
         JSONObject next = new JSONObject().put("profile", profile).put("baseline", baseline)
                 .put("op", new JSONObject().put("kind", PAIR).put("step", 0));
         store.write(STATE, next);
@@ -163,25 +166,113 @@ public final class PairingMachine {
         else runUnpair(s);
     }
 
-    /** Returns the tablet to its pre-pairing server, removing every Floox-owned entry. */
+    /** Returns the tablet to its pre-pairing server, removing Floox's entries and what would get in the way (see {@link #scope}). */
     public void unpair() throws Exception {
         JSONObject s = store.read(STATE);
-        if (s == null) {
+        JSONObject op = s == null ? null : s.optJSONObject("op");
+        if (op == null || !UNPAIR.equals(op.getString("kind"))) {
+            // Fixed once at the start: later steps sign out and switch away from what identifies Floox without saved state.
             JSONObject map = nativeIO.read(CLUSTER);
             NativeBridge.Account a = nativeIO.account();
-            if (ownedIds(map, parseMarker(nativeIO.readMarker()), null).isEmpty() && !(a.loggedIn && owned(a.clusterId)))
-                return; // nothing of Floox on this tablet
-            s = new JSONObject();
-        }
-        JSONObject op = s.optJSONObject("op");
-        if (op == null || !UNPAIR.equals(op.getString("kind"))) {
-            s.put("op", new JSONObject().put("kind", UNPAIR).put("step", 0));
+            JSONArray marker = parseMarker(nativeIO.readMarker());
+            JSONObject scope = scope(s == null ? null : s.optJSONObject("profile"), map, marker, a);
+            if (s == null) {
+                if (present(map, marker, scope).isEmpty() && scope.getJSONArray("ids").length() == 0)
+                    return; // nothing of Floox on this tablet
+                s = new JSONObject();
+            }
+            s.put("op", new JSONObject().put("kind", UNPAIR).put("step", 0).put("scope", scope));
             store.write(STATE, s);
         }
         runUnpair(s);
     }
 
-    private JSONObject captureBaseline() throws Exception {
+    /**
+     * What unpairing removes; every other entry stays, including PowerSync ones that point at
+     * other servers. Returned as {"ids": [...], "origin": "scheme://host:port"} (origin optional):
+     * <ul>
+     * <li>Floox's own entry: the cluster id of the saved enrollment.</li>
+     * <li>Any entry, in ksync's list or the marker file and whatever its id, whose onyxHostBaseUrl
+     * is on the Floox server's origin: a leftover of an earlier PowerSync, Alexandria or Floox
+     * pairing with this same server, which would come back as a dead duplicate of it.</li>
+     * <li>Without saved state (app data cleared), the Floox server is the {@code powersync_*}
+     * entry the tablet has selected or whose account is signed in: the pairing the user sees.</li>
+     * </ul>
+     * A curClusterId left pointing at a removed or missing entry is moved to the server unpairing
+     * returns to ({@link #target}); the marker file is deleted only when nothing else is left in it
+     * and there was none before pairing.
+     */
+    static JSONObject scope(JSONObject profile, JSONObject map, JSONArray marker, NativeBridge.Account a) throws Exception {
+        JSONArray ids = new JSONArray();
+        String origin = null;
+        if (profile != null) {
+            ids.put(clusterId(profile));
+            origin = origin(profile.getString("serverURL"));
+        } else {
+            Set<String> current = new LinkedHashSet<>();
+            String cur = map.optString("curClusterId", "");
+            if (owned(cur)) current.add(cur);
+            if (a.loggedIn && owned(a.clusterId)) current.add(a.clusterId);
+            for (String id : current) {
+                ids.put(id);
+                if (origin == null) origin = origin(hostOf(id, map, marker));
+            }
+        }
+        JSONObject scope = new JSONObject().put("ids", ids);
+        if (origin != null) scope.put("origin", origin);
+        return scope;
+    }
+
+    /** Whether the entry {@code id} with this host object (clusterHost or marker host) is in the scope. */
+    static boolean inScope(String id, JSONObject host, JSONObject scope) throws Exception {
+        JSONArray ids = scope.getJSONArray("ids");
+        for (int i = 0; i < ids.length(); i++) if (ids.getString(i).equals(id)) return true;
+        String origin = scope.optString("origin", null);
+        return origin != null && host != null && origin.equals(origin(host.optString("onyxHostBaseUrl", null)));
+    }
+
+    /** Ids of in-scope entries present in ksync's list or the marker file. */
+    static Set<String> present(JSONObject map, JSONArray marker, JSONObject scope) throws Exception {
+        Set<String> ids = new LinkedHashSet<>();
+        JSONObject entries = map.getJSONObject("clusterMap");
+        for (Iterator<String> k = entries.keys(); k.hasNext(); ) {
+            String id = k.next();
+            JSONObject e = entries.optJSONObject(id);
+            if (inScope(id, e == null ? null : e.optJSONObject("clusterHost"), scope)) ids.add(id);
+        }
+        if (marker != null)
+            for (int i = 0; i < marker.length(); i++) {
+                JSONObject m = marker.getJSONObject(i);
+                String id = m.optString("serverId");
+                if (inScope(id, m.optJSONObject("host"), scope)) ids.add(id);
+            }
+        return ids;
+    }
+
+    private static JSONObject hostOf(String id, JSONObject map, JSONArray marker) throws Exception {
+        JSONObject e = map.getJSONObject("clusterMap").optJSONObject(id);
+        if (e != null && e.optJSONObject("clusterHost") != null) return e.getJSONObject("clusterHost");
+        if (marker != null)
+            for (int i = 0; i < marker.length(); i++)
+                if (id.equals(marker.getJSONObject(i).optString("serverId"))) return marker.getJSONObject(i).optJSONObject("host");
+        return null;
+    }
+
+    private static String origin(JSONObject host) { return host == null ? null : origin(host.optString("onyxHostBaseUrl", null)); }
+
+    /** scheme://host[:port], lower-cased, or null when the URL has none. */
+    static String origin(String url) {
+        if (url == null) return null;
+        try {
+            URI u = URI.create(url.trim());
+            if (u.getScheme() == null || u.getHost() == null) return null;
+            return (u.getScheme() + "://" + u.getHost() + (u.getPort() < 0 ? "" : ":" + u.getPort())).toLowerCase(java.util.Locale.ROOT);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private JSONObject captureBaseline(JSONObject profile) throws Exception {
         JSONObject b = new JSONObject();
         JSONObject map = nativeIO.read(CLUSTER);
         String cur = map.optString("curClusterId", "");
@@ -194,7 +285,7 @@ public final class PairingMachine {
         b.put("flags", new JSONObject().put("notes", config.optString(NOTES, "false")).put("reader", config.optString(READER, "false")));
         byte[] raw = nativeIO.readMarker();
         if (raw != null) {
-            JSONArray all = parseMarker(raw), kept = withoutOwned(all, null);
+            JSONArray all = parseMarker(raw), kept = without(all, scope(profile, map, all, NativeBridge.Account.SIGNED_OUT));
             byte[] keep = kept.length() == all.length() ? raw : kept.toString().getBytes(StandardCharsets.UTF_8);
             b.put("marker", Base64.getEncoder().encodeToString(keep));
         }
@@ -257,8 +348,7 @@ public final class PairingMachine {
     }
 
     private void runUnpair(JSONObject s) throws Exception {
-        JSONObject profile = s.optJSONObject("profile"), baseline = s.optJSONObject("baseline"), op = s.getJSONObject("op");
-        String own = profile == null ? null : clusterId(profile);
+        JSONObject baseline = s.optJSONObject("baseline"), op = s.getJSONObject("op"), scope = op.getJSONObject("scope");
         UnpairStep[] steps = UnpairStep.values();
         for (int i = op.getInt("step"); i < steps.length; i++) {
             listener.step(UNPAIR, steps[i].name());
@@ -271,7 +361,7 @@ public final class PairingMachine {
                 }
                 case SELECT_BASELINE -> {
                     JSONObject map = nativeIO.read(CLUSTER);
-                    String target = target(map, baseline);
+                    String target = target(map, baseline, scope);
                     JSONObject entries = map.getJSONObject("clusterMap");
                     if (!entries.has(target)) {
                         entries.put(target, baseline.getJSONObject("entry"));
@@ -280,8 +370,8 @@ public final class PairingMachine {
                     }
                     if (!target.equals(map.optString("curClusterId"))) nativeIO.switchCluster(target);
                 }
-                case CLUSTER_MAP, CLUSTER_MAP_AGAIN -> removeOwnedEntries(baseline, own);
-                case MARKER -> restoreMarker(baseline, own);
+                case CLUSTER_MAP, CLUSTER_MAP_AGAIN -> removeEntries(baseline, scope);
+                case MARKER -> restoreMarker(baseline, scope);
                 case REFRESH -> bestEffort("refresh the server list", nativeIO::refreshClusters);
                 case FLAGS_RESTORE -> {
                     // Sync stays off unless the BOOX account from before pairing is still signed in
@@ -298,35 +388,45 @@ public final class PairingMachine {
         store.delete(STATE);
     }
 
-    /** The server to return to: the baseline one, else the current stock one, else "en", else any stock one. */
-    static String target(JSONObject map, JSONObject baseline) throws Exception {
+    /**
+     * The server to return to: the baseline one, else the current stock one, else "en", else any
+     * stock one. Neither a {@code powersync_*} entry nor one in the unpair scope is a candidate.
+     */
+    static String target(JSONObject map, JSONObject baseline, JSONObject scope) throws Exception {
         JSONObject entries = map.getJSONObject("clusterMap");
         if (baseline != null && baseline.has("clusterId")) {
             String b = baseline.getString("clusterId");
-            if (entries.has(b) || baseline.has("entry")) return b;
+            JSONObject e = entries.has(b) ? entries.optJSONObject(b) : baseline.optJSONObject("entry");
+            if (e != null && !inScope(b, e.optJSONObject("clusterHost"), scope)) return b;
         }
         String cur = map.optString("curClusterId", "");
-        if (!cur.isEmpty() && !owned(cur) && entries.has(cur)) return cur;
-        if (entries.has("en")) return "en";
+        if (stock(cur, entries, scope)) return cur;
+        if (stock("en", entries, scope)) return "en";
         List<String> stock = new ArrayList<>();
         for (Iterator<String> k = entries.keys(); k.hasNext(); ) {
             String key = k.next();
-            if (!owned(key)) stock.add(key);
+            if (stock(key, entries, scope)) stock.add(key);
         }
         if (stock.isEmpty()) throw new IOException("ksync lists no BOOX server to return to");
         Collections.sort(stock);
         return stock.get(0);
     }
 
-    private void removeOwnedEntries(JSONObject baseline, String own) throws Exception {
+    private static boolean stock(String id, JSONObject entries, JSONObject scope) throws Exception {
+        JSONObject e = entries.optJSONObject(id);
+        return e != null && !owned(id) && !inScope(id, e.optJSONObject("clusterHost"), scope);
+    }
+
+    private void removeEntries(JSONObject baseline, JSONObject scope) throws Exception {
         JSONObject map = nativeIO.read(CLUSTER);
         JSONObject entries = map.getJSONObject("clusterMap");
         boolean changed = false;
-        for (String id : ownedIds(map, null, own)) {
-            if (entries.has(id)) { entries.remove(id); changed = true; }
+        for (String id : present(map, null, scope)) {
+            entries.remove(id);
+            changed = true;
         }
-        if (owned(map.optString("curClusterId", null))) {
-            map.put("curClusterId", target(map, baseline));
+        if (!entries.has(map.optString("curClusterId", ""))) { // stale pointer to a removed or missing entry
+            map.put("curClusterId", target(map, baseline, scope));
             changed = true;
         }
         if (changed) {
@@ -335,14 +435,14 @@ public final class PairingMachine {
         }
     }
 
-    private void restoreMarker(JSONObject baseline, String own) throws Exception {
+    private void restoreMarker(JSONObject baseline, JSONObject scope) throws Exception {
         byte[] raw = nativeIO.readMarker();
         byte[] before = baseline != null && baseline.has("marker") ? Base64.getDecoder().decode(baseline.getString("marker")) : null;
         if (raw == null) {
             if (before != null) nativeIO.writeMarker(before);
             return;
         }
-        JSONArray all = parseMarker(raw), kept = withoutOwned(all, own);
+        JSONArray all = parseMarker(raw), kept = without(all, scope);
         if (before != null && NativeConfig.canonical(kept).equals(NativeConfig.canonical(parseMarker(before)))) {
             if (!Arrays.equals(raw, before)) nativeIO.writeMarker(before); // exact original bytes
         } else if (before == null && kept.length() == 0) {
@@ -368,26 +468,11 @@ public final class PairingMachine {
         catch (Exception e) { listener.warning("Could not " + what + ": " + e.getMessage(), e); }
     }
 
-    static Set<String> ownedIds(JSONObject map, JSONArray marker, String own) throws Exception {
-        Set<String> ids = new LinkedHashSet<>();
-        if (own != null) ids.add(own);
-        for (Iterator<String> k = map.getJSONObject("clusterMap").keys(); k.hasNext(); ) {
-            String id = k.next();
-            if (owned(id)) ids.add(id);
-        }
-        if (marker != null)
-            for (int i = 0; i < marker.length(); i++) {
-                String id = marker.getJSONObject(i).optString("serverId");
-                if (owned(id)) ids.add(id);
-            }
-        return ids;
-    }
-
-    private static JSONArray withoutOwned(JSONArray all, String own) throws Exception {
+    private static JSONArray without(JSONArray all, JSONObject scope) throws Exception {
         JSONArray kept = new JSONArray();
         for (int i = 0; i < all.length(); i++) {
-            String id = all.getJSONObject(i).optString("serverId");
-            if (!owned(id) && !id.equals(own)) kept.put(all.get(i));
+            JSONObject m = all.getJSONObject(i);
+            if (!inScope(m.optString("serverId"), m.optJSONObject("host"), scope)) kept.put(m);
         }
         return kept;
     }
