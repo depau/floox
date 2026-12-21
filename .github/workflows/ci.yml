@@ -1,9 +1,10 @@
 name: CI
 
 # Every push and pull request builds and tests. A main push then publishes the nightly: the
-# `nightly` prerelease with its floox-companion.apk, and the edge/nightly images. A vYY.M.N
-# tag on a tested nightly's commit publishes the release: the GitHub release with its
-# floox-companion.apk, the <version>/latest images and the Helm chart.
+# `nightly` prerelease with its floox-companion.apk, the edge/nightly images and the Helm
+# chart as 0.0.0-nightly.<commits>. A vYY.M.N tag on a tested nightly's commit publishes the
+# release: the GitHub release with its floox-companion.apk, the <version>/latest images and
+# the Helm chart as <version>.
 on:
   push:
     branches: ['**']
@@ -31,6 +32,8 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       code: ${{ steps.version.outputs.code }}
       channel: ${{ steps.version.outputs.channel }}
+      chart: ${{ steps.version.outputs.chart }}
+      app: ${{ steps.version.outputs.app }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -327,17 +330,22 @@ jobs:
           gh release upload "$TAG" floox-companion.apk --clobber
           gh release edit "$TAG" --draft=false --latest
 
-  # Publishes the chart as oci://ghcr.io/depau/charts/floox, versioned like the release; its
-  # appVersion picks the matching image, so this waits for the image.
+  # Publishes the chart as oci://ghcr.io/depau/charts/floox: <version> from a release tag,
+  # 0.0.0-nightly.<commits> from main. Its appVersion picks the matching image, so this waits
+  # for the image. The status check is explicit because the implicit success() also counts the
+  # jobs image itself needs, some of which are always skipped.
   publish-chart:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [version, chart, image]
+    if: >-
+      ${{ !cancelled() && needs.image.result == 'success' && github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+    needs: [version, image]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     env:
-      VERSION: ${{ needs.version.outputs.version }}
+      CHART_VERSION: ${{ needs.version.outputs.chart }}
+      APP_VERSION: ${{ needs.version.outputs.app }}
     steps:
       - uses: actions/checkout@v7
       - uses: azure/setup-helm@v5
@@ -349,6 +357,6 @@ jobs:
         run: |
           set -euo pipefail
           helm dependency build deploy/helm/floox
-          helm package deploy/helm/floox --version "$VERSION" --app-version "$VERSION"
+          helm package deploy/helm/floox --version "$CHART_VERSION" --app-version "$APP_VERSION"
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
-          helm push "floox-$VERSION.tgz" oci://ghcr.io/depau/charts
+          helm push "floox-$CHART_VERSION.tgz" oci://ghcr.io/depau/charts

@@ -9,6 +9,10 @@
 #            nightlies, so a release (always a tested nightly's commit) installs over its
 #            nightly and later nightlies install over it; 1 otherwise
 #   channel  release | nightly | dev
+#   chart    the Helm chart's version: 0.0.0-nightly.<commits on main> for nightlies, a
+#            prerelease below every release that Helm skips by default; version otherwise
+#   app      the chart's appVersion, its default image tag: nightly for nightlies, version
+#            otherwise
 #
 # Reads GITHUB_EVENT_NAME, GITHUB_REF and GITHUB_REF_NAME, and the checked-out commit (a full
 # clone on main).
@@ -32,13 +36,17 @@ elif [[ "$event" == push && "$ref" == refs/heads/main ]]; then
 		echo "::error::nightly versions count main's commits: check out with fetch-depth: 0" >&2
 		exit 1
 	fi
-	version="$((10#$(date -u -d "@$ts" +%y))).$(date -u -d "@$ts" +%-m).$(git rev-list --count HEAD)"
+	count="$(git rev-list --count HEAD)"
+	version="$((10#$(date -u -d "@$ts" +%y))).$(date -u -d "@$ts" +%-m).$count"
 	code="$((ts / 60))"
 	channel=nightly
+	chart="0.0.0-nightly.$count"
+	app=nightly
 else
 	version=0.1.0
 	code=1
 	channel=dev
 fi
 
-printf 'version=%s\ncode=%s\nchannel=%s\n' "$version" "$code" "$channel"
+printf 'version=%s\ncode=%s\nchannel=%s\nchart=%s\napp=%s\n' \
+	"$version" "$code" "$channel" "${chart:-$version}" "${app:-$version}"
