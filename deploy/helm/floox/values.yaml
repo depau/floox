@@ -1,102 +1,122 @@
-# Default values deploy Floox with a bundled dex instance on the same origin,
-# reachable through Floox's /dex/ reverse proxy, exactly like deploy/compose.
-#
-# Set publicUrl before installing; everything else has a working default.
+nameOverride: ""
+fullnameOverride: ""
 
 image:
   repository: ghcr.io/depau/floox
-  # Defaults to the chart appVersion. Set it to override.
-  tag: ""
+  tag: ""            # default: Chart appVersion
   pullPolicy: IfNotPresent
+imagePullSecrets: [] # e.g. [{name: regcred}]
 
-# Absolute base URL Floox is served from (scheme + host, no trailing slash).
-# Cookies are Secure only when it is https.
-publicUrl: ""  # e.g. https://floox.example.org
+# Absolute base URL (scheme + host, no trailing slash). Required.
+publicUrl: ""
 
-# Empty means SQLite on the persistence PVC (sqlite:///var/lib/floox/floox.db).
-# Otherwise a postgres:// URL; it is stored in the floox Secret.
+# Floox's at-rest key (signs sign-in cookies, seals stored settings): a Secret key
+# holding exactly 32 bytes. Empty name: Floox creates secret.key on the data volume.
+# Required when persistence.enabled is false.
+secretKey:
+  secretRef:
+    name: ""
+    key: secret.key
+
 database:
-  url: ""
+  type: sqlite       # sqlite (floox.db on the data volume) or postgres
+  postgres:
+    host: ""
+    port: 5432
+    database: floox
+    user: floox
+    sslMode: require # disable, require, verify-ca or verify-full
+    passwordSecretRef:
+      name: ""
+      key: password
 
-# Bundled dex, enabled by default. The OIDC client secret is generated at
-# install time and reused by `helm upgrade` through the Secret's lookup, so it
-# survives upgrades; set dex.clientSecret to pin it instead. To use an external
-# IdP, set dex.enabled: false plus the oidc.* values below.
 dex:
   enabled: true
   image:
     repository: ghcr.io/dexidp/dex
     tag: v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
-  clientSecret: ""
-  persistence:
+  # OIDC client secret shared by Floox and dex. Empty name: the chart creates
+  # <fullname>-dex-client once and keeps it across upgrades (helm lookup; under
+  # `helm template`/ArgoCD set a name instead, or it changes on every render).
+  clientSecretRef:
+    name: ""
+    key: client-secret
+  # dex `storage` block, verbatim. Empty: Floox's Postgres database when
+  # database.type is postgres, otherwise sqlite3 on dex.persistence. Reference
+  # secrets as $VARS and add them with dex.extraEnv.
+  storage: {}
+  extraEnv: []
+  persistence:       # only for sqlite3 storage
     size: 1Gi
+    storageClassName: ""
+    existingClaim: ""
+  logLevel: ""       # debug, info, warn or error
   resources: {}
 
-# External IdP; ignored while dex.enabled is true.
+# External IdP; used when dex.enabled is false.
 oidc:
-  issuer: ""       # e.g. https://sso.example.org/realms/floox
+  issuer: ""
   clientID: ""
-  clientSecret: "" # stored in the floox Secret
-  # Rewrites token/JWKS URLs that start with the issuer to start with this;
-  # only needed when Floox cannot reach the IdP at its public URL.
+  clientSecretRef:
+    name: ""
+    key: client-secret
   internalURL: ""
-  # Sign-in button reads "Sign in with {name}" only when set.
   providerName: ""
-  # Admin from an IdP claim (comma-separated values), e.g. claim groups.
   adminClaim: ""
   adminValues: ""
-  # Sign-in only with one of these values in the claim (comma-separated),
-  # e.g. claim groups. Applies to every sign-in; dex passwords carry no groups.
   requiredClaim: ""
   requiredValues: ""
 
-# S3-compatible bucket for files (books, notes, uploads). Empty endpoint keeps
-# them on the persistence PVC, which is still needed for secret.key and caches.
+# S3-compatible bucket for files; empty endpoint keeps them on the data volume.
 s3:
-  endpoint: ""      # e.g. https://s3.example.org (http:// for plain HTTP)
-  bucket: ""        # required when endpoint is set
+  endpoint: ""
+  bucket: ""
   region: ""
-  accessKey: ""     # stored in the floox Secret
-  secretKey: ""     # stored in the floox Secret
-  prefix: ""        # key prefix inside the bucket
-  bucketLookup: path  # path or dns (virtual-host style)
-  # proxy streams downloads through Floox; redirect sends browsers to a
-  # 15-minute presigned URL. Tablets are always proxied: their OSS client
-  # follows no redirects.
-  downloads: proxy
+  prefix: ""
+  bucketLookup: path # path or dns
+  downloads: proxy   # proxy or redirect
+  accessKeySecretRef:
+    name: ""
+    key: access-key
+  secretKeySecretRef:
+    name: ""
+    key: secret-key
 
-# Floox data (SQLite database, blobs, secret.key) when database.url is empty.
-persistence:
-  size: 5Gi
-  # storageClassName: ""
-
-# Inserted as admin when the users table is empty.
 bootstrapAdminEmail: ""
 
-resources: {}
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
-  # limits:
-  #   cpu: 500m
-  #   memory: 512Mi
+# /var/lib/floox. false = emptyDir: needs database.type postgres, s3.endpoint
+# and secretKey.secretRef.name.
+persistence:
+  enabled: true
+  size: 5Gi
+  storageClassName: ""
+  existingClaim: ""
 
-# Extra environment variables on the Floox Deployment, e.g.
-#   - name: FLOOX_ONYX_BASE_URL
-#     value: https://push.boox.com
+resources: {}
+# Extra container env (Kubernetes EnvVar list: value or valueFrom), e.g.
+# FLOOX_AI_API_KEY from a secretKeyRef, FLOOX_ONYX_BASE_URL, FLOOX_LOG_LEVEL.
 extraEnv: []
 
-# Optional Ingress in front of Floox's Service.
-ingress:
-  enabled: false
-  className: ""
-  host: ""  # required when enabled; the chart does not touch publicUrl
-  tls: false
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
 
 service:
   type: ClusterIP
   port: 8080
 
-# Comma-separated nodejs logger level etc. for the bundled dex, optional.
-dexConfig:
-  loggerLevel: ""
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""           # default: publicUrl's host
+  tls: false         # secret <fullname>-tls
+
+# Gateway API HTTPRoute.
+httpRoute:
+  enabled: false
+  annotations: {}
+  parentRefs: []     # required, e.g. [{name: gateway, namespace: gateway, sectionName: https}]
+  hostnames: []      # default: [publicUrl's host]

@@ -8,7 +8,7 @@ publicUrl: https://floox.example.org
 oidc:
   issuer: https://sso.example.org/realms/floox
   clientID: floox
-  clientSecret: change-me
+  clientSecretRef: {name: floox-oidc}
   providerName: "Keycloak"
   adminClaim: groups
   adminValues: "floox-admins"

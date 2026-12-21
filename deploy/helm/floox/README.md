@@ -1,0 +1,134 @@
+# Floox Helm chart
+
+Deploys Floox and, by default, a bundled dex for sign-in on the same origin (`<publicUrl>/dex`),
+like `deploy/compose`. The chart renders its objects with the
+[bjw-s common library](https://bjw-s-labs.github.io/helm-charts/docs/common-library/), but its
+values are Floox's own: see `values.yaml`. `values.schema.json` rejects unknown keys, so a
+misspelt or inline secret value fails at install time.
+
+## Install
+
+```sh
+helm dependency build deploy/helm/floox
+helm install floox deploy/helm/floox --set publicUrl=https://floox.example.org
+```
+
+This runs Floox on SQLite and dex on sqlite3, each on its own PVC (`<fullname>-data`,
+`<fullname>-dex-data`). Pods run as non-root with a read-only root filesystem.
+
+## Secrets
+
+The chart never takes a secret value. Every secret is a `*SecretRef` (`name`, `key`) to a Secret
+in the release namespace, which you create yourself or through ExternalSecrets or Sealed Secrets.
+
+| Value | Holds | Example |
+|---|---|---|
+| `oidc.clientSecretRef` | OIDC client secret (external IdP) | `kubectl create secret generic floox-oidc --from-literal=client-secret=…` |
+| `dex.clientSecretRef` | OIDC client secret (bundled dex); optional, see below | `kubectl create secret generic floox-dex-client --from-literal=client-secret=$(openssl rand -hex 32)` |
+| `database.postgres.passwordSecretRef` | PostgreSQL password | `kubectl create secret generic floox-db --from-literal=password=…` |
+| `s3.accessKeySecretRef`, `s3.secretKeySecretRef` | S3 keys | `kubectl create secret generic floox-s3 --from-literal=access-key=… --from-literal=secret-key=…` |
+| `secretKey.secretRef` | `secret.key`, exactly 32 bytes | `head -c 32 /dev/urandom > secret.key && kubectl create secret generic floox-secret-key --from-file=secret.key` |
+
+`secret.key` signs sign-in cookies and seals stored settings. Without `secretKey.secretRef`, Floox
+creates it on the data PVC on first start. Losing it signs everyone out and loses those settings.
+
+## PostgreSQL
+
+```yaml
+database:
+  type: postgres
+  postgres:
+    host: floox-db-rw          # CloudNativePG cluster "floox-db"
+    user: app
+    database: app
+    sslMode: require
+    passwordSecretRef: {name: floox-db-app, key: password}
+```
+
+The URL is built from these fields; the password reaches Floox as `FLOOX_DATABASE_PASSWORD`, so
+any character is safe. The bundled dex stores its users in the same database: its tables
+(`password`, `keys`, `client`, …) do not overlap with Floox's.
+
+## Files on S3 and running without a PVC
+
+```yaml
+s3:
+  endpoint: https://s3.example.org
+  bucket: floox
+  accessKeySecretRef: {name: floox-s3, key: access-key}
+  secretKeySecretRef: {name: floox-s3, key: secret-key}
+```
+
+`persistence.enabled: false` puts `/var/lib/floox` on an emptyDir. It needs all three of:
+- `database.type: postgres`;
+- `s3.endpoint`;
+- `secretKey.secretRef.name`.
+
+The chart refuses to render otherwise. With PostgreSQL, the bundled dex needs no PVC either.
+
+To move an existing `secret.key` off the PVC, copy it from a pod that mounts the data PVC, for
+example:
+
+```sh
+kubectl debug -it deploy/floox --image=busybox --target=app -- cat /proc/1/root/var/lib/floox/secret.key > secret.key
+kubectl create secret generic floox-secret-key --from-file=secret.key
+```
+
+Check the copy is 32 bytes (`wc -c secret.key`) before setting `secretKey.secretRef.name`.
+
+## Gateway API / Ingress
+
+```yaml
+httpRoute:
+  enabled: true
+  parentRefs: [{name: gateway, namespace: gateway, sectionName: https}]
+  # hostnames default to publicUrl's host
+```
+
+```yaml
+ingress:
+  enabled: true
+  className: nginx
+  tls: true                    # uses the Secret <fullname>-tls
+  # host defaults to publicUrl's host
+```
+
+## Bundled dex
+
+- **Storage:** Floox's PostgreSQL database when `database.type` is `postgres`, otherwise sqlite3
+  on its own PVC (`dex.persistence`).
+- **Other storage:** set `dex.storage` to a dex `storage` block, verbatim. Reference secrets as
+  `$VARS` (dex expands them) and add the variables with `dex.extraEnv`:
+  ```yaml
+  dex:
+    storage:
+      type: mysql
+      config: {host: mysql, database: dex, user: dex, password: $DEX_DB_PASSWORD}
+    extraEnv:
+      - name: DEX_DB_PASSWORD
+        valueFrom: {secretKeyRef: {name: dex-db, key: password}}
+  ```
+  `type: kubernetes` needs RBAC and CRDs this chart does not create.
+- **Client secret:** with `dex.clientSecretRef.name` empty, the chart creates
+  `<fullname>-dex-client` once and keeps its value across upgrades with `helm lookup`. Under
+  `helm template` (e.g. ArgoCD) lookup returns nothing and the value changes on every render:
+  create the Secret yourself and set `dex.clientSecretRef.name`.
+
+## External IdP
+
+```yaml
+dex:
+  enabled: false
+oidc:
+  issuer: https://sso.example.org/realms/floox
+  clientID: floox
+  clientSecretRef: {name: floox-oidc, key: client-secret}
+  providerName: Keycloak       # "Sign in with Keycloak"
+  internalURL: ""              # issuer as reached from inside the cluster, when it differs
+  adminClaim: groups           # admins: claim holds one of adminValues
+  adminValues: floox-admins
+  requiredClaim: ""            # sign-in only with one of requiredValues
+  requiredValues: ""
+```
+
+Register `<publicUrl>/auth/callback` as the redirect URI.

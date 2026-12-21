@@ -1,0 +1,202 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Floox chart values",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "secretRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "key"],
+      "properties": {
+        "name": {"type": "string", "description": "Name of an existing Secret; empty means not configured."},
+        "key": {"type": "string", "minLength": 1, "description": "Key inside the Secret."}
+      }
+    },
+    "envVar": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "description": "Variable name."}
+      }
+    },
+    "persistentVolume": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "size": {"type": "string", "description": "Requested size of the PVC."},
+        "storageClassName": {"type": "string", "description": "StorageClass of the PVC; empty uses the cluster default."},
+        "existingClaim": {"type": "string", "description": "Existing PVC to use instead of creating one."}
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"type": "string", "minLength": 1, "description": "Image repository."},
+        "tag": {"type": "string", "description": "Image tag."}
+      }
+    }
+  },
+  "properties": {
+    "common": {"type": "object", "description": "Defaults of the bjw-s common library, injected by Helm; not a Floox setting."},
+    "global": {"type": "object", "description": "Injected by Helm for charts with dependencies; not a Floox setting."},
+    "nameOverride": {"type": "string", "description": "Overrides the chart name in resource names and labels."},
+    "fullnameOverride": {"type": "string", "description": "Overrides the full resource name prefix."},
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Floox image.",
+      "properties": {
+        "repository": {"type": "string", "minLength": 1, "description": "Image repository."},
+        "tag": {"type": "string", "description": "Image tag; default: Chart appVersion."},
+        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"], "description": "Pull policy of the Floox and dex images."}
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "description": "Image pull secrets, e.g. [{name: regcred}].",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {"name": {"type": "string", "description": "Secret name."}}
+      }
+    },
+    "publicUrl": {
+      "type": "string",
+      "pattern": "^(https?://[^\\s/?#@]+(/[^\\s?#]*[^\\s/?#])?)?$",
+      "description": "Absolute base URL (scheme + host, no trailing slash). Required."
+    },
+    "secretKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Floox's at-rest key (signs sign-in cookies, seals stored settings).",
+      "properties": {
+        "secretRef": {"$ref": "#/definitions/secretRef", "description": "Secret key holding exactly 32 bytes. Empty name: Floox creates secret.key on the data volume. Required when persistence.enabled is false."}
+      }
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Floox's database.",
+      "properties": {
+        "type": {"enum": ["sqlite", "postgres"], "description": "sqlite (floox.db on the data volume) or postgres."},
+        "postgres": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "PostgreSQL connection, used when type is postgres.",
+          "properties": {
+            "host": {"type": "string", "description": "Server host."},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "Server port."},
+            "database": {"type": "string", "description": "Database name."},
+            "user": {"type": "string", "description": "User name."},
+            "sslMode": {"enum": ["disable", "require", "verify-ca", "verify-full"], "description": "TLS mode."},
+            "passwordSecretRef": {"$ref": "#/definitions/secretRef", "description": "Secret key holding the password."}
+          }
+        }
+      }
+    },
+    "dex": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Bundled dex identity provider.",
+      "properties": {
+        "enabled": {"type": "boolean", "description": "Run the bundled dex; false uses the oidc.* values."},
+        "image": {"$ref": "#/definitions/image", "description": "dex image."},
+        "clientSecretRef": {"$ref": "#/definitions/secretRef", "description": "OIDC client secret shared by Floox and dex. Empty name: the chart creates <fullname>-dex-client once and keeps it across upgrades."},
+        "storage": {"type": "object", "description": "dex storage block, verbatim. Empty: Floox's Postgres database when database.type is postgres, otherwise sqlite3 on dex.persistence."},
+        "extraEnv": {"type": "array", "items": {"$ref": "#/definitions/envVar"}, "description": "Extra dex container env, e.g. the secrets dex.storage references as $VARS."},
+        "persistence": {"$ref": "#/definitions/persistentVolume", "description": "dex PVC, only for sqlite3 storage."},
+        "logLevel": {"enum": ["", "debug", "info", "warn", "error"], "description": "dex log level."},
+        "resources": {"type": "object", "description": "dex container resources."}
+      }
+    },
+    "oidc": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "External IdP; used when dex.enabled is false.",
+      "properties": {
+        "issuer": {"type": "string", "description": "Issuer URL."},
+        "clientID": {"type": "string", "description": "Client ID."},
+        "clientSecretRef": {"$ref": "#/definitions/secretRef", "description": "Secret key holding the client secret."},
+        "internalURL": {"type": "string", "description": "Issuer URL as reached from inside the cluster, when it differs."},
+        "providerName": {"type": "string", "description": "Name on the sign-in button."},
+        "adminClaim": {"type": "string", "description": "Claim that makes users admins."},
+        "adminValues": {"type": "string", "description": "Comma-separated values of adminClaim that make users admins."},
+        "requiredClaim": {"type": "string", "description": "Claim required for every sign-in."},
+        "requiredValues": {"type": "string", "description": "Comma-separated values of requiredClaim that allow sign-in."}
+      }
+    },
+    "s3": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "S3-compatible bucket for files; empty endpoint keeps them on the data volume.",
+      "properties": {
+        "endpoint": {"type": "string", "description": "Endpoint URL."},
+        "bucket": {"type": "string", "description": "Bucket name."},
+        "region": {"type": "string", "description": "Region."},
+        "prefix": {"type": "string", "description": "Key prefix inside the bucket."},
+        "bucketLookup": {"enum": ["path", "dns"], "description": "Bucket addressing: path or dns (virtual-host style)."},
+        "downloads": {"enum": ["proxy", "redirect"], "description": "proxy streams browser downloads through Floox; redirect sends presigned URLs."},
+        "accessKeySecretRef": {"$ref": "#/definitions/secretRef", "description": "Secret key holding the access key."},
+        "secretKeySecretRef": {"$ref": "#/definitions/secretRef", "description": "Secret key holding the secret key."}
+      }
+    },
+    "bootstrapAdminEmail": {"type": "string", "description": "Inserted as admin when the users table is empty."},
+    "persistence": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "/var/lib/floox. enabled false = emptyDir: needs database.type postgres, s3.endpoint and secretKey.secretRef.name.",
+      "properties": {
+        "enabled": {"type": "boolean", "description": "Keep /var/lib/floox on a PVC."},
+        "size": {"type": "string", "description": "Requested size of the PVC."},
+        "storageClassName": {"type": "string", "description": "StorageClass of the PVC; empty uses the cluster default."},
+        "existingClaim": {"type": "string", "description": "Existing PVC to use instead of creating one."}
+      }
+    },
+    "resources": {"type": "object", "description": "Floox container resources."},
+    "extraEnv": {"type": "array", "items": {"$ref": "#/definitions/envVar"}, "description": "Extra container env (Kubernetes EnvVar list: value or valueFrom)."},
+    "podAnnotations": {"type": "object", "description": "Floox pod annotations."},
+    "podLabels": {"type": "object", "description": "Floox pod labels."},
+    "nodeSelector": {"type": "object", "description": "Node selector for every pod."},
+    "tolerations": {"type": "array", "items": {"type": "object"}, "description": "Tolerations for every pod."},
+    "affinity": {"type": "object", "description": "Affinity for every pod."},
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Floox Service.",
+      "properties": {
+        "type": {"enum": ["ClusterIP", "NodePort", "LoadBalancer"], "description": "Service type."},
+        "port": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "Service port."}
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Ingress in front of Floox.",
+      "properties": {
+        "enabled": {"type": "boolean", "description": "Create the Ingress."},
+        "className": {"type": "string", "description": "IngressClass name."},
+        "annotations": {"type": "object", "description": "Ingress annotations."},
+        "host": {"type": "string", "description": "Host; default: publicUrl's host."},
+        "tls": {"type": "boolean", "description": "Enable TLS with the secret <fullname>-tls."}
+      }
+    },
+    "httpRoute": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Gateway API HTTPRoute.",
+      "properties": {
+        "enabled": {"type": "boolean", "description": "Create the HTTPRoute."},
+        "annotations": {"type": "object", "description": "HTTPRoute annotations."},
+        "parentRefs": {
+          "type": "array",
+          "description": "Gateways to attach to (required), e.g. [{name: gateway, namespace: gateway, sectionName: https}].",
+          "items": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string", "description": "Gateway name."}}}
+        },
+        "hostnames": {"type": "array", "items": {"type": "string"}, "description": "Hostnames; default: [publicUrl's host]."}
+      }
+    }
+  }
+}

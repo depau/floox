@@ -1,0 +1,6 @@
+{{- include "floox.validate" . -}}
+{{- $values := mustMergeOverwrite (dict "common" (deepCopy .Values.common)) (include "floox.bjws" . | fromYaml) -}}
+{{- $ctx := merge (dict) . -}}
+{{- $_ := set $ctx "Values" $values -}}
+{{- include "bjw-s.common.loader.init" $ctx -}}
+{{ include "bjw-s.common.loader.generate" $ctx }}

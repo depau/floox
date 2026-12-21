@@ -8,3 +8,4 @@ coverage.out
 /companion/build/
 /companion/app/build/
 /companion/local.properties
+/deploy/helm/floox/charts/

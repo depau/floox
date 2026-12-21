@@ -196,6 +196,15 @@ plugging into third-party components users already run.
     System follows the browser's `prefers-color-scheme`. The tablet's Store stays on the eink
     theme.
 
+- **2026-12-21: Helm chart on bjw-s common, secrets by reference only.**
+  - built on the bjw-s common library, with Floox-specific typed values; no bjw-s values exposed;
+  - secrets only as references to existing Secrets, never inline;
+  - an HTTPRoute next to the Ingress;
+  - with Postgres, S3 and a `secret.key` Secret, no PVC;
+  - the bundled dex shares Floox's Postgres database when Floox uses Postgres, else sqlite3 on
+    its own PVC, overridable by `dex.storage`;
+  - the dex client secret comes from `dex.clientSecretRef`, or is generated once by the chart.
+
 ## Proposed
 
 ### Two levels of sources (decided 2026-12-21)

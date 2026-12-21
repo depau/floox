@@ -94,15 +94,13 @@ jobs:
       - uses: azure/setup-helm@v5
         with:
           version: latest
-      - name: helm lint
+      - run: helm dependency build deploy/helm/floox
+      - name: helm lint and template
         run: |
-          helm lint deploy/helm/floox
-          helm lint deploy/helm/floox -f deploy/helm/floox/ci/dex-values.yaml
-          helm lint deploy/helm/floox -f deploy/helm/floox/ci/external-idp-values.yaml
-      - name: helm template
-        run: |
-          helm template deploy/helm/floox -f deploy/helm/floox/ci/dex-values.yaml > /dev/null
-          helm template deploy/helm/floox -f deploy/helm/floox/ci/external-idp-values.yaml > /dev/null
+          for values in deploy/helm/floox/ci/*.yaml; do
+            helm lint deploy/helm/floox -f "$values"
+            helm template deploy/helm/floox -f "$values" > /dev/null
+          done
 
   # Builds on every run; pushes ghcr.io/depau/floox:edge from main once the
   # other jobs pass.

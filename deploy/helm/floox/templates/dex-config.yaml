@@ -1,0 +1,35 @@
+{{- if .Values.dex.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "floox.fullname" . }}-dex
+  labels:
+    {{- include "floox.labels" . | nindent 4 }}
+    app.kubernetes.io/component: dex
+data:
+  config.yaml.tmpl: |
+    issuer: {{ printf "%s/dex" .Values.publicUrl | quote }}
+    storage:
+      {{- include "floox.dexStorage" . | nindent 6 }}
+    web:
+      http: 0.0.0.0:5556
+    frontend:
+      dir: /srv/dex/web
+      theme: floox
+      issuer: Floox
+    grpc:
+      addr: 0.0.0.0:5557
+    enablePasswordDB: true
+    oauth2:
+      skipApprovalScreen: true
+    {{- with .Values.dex.logLevel }}
+    logger:
+      level: {{ . | quote }}
+    {{- end }}
+    staticClients:
+      - id: floox
+        name: Floox
+        secretEnv: FLOOX_OIDC_CLIENT_SECRET
+        redirectURIs:
+          - {{ printf "%s/auth/callback" .Values.publicUrl | quote }}
+{{- end }}
