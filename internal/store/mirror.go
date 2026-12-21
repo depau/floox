@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -98,24 +100,28 @@ func bookLink(from *opds.Entry, href string) bool {
 }
 
 // mergeEditions folds entries of one feed that are the same book (same title
-// and first author) into one, keeping the entry with the most formats and
-// adding the others' formats; gutenberg.org lists every book twice, with and
-// without images.
+// and first author, and no different language) into one, keeping the entry with
+// the most formats and adding the others' formats; gutenberg.org lists every
+// book twice, with and without images.
 func mergeEditions(entries []opds.Entry) []opds.Entry {
 	out := make([]opds.Entry, 0, len(entries))
-	at := map[string]int{}
+	at := map[string][]int{}
 	for _, e := range entries {
 		if len(e.Acquisitions) == 0 {
 			out = append(out, e)
 			continue
 		}
 		key := matchKey(e)
-		i, ok := at[key]
-		if !ok {
-			at[key] = len(out)
+		j := slices.IndexFunc(at[key], func(i int) bool {
+			a, b := languageName(out[i].Language), languageName(e.Language)
+			return a == "" || b == "" || strings.EqualFold(a, b)
+		})
+		if j < 0 {
+			at[key] = append(at[key], len(out))
 			out = append(out, e)
 			continue
 		}
+		i := at[key][j]
 		base, other := out[i], e
 		if len(other.Acquisitions) > len(base.Acquisitions) {
 			base, other = other, base
@@ -131,6 +137,7 @@ func mergeEditions(entries []opds.Entry) []opds.Entry {
 			}
 		}
 		base.Acquisitions = acq
+		base.Language = cmp.Or(base.Language, other.Language)
 		out[i] = base
 	}
 	return out

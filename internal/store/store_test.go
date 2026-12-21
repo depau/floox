@@ -319,6 +319,16 @@ func TestMergeEditionsFoldsSameBook(t *testing.T) {
 	if n := len(got[0].Acquisitions); n != 3 || got[0].Acquisitions[0].Href != "images.epub" {
 		t.Fatalf("acquisitions = %+v", got[0].Acquisitions)
 	}
+
+	// Translations stay apart; "en", "English" and "english" are the same.
+	var editions []opds.Entry
+	for _, lang := range []string{"", "German", "en", "english", "English", "de"} {
+		editions = append(editions, opds.Entry{ID: lang, Title: "Walden", Language: lang, Acquisitions: []opds.Acquisition{a(lang + ".epub")}})
+	}
+	got = mergeEditions(editions)
+	if len(got) != 2 || len(got[0].Acquisitions) != 3 || got[0].Language != "German" || len(got[1].Acquisitions) != 3 || got[1].Language != "en" {
+		t.Fatalf("by language = %+v", got)
+	}
 }
 
 func TestAddedTimeInBrowserZone(t *testing.T) {
