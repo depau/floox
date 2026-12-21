@@ -177,7 +177,7 @@ func (s *Service) companion(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/boox/device/endpoints":
 		reply(w, 200, map[string]any{"version": 1, "libraryId": d.UserID, "nativeUid": uid, "cluster": s.Cluster(uid)})
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/boox/device/status":
-		if _, err := s.updateLastSeen(r.Context(), d); err != nil {
+		if err := s.touch(r.Context(), d.ID); err != nil {
 			s.failure(w, "status", err)
 			return
 		}
@@ -187,11 +187,10 @@ func (s *Service) companion(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Service) updateLastSeen(ctx context.Context, d Device) (Device, error) {
-	if _, err := s.DB.NewUpdate().Model((*Device)(nil)).Set("last_seen_at = ?", nowMillis()).Where("id = ?", d.ID).Exec(ctx); err != nil {
-		return d, err
-	}
-	return d, nil
+// touch records that the tablet synced now.
+func (s *Service) touch(ctx context.Context, deviceID string) error {
+	_, err := s.DB.NewUpdate().Model((*Device)(nil)).Set("last_seen_at = ?", nowMillis()).Where("id = ?", deviceID).Exec(ctx)
+	return err
 }
 
 // directReply marks data that must be sent as the response body itself.

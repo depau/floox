@@ -193,8 +193,15 @@ func TestBlipSyncSession(t *testing.T) {
 		t.Fatalf("updateSyncChannels: HTTP %d", response.Code)
 	}
 	cookie := map[string]string{"Cookie": "SyncGatewaySession=" + session.Data.SessionID}
+	if _, err := s.DB.NewUpdate().Model((*Device)(nil)).Set("last_seen_at = 1").Where("user_id = ?", userID).Exec(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	if response := request(t, s, "GET", "/boox-neocloud/_blipsync", nil, cookie); response.Code != 204 || served != userID {
 		t.Fatalf("replicator not served: HTTP %d owner %q", response.Code, served)
+	}
+	// Replication is the tablet's sync, so it moves "last sync".
+	if n, err := s.DB.NewSelect().Model((*Device)(nil)).Where("user_id = ? AND last_seen_at > 1", userID).Count(t.Context()); err != nil || n != 1 {
+		t.Fatalf("replication did not update last sync: %d %v", n, err)
 	}
 	served = ""
 	if response := request(t, s, "GET", "/boox-neocloud/_blipsync", nil, map[string]string{"Cookie": "SyncGatewaySession=PSGunknown"}); response.Code != 401 || served != "" {

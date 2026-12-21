@@ -20,18 +20,22 @@ func (s *Service) blipsync(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, "blipsync", ErrAuth)
 		return
 	}
-	var userID string
+	var userID, deviceID string
 	err = s.DB.NewSelect().TableExpr("device_grants AS g").Join("JOIN devices AS d ON d.id = g.device_id").
-		ColumnExpr("d.user_id").Where("g.id = ? AND g.kind = ? AND g.expires_at > ?", cookie.Value, "session", nowMillis()).
-		Limit(1).Scan(r.Context(), &userID)
+		ColumnExpr("d.user_id, d.id").Where("g.id = ? AND g.kind = ? AND g.expires_at > ?", cookie.Value, "session", nowMillis()).
+		Limit(1).Scan(r.Context(), &userID, &deviceID)
 	if err != nil {
 		s.logger().Debug("blipsync with unknown or expired session", "error", err)
 		s.failure(w, "blipsync", ErrAuth)
 		return
 	}
+	if err = s.touch(r.Context(), deviceID); err != nil {
+		s.failure(w, "blipsync", err)
+		return
+	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	go s.watchSession(ctx, cookie.Value, cancel)
+	go s.watchSession(ctx, cookie.Value, deviceID, cancel)
 	s.Replicator(w, r.WithContext(ctx), userID)
 }
 
@@ -48,8 +52,9 @@ func (s *Service) checkFrontSession(ctx context.Context, front string) error {
 }
 
 // watchSession ends replication when the session handle is revoked, and
-// refreshes its idle TTL about hourly while replication continues.
-func (s *Service) watchSession(ctx context.Context, front string, cancel context.CancelFunc) {
+// refreshes its idle TTL and the tablet's last sync about hourly while
+// replication continues.
+func (s *Service) watchSession(ctx context.Context, front, deviceID string, cancel context.CancelFunc) {
 	defer cancel()
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
@@ -62,6 +67,9 @@ func (s *Service) watchSession(ctx context.Context, front string, cancel context
 			ticks++
 			if ticks%60 == 0 {
 				if err := s.keepSessionActive(ctx, front); err != nil {
+					return
+				}
+				if err := s.touch(ctx, deviceID); err != nil {
 					return
 				}
 			}
