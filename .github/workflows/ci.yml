@@ -100,13 +100,31 @@ jobs:
           helm template deploy/helm/floox -f deploy/helm/floox/ci/dex-values.yaml > /dev/null
           helm template deploy/helm/floox -f deploy/helm/floox/ci/external-idp-values.yaml > /dev/null
 
+  # Builds on every run; pushes ghcr.io/depau/floox:edge from main once the
+  # other jobs pass.
   image:
+    needs: [test, e2e, import-gateway, chart]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: env.PUSH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v6
         with:
           context: .
-          push: false
-          tags: ghcr.io/depau/floox:ci
+          platforms: linux/amd64,linux/arm64
+          push: ${{ env.PUSH == 'true' }}
+          tags: ghcr.io/depau/floox:edge
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
