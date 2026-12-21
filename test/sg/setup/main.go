@@ -32,7 +32,9 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		if err := os.WriteFile(*bootstrap, body, 0600); err != nil {
+		// World-readable: Sync Gateway runs as uid 1000, which need not own
+		// the file (CI's runner is 1001). Disposable fixture credentials only.
+		if err := os.WriteFile(*bootstrap, body, 0o644); err != nil {
 			log.Fatal(err)
 		}
 	}
