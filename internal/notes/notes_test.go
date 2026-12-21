@@ -252,7 +252,7 @@ func TestFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := h.get("/notes", 0)
-	if root.Code != 200 || !strings.Contains(root.Body.String(), "Work") || !strings.Contains(root.Body.String(), "1 notebooks") || strings.Contains(root.Body.String(), "Fixture Notebook 12") {
+	if root.Code != 200 || !strings.Contains(root.Body.String(), "Work") || !strings.Contains(root.Body.String(), "1 notebook<") || strings.Contains(root.Body.String(), "Fixture Notebook 12") {
 		t.Fatalf("folder listing %d: %s", root.Code, root.Body.String())
 	}
 	child := h.get("/notes?folder=work", 0)
