@@ -1,0 +1,9 @@
+{{define "content"}}{{with .Data}}<section class="page split">
+<div>{{if .Cover}}<img class="cover" src="{{.Cover}}" alt="">{{else}}{{template "cover" .}}{{end}}</div>
+<div class="stack">
+<div><p class="section-label">{{.Source}}</p><h1 class="book-title">{{.Title}}</h1><p>{{.Author}}</p><div class="actions">{{range .Formats}}<span class="tag">{{.Label}}</span>{{end}}</div></div>
+{{if .Summary}}<p>{{.Summary}}</p>{{end}}
+{{if .Error}}<p class="error" role="alert">{{.Error}}</p>{{end}}
+<div class="stack">{{if .InLibrary}}<p><span class="tag">In library</span> <span class="meta">Added {{.Added}}</span></p>{{else}}<form class="form" method="post" action="{{.Base}}/book/{{.ID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">{{if gt (len .Formats) 1}}<fieldset class="field"><legend class="section-label">Format</legend>{{range $i, $f := .Formats}}<label class="check"><input type="radio" name="format" value="{{$f.Index}}"{{if eq $i 0}} checked{{end}}>{{$f.Label}}</label>{{end}}</fieldset>{{end}}<button class="button button-full{{if eq $.Theme "eink"}} button-lg{{end}}" type="submit">{{template "icon" "plus"}}Add to library</button></form>{{end}}<p>Tap it in your tablet's Library to download.</p></div>
+<dl class="metadata">{{if .AlsoIn}}<dt>Also in</dt><dd>{{range $i, $c := .AlsoIn}}{{if $i}}, {{end}}<a href="{{$c.URL}}">{{$c.Label}}</a>{{end}}</dd>{{end}}{{range .Meta}}<dt>{{index . 0}}</dt><dd>{{index . 1}}</dd>{{end}}{{if .Formats}}<dt>Formats</dt><dd>{{range $i, $f := .Formats}}{{if $i}} · {{end}}{{$f.Label}}{{end}}</dd>{{end}}</dl>
+</div></section>{{end}}{{end}}

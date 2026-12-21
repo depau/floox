@@ -1,0 +1,16 @@
+{{define "content"}}<header class="page-header"><h1 class="page-title">Store catalogues</h1><a class="button" href="/settings/catalogues?new=1">Add catalogue</a></header>
+<nav class="tabs" aria-label="Settings"><a href="/settings/account">Account</a><a href="/settings/devices">Devices</a><a href="/settings/sources">Library sources</a><a href="/settings/catalogues" aria-current="page">Store catalogues</a><a href="/settings/users">Users</a></nav>
+{{if .Data.Error}}<p class="error" role="alert">{{.Data.Error}}</p>{{end}}
+<div{{if .Data.Edit}} class="split"{{end}}><section class="page stack">
+<p class="section-label">Catalogues · {{len .Data.Catalogues}}</p>
+<div class="list">{{range .Data.Catalogues}}<article class="list-row"><div><h2>{{.Name}}</h2><p class="meta">{{.URL}}</p></div><div class="actions"><a class="button button-link" href="/settings/catalogues?edit={{.ID}}">Edit</a><form method="post" action="/settings/catalogues"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="button button-danger" type="submit" name="action" value="delete">Remove</button></form></div></article>{{end}}</div>
+</section>
+{{with .Data.Edit}}<aside class="side-panel" aria-labelledby="catalogue-panel"><header class="panel-header"><h2 id="catalogue-panel">{{if .ID}}Edit catalogue{{else}}Add catalogue{{end}}</h2><a class="button button-link" href="/settings/catalogues">Cancel</a></header>
+<form class="form" method="post" action="/settings/catalogues"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+<p class="section-label">Catalogue</p>
+<label class="field">Name<input class="input" name="name" value="{{.Name}}" required></label>
+<label class="field">OPDS URL<input class="input" name="url" type="url" value="{{.URL}}" required></label>
+<label class="field">Username (optional)<input class="input" name="username" value="{{.Username}}" autocomplete="off"></label>
+<label class="field">Password (optional)<input class="input" name="password" type="password" autocomplete="new-password"{{if .PasswordEnc}} placeholder="••••••••••••"{{end}}></label>
+<div class="panel-actions"><button class="button" type="submit" name="action" value="save">Save</button><a class="button button-secondary" href="/settings/catalogues">Cancel</a>{{if .ID}}<button class="button button-danger" type="submit" name="action" value="delete" formnovalidate>Delete</button>{{end}}</div>
+</form></aside>{{end}}</div>{{end}}

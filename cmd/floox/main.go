@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/depau/floox/internal/auth"
 	"github.com/depau/floox/internal/blob"
+	"github.com/depau/floox/internal/books"
 	"github.com/depau/floox/internal/config"
 	"github.com/depau/floox/internal/db"
 	"github.com/depau/floox/internal/device"
@@ -15,6 +16,7 @@ import (
 	"github.com/depau/floox/internal/gateway"
 	"github.com/depau/floox/internal/journal"
 	"github.com/depau/floox/internal/notes"
+	"github.com/depau/floox/internal/store"
 	"github.com/depau/floox/internal/web"
 	"io"
 	"log/slog"
@@ -91,6 +93,8 @@ func run(args []string) error {
 		}
 		noteService := notes.Register(webServer, journalLoop, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), cfg.DataDir)
 		defer noteService.Close()
+		bookService := books.Register(webServer, journalLoop, deviceService)
+		defer store.Register(webServer, bookService, journalLoop, deviceService, sealer).Close()
 		extras.Register(webServer, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), sealer, journalLoop)
 		if journalLoop != nil {
 			go func() {

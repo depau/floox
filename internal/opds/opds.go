@@ -185,6 +185,8 @@ type Entry struct {
 	Cover, Thumbnail string
 	// Acquisitions lists the downloadable formats.
 	Acquisitions []Acquisition
+	// Navigation contains links to child Atom feeds, resolved against this feed.
+	Navigation []Link
 	// Pages is the page count: schema:numberOfPages or a numeric
 	// dcterms:extent; 0 when unknown.
 	Pages int
@@ -306,6 +308,10 @@ func parseEntry(base *url.URL, re rawEntry) *Entry {
 			if e.Thumbnail == "" {
 				e.Thumbnail = abs
 			}
+		}
+		if strings.Contains(l.Type, "application/atom+xml") && (l.Rel == "" || l.Rel == "subsection") {
+			l.Href = abs
+			e.Navigation = append(e.Navigation, l)
 		}
 		if strings.HasPrefix(l.Rel, relAcquisition) {
 			a := Acquisition{Type: l.Type, Href: abs}

@@ -236,6 +236,11 @@ func TestParseNavigationFeed(t *testing.T) {
 	if len(f.Entries) != 2 {
 		t.Fatalf("entries = %d", len(f.Entries))
 	}
+	for i, want := range []string{"http://example.test/opds/new.xml", "http://example.test/opds/authors.xml"} {
+		if nav := f.Entries[i].Navigation; len(nav) != 1 || nav[0].Href != want {
+			t.Errorf("entry %d navigation = %+v, want %s", i, nav, want)
+		}
+	}
 }
 
 func TestGetFeedFollowsNextPage(t *testing.T) {

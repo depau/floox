@@ -1,0 +1,28 @@
+{{define "content"}}<header class="page-header"><h1 class="page-title">Library sources</h1><a class="button" href="/settings/sources?new=1">Add source</a></header>
+<nav class="tabs" aria-label="Settings"><a href="/settings/account">Account</a><a href="/settings/devices">Devices</a><a href="/settings/sources" aria-current="page">Library sources</a>{{if .User.IsAdmin}}<a href="/settings/catalogues">Store catalogues</a><a href="/settings/users">Users</a>{{end}}</nav>
+{{if .Data.Error}}<p class="error" role="alert">{{.Data.Error}}</p>{{end}}{{if .Data.Notice}}<p class="flash" role="status">{{.Data.Notice}}</p>{{end}}
+<div{{if .Data.Edit}} class="split"{{end}}><section class="page stack">
+<p class="section-label">My sources · {{len .Data.Sources}}</p>
+<div class="list">{{range .Data.Sources}}<article class="list-row"><div><h2>{{.Name}}</h2><p class="meta">{{.OpdsURL}}</p></div><div class="actions">{{if .InLibrary}}<span class="tag">In my Library</span>{{end}}{{if .InStore}}<span class="tag">In Store</span>{{end}}{{if .KosyncEnabled}}<span class="tag">Progress sync</span>{{end}}<a class="button button-link" href="/settings/sources?edit={{.ID}}">Edit</a></div></article>{{end}}</div>
+<form class="form" method="post" action="/settings/sources"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="action" value="upload_target">
+<fieldset class="field"><legend class="section-label">Tablet uploads go to</legend>{{range .Data.Targets}}<label class="check"><input type="radio" name="upload_target" value="{{.ID}}"{{if .Selected}} checked{{end}}>{{.Name}}</label>{{end}}</fieldset>
+<div class="actions"><button class="button" type="submit">Save</button></div></form>
+</section>
+{{with .Data.Edit}}<aside class="side-panel" aria-labelledby="source-panel"><header class="panel-header"><h2 id="source-panel">{{if .ID}}Edit source{{else}}Add source{{end}}</h2><a class="button button-link" href="/settings/sources">Cancel</a></header>
+<form class="form" method="post" action="/settings/sources"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
+<p class="section-label">Source</p>
+<label class="field">Name<input class="input" name="name" value="{{.Name}}" required></label>
+<label class="field">OPDS URL<input class="input" name="opds_url" type="url" value="{{.OpdsURL}}" required></label>
+<label class="field">Username<input class="input" name="username" value="{{.Username}}" autocomplete="off"></label>
+<label class="field">Password<input class="input" name="password" type="password" autocomplete="new-password"{{if .PasswordEnc}} placeholder="••••••••••••"{{end}}></label>
+<div class="actions"><button class="button button-secondary" type="submit" name="action" value="test">Test connection</button></div>
+<p class="section-label">Use</p>
+<label class="check"><input type="checkbox" name="in_library"{{if .InLibrary}} checked{{end}}>Add every book to my Library</label>
+<label class="check"><input type="checkbox" name="in_store"{{if .InStore}} checked{{end}}>Show in the Store</label>
+<p class="section-label">Progress sync (kosync)</p>
+<label class="check"><input type="checkbox" name="kosync_enabled"{{if .KosyncEnabled}} checked{{end}}>Send reading progress</label>
+<label class="field">kosync server URL<input class="input" name="kosync_url" type="url" value="{{.KosyncURL}}"></label>
+<label class="field">Username<input class="input" name="kosync_username" value="{{.KosyncUsername}}" autocomplete="off"></label>
+<label class="field">Password<input class="input" name="kosync_password" type="password" autocomplete="new-password"{{if .KosyncPasswordEnc}} placeholder="••••••••••"{{end}}></label>
+<div class="panel-actions"><button class="button" type="submit" name="action" value="save">Save</button><a class="button button-secondary" href="/settings/sources">Cancel</a>{{if .ID}}<button class="button button-danger" type="submit" name="action" value="delete" formnovalidate>Delete source</button>{{end}}</div>
+</form></aside>{{end}}</div>{{end}}
