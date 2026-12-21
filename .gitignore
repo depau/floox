@@ -3,3 +3,8 @@
 *.env
 /deploy/compose/dex.yaml
 coverage.out
+/companion/.gradle/
+/companion/.kotlin/
+/companion/build/
+/companion/app/build/
+/companion/local.properties

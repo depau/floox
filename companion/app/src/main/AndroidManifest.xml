@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- App-op, granted on the All files access settings screen; needed to read and write
+         the /sdcard/onyx_test_server marker file that keeps the Floox cluster across
+         ksync's periodic cluster refresh. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+
+    <queries>
+        <package android:name="com.onyx.android.ksync" />
+        <package android:name="com.onyx.kreader" />
+        <package android:name="com.onyx.android.note" />
+        <package android:name="com.onyx" />
+    </queries>
+
+    <application
+        android:label="@string/app_name"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true"
+        android:theme="@style/FlooxTheme">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- flooxcompanion://pair?server=<url>&code=<code> -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="flooxcompanion" android:host="pair" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
