@@ -1,0 +1,20 @@
+# Floox against an external identity provider: the bundled dex is disabled and
+# every oidc.* value is taken from this file instead.
+dex:
+  enabled: false
+
+publicUrl: https://floox.example.org
+
+oidc:
+  issuer: https://sso.example.org/realms/floox
+  clientID: floox
+  clientSecret: change-me
+  providerName: "Keycloak"
+  adminClaim: groups
+  adminValues: "floox-admins"
+
+ingress:
+  enabled: true
+  className: nginx
+  host: floox.example.org
+  tls: true

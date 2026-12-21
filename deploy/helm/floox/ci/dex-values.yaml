@@ -1,0 +1,3 @@
+# Floox with the bundled dex (the default setup): one origin, dex reached
+# through Floox's /dex/ reverse proxy.
+publicUrl: http://localhost:8080

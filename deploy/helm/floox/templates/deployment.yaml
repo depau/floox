@@ -1,0 +1,84 @@
+{{- $fullname := include "floox.fullname" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "floox.labels" . | nindent 4 }}
+    app.kubernetes.io/component: floox
+spec:
+  replicas: 1
+  # One replica: local SQLite and blob writes are not shareable.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "floox.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: floox
+  template:
+    metadata:
+      labels:
+        {{- include "floox.labels" . | nindent 8 }}
+        app.kubernetes.io/component: floox
+    spec:
+      containers:
+        - name: floox
+          image: {{ include "floox.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: FLOOX_LISTEN
+              value: :8080
+            - name: FLOOX_PUBLIC_URL
+              value: {{ .Values.publicUrl | quote }}
+            - name: FLOOX_DATA_DIR
+              value: /var/lib/floox
+            {{- if not .Values.database.url }}
+            - name: FLOOX_DATABASE_URL
+              value: sqlite:///var/lib/floox/floox.db
+            {{- end }}
+            {{- if .Values.bootstrapAdminEmail }}
+            - name: FLOOX_BOOTSTRAP_ADMIN_EMAIL
+              value: {{ .Values.bootstrapAdminEmail | quote }}
+            {{- end }}
+            {{- range .Values.extraEnv }}
+            {{- if .value }}
+            - name: {{ .name }}
+              value: {{ .value | quote }}
+            {{- else }}
+            - name: {{ .name }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .valueFrom.secretKeyRef.name }}
+                  key: {{ .valueFrom.secretKeyRef.key }}
+            {{- end }}
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ $fullname }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/floox
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: data
+          # Kept even with an external database: secret.key, the render cache
+          # and (until the milestone 11 cutover) blob writes live on it.
+          persistentVolumeClaim:
+            claimName: {{ if .Values.persistence.existingClaim }}{{ .Values.persistence.existingClaim }}{{ else }}{{ $fullname }}{{ end }}

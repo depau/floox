@@ -1,0 +1,6 @@
+apiVersion: v2
+name: floox
+description: Slim self-hosted server BOOX tablets sync to, instead of the Onyx cloud
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

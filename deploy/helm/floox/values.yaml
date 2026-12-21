@@ -1,0 +1,83 @@
+# Default values deploy Floox with a bundled dex instance on the same origin,
+# reachable through Floox's /dex/ reverse proxy, exactly like deploy/compose.
+#
+# Set publicUrl before installing; everything else has a working default.
+
+image:
+  repository: ghcr.io/depau/floox
+  # Defaults to the chart appVersion. Set it to override.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Absolute base URL Floox is served from (scheme + host, no trailing slash).
+# Cookies are Secure only when it is https.
+publicUrl: ""  # e.g. https://floox.example.org
+
+# Empty means SQLite on the persistence PVC (sqlite:///var/lib/floox/floox.db).
+# Otherwise a postgres:// URL; it is stored in the floox Secret.
+database:
+  url: ""
+
+# Bundled dex, enabled by default. The OIDC client secret is generated at
+# install time and reused by `helm upgrade` through the Secret's lookup, so it
+# survives upgrades; set dex.clientSecret to pin it instead. To use an external
+# IdP, set dex.enabled: false plus the oidc.* values below.
+dex:
+  enabled: true
+  image:
+    repository: ghcr.io/dexidp/dex
+    tag: v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+  clientSecret: ""
+  persistence:
+    size: 1Gi
+  resources: {}
+
+# External IdP; ignored while dex.enabled is true.
+oidc:
+  issuer: ""       # e.g. https://sso.example.org/realms/floox
+  clientID: ""
+  clientSecret: "" # stored in the floox Secret
+  # Rewrites token/JWKS URLs that start with the issuer to start with this;
+  # only needed when Floox cannot reach the IdP at its public URL.
+  internalURL: ""
+  # Sign-in button reads "Sign in with {name}" only when set.
+  providerName: ""
+  # Admin from an IdP claim (comma-separated values), e.g. claim groups.
+  adminClaim: ""
+  adminValues: ""
+
+# Floox data (SQLite database, blobs, secret.key) when database.url is empty.
+persistence:
+  size: 5Gi
+  # storageClassName: ""
+
+# Inserted as admin when the users table is empty.
+bootstrapAdminEmail: ""
+
+resources: {}
+  # requests:
+  #   cpu: 100m
+  #   memory: 128Mi
+  # limits:
+  #   cpu: 500m
+  #   memory: 512Mi
+
+# Extra environment variables on the Floox Deployment, e.g.
+#   - name: FLOOX_ONYX_BASE_URL
+#     value: https://push.boox.com
+extraEnv: []
+
+# Optional Ingress in front of Floox's Service.
+ingress:
+  enabled: false
+  className: ""
+  host: ""  # required when enabled; the chart does not touch publicUrl
+  tls: false
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# Comma-separated nodejs logger level etc. for the bundled dex, optional.
+dexConfig:
+  loggerLevel: ""
