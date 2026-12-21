@@ -456,10 +456,6 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
     answers 501 ("error connecting to the server"); Bing in the same list works. **Decided
     2026-12-21:** answer it later with a Mozilla translation model (Firefox Translations /
     Bergamot) behind Floox; not now;
-  - `devices/action/state`, `devices/lock/state` and `apks/batchQuery` get 401 (no visible
-    effect);
-  - web times render in the server's time zone (UTC in the container). **Decided 2026-12-21:**
-    use the browser's time zone;
   - after a "Restart Library sync" in PowerSync, or a server restart, the continuous MESSAGE
     replicator sometimes stays down until the tablet's network changes; pushes wait until then.
 - **Tablet-side workarounds needed with PowerSync** (reversible):
@@ -521,6 +517,13 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
     chosen at build time;
   - tagged releases also publish the Helm chart as an OCI artifact on ghcr.io, versioned like the
     app.
+- **2026-12-21, findings while building the pairing pages:**
+  - browsers offer WebUSB only over HTTPS (or on localhost), so an `http://` server can pair only
+    on the tablet, and the USB page says so;
+  - the app asks about leaving Onyx before it redeems the code, so the USB page shows "confirm on
+    the tablet" when the code stays unused for a few seconds;
+  - the app also tries once to take itself off the BOOX freeze list; whether BOOX allows it is not
+    tested yet.
 
 ### Optional, small, later
 
