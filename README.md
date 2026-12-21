@@ -8,7 +8,7 @@ Status (2026-12-21): every milestone of the [plan](docs/plan.md) is built and te
 synthetic data, CBL-java clients and Docker Compose, and sync, books, notes, the Store and the
 extras work on a real tablet. Open points are listed under "Open questions" in the
 [decisions](docs/decisions.md).
-Kubernetes users can install the chart in `deploy/helm/floox`.
+Kubernetes users can install the chart in `deploy/helm/floox` (see its README).
 
 - [Decisions](docs/decisions.md)
 - [Implementation plan](docs/plan.md)
@@ -26,6 +26,8 @@ tablet at the server.
 FLOOX_PUBLIC_URL=https://floox.example FLOOX_OIDC_CLIENT_SECRET=$(openssl rand -hex 32) \
   docker compose -f deploy/compose/compose.yml up -d
 ```
+
+`FLOOX_DATABASE_PASSWORD`, when set, replaces the password in a `postgres://` `FLOOX_DATABASE_URL`, so the URL itself holds no secret.
 
 Tablets replicate with Floox itself; no Sync Gateway or Couchbase is needed. To move a library
 from an existing Sync Gateway, run once:

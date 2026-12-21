@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -67,6 +68,27 @@ func TestLoad(t *testing.T) {
 		}
 	}
 }
+func TestLoadDatabasePassword(t *testing.T) {
+	configured(t)
+	const password = "p@ss/w:rd?#"
+	t.Setenv("FLOOX_DATABASE_PASSWORD", password)
+	if _, err := Load(); err == nil || err.Error() != "config: FLOOX_DATABASE_PASSWORD needs a postgres:// FLOOX_DATABASE_URL" {
+		t.Fatalf("password with sqlite: %v", err)
+	}
+	t.Setenv("FLOOX_DATABASE_URL", "postgres://floox@db:5432/floox?sslmode=disable")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(cfg.DatabaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := u.User.Password(); got != password || u.User.Username() != "floox" || u.Host != "db:5432" {
+		t.Fatalf("unexpected URL %q", cfg.DatabaseURL)
+	}
+}
+
 func TestLoadS3(t *testing.T) {
 	configured(t)
 	cfg, err := Load()

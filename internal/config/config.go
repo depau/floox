@@ -147,6 +147,14 @@ func Load() (Config, error) {
 	if !strings.HasPrefix(cfg.DatabaseURL, "sqlite://") && !strings.HasPrefix(cfg.DatabaseURL, "postgres://") {
 		return Config{}, errors.New("config: FLOOX_DATABASE_URL must be sqlite:// or postgres://")
 	}
+	if password := strings.TrimSpace(os.Getenv("FLOOX_DATABASE_PASSWORD")); password != "" {
+		u, err := url.Parse(cfg.DatabaseURL)
+		if err != nil || u.Scheme != "postgres" {
+			return Config{}, errors.New("config: FLOOX_DATABASE_PASSWORD needs a postgres:// FLOOX_DATABASE_URL")
+		}
+		u.User = url.UserPassword(u.User.Username(), password) // Username is nil-safe
+		cfg.DatabaseURL = u.String()
+	}
 	return cfg, nil
 }
 
