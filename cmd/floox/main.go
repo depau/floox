@@ -74,7 +74,8 @@ func run(args []string) error {
 		defer webServer.Close()
 		var journalLoop *journal.Journal
 		var deviceService *device.Service
-		if cfg.GatewayAdminURL != "" {
+		replicatorOn := os.Getenv("FLOOX_REPLICATOR") == "1" // until the milestone 11 cutover
+		if cfg.GatewayAdminURL != "" || replicatorOn {
 			client := gateway.New(gateway.Config{
 				AdminURL: cfg.GatewayAdminURL, Username: cfg.GatewayUsername, Password: cfg.GatewayPassword, Database: cfg.GatewayDatabase,
 			})
@@ -91,13 +92,18 @@ func run(args []string) error {
 			}
 			deviceService.Register(webServer)
 			journalLoop = journal.New(database, client)
+			if replicatorOn {
+				peer := replicator.New(database, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), journalLoop)
+				deviceService.Replicator = peer.Serve
+				journalLoop.UseRevisions(peer)
+			}
 		}
 		noteService := notes.Register(webServer, journalLoop, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), cfg.DataDir)
 		defer noteService.Close()
 		bookService := books.Register(webServer, journalLoop, deviceService)
 		defer store.Register(webServer, bookService, journalLoop, deviceService, sealer).Close()
 		extras.Register(webServer, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), sealer, journalLoop)
-		if journalLoop != nil {
+		if journalLoop != nil && !replicatorOn {
 			go func() {
 				ticker := time.NewTicker(time.Second)
 				defer ticker.Stop()
@@ -135,6 +141,19 @@ func run(args []string) error {
 			defer cancel()
 			return server.Shutdown(shutdown)
 		}
+	case "import-gateway":
+		fs := flag.NewFlagSet("import-gateway", flag.ContinueOnError)
+		adminURL := fs.String("gateway-admin-url", "", "Sync Gateway admin URL")
+		username := fs.String("username", "", "Sync Gateway admin username")
+		password := fs.String("password", "", "Sync Gateway admin password")
+		sgDatabase := fs.String("database", cfg.GatewayDatabase, "Sync Gateway database")
+		if err = fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		peer := replicator.New(database, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), journal.New(database, nil))
+		n, err := peer.Import(ctx, gateway.Config{AdminURL: *adminURL, Username: *username, Password: *password, Database: *sgDatabase})
+		fmt.Fprintf(os.Stdout, "imported %d revisions\n", n)
+		return err
 	case "gateway-setup":
 		fs := flag.NewFlagSet("gateway-setup", flag.ContinueOnError)
 		clusterOnly := fs.Bool("cluster-only", false, "initialize the Couchbase cluster only, before starting Sync Gateway")
