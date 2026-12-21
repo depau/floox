@@ -1,0 +1,115 @@
+{{define "content"}}{{$d := .Data}}{{$p := $d.Pairing}}{{$waiting := eq $p.State "waiting"}}{{$tablet := "/settings/devices"}}{{if $waiting}}{{$tablet = printf "/settings/devices/pair/tablet?code=%s" $p.Code}}{{end}}
+<header class="page-header">{{template "heading" .}}<a class="button button-link only-wide" id="pair-usb-cancel" href="/settings/devices">{{template "icon" "close"}}Cancel</a></header>
+<section class="page pair-page cable" id="pair-usb" data-csrf="{{.CSRF}}" data-code="{{if $waiting}}{{$p.Code}}{{end}}">
+
+<div class="stack cable-prepare" data-state="prepare">
+{{template "stepper" "prepare"}}
+<noscript><p class="error">Pairing with a cable needs JavaScript. Turn it on for this page, or pair on the tablet instead.</p></noscript>
+<div class="cable-halves"><div class="stack"><h2 class="section-label rule-below" tabindex="-1">Before you start</h2>
+{{if $p.Insecure}}<aside class="notice">{{template "warning"}}<div><h3>Unencrypted connection</h3><p>This server uses HTTP. Others on the network may be able to read your account details and synced data. Use HTTPS if you can.</p></div></aside>{{end}}
+<aside class="notice">{{template "warning"}}<div><h3>The tablet leaves Onyx</h3><p>If the tablet is signed in to an Onyx account, pairing signs it out and stops BOOX cloud sync. Files and notes stay on the tablet. Download any cloud-only books you want to keep first.</p></div></aside>
+<aside class="notice only-wide">{{template "warning"}}<div><h3>Close other Android tools</h3><p>Quit Android Studio, scrcpy and other programs that use adb. On the command line, run <code>adb kill-server</code>.</p></div></aside>
+<aside class="notice only-narrow">{{template "warning"}}<div><h3>Close other USB tools</h3><p>Close other apps that connect to the tablet over USB.</p></div></aside>
+<div><h2 class="section-label rule-below">You need</h2>
+<ul class="bullets"><li class="only-wide">A browser that can use USB devices, such as Chrome</li><li class="only-wide">A USB cable that carries data. Some cables only charge.</li><li class="only-narrow">A cable or adapter that connects this device to the tablet and carries data</li><li>The tablet unlocked</li></ul></div></div>
+<div><h2 class="section-label rule-below">Turn on USB debugging</h2>
+<ol class="steps">
+<li><span>On the tablet, tap <b>Apps</b> in the left bar.</span></li>
+<li><span>Tap {{template "more"}} at the top right, then <b>App Management</b>.</span></li>
+<li><span>Tick <b>USB Debug Mode</b>.</span></li>
+<li><span>Tap <b>OK</b> to allow USB debugging.</span></li>
+</ol></div></div>
+<div class="cable-actions"><button class="button" type="button" id="pair-usb-continue" data-action="continue" hidden>Continue{{template "icon" "right"}}</button><a class="button button-link" href="{{$tablet}}">Pair on the tablet instead</a></div>
+</div>
+
+<div class="stack" data-state="connect" hidden>
+{{template "stepper" "connect"}}
+<div class="cable-prompt"><div class="stack cable-connect"><h2 tabindex="-1">Connect the tablet.</h2>
+<ol class="steps">
+<li><span>Plug the tablet into this device<span class="only-wide"> with a USB cable</span>.</span></li>
+<li><span>Choose it in the list your browser shows.<button class="button" type="button" id="pair-usb-choose" data-action="choose">{{template "icon" "device"}}Choose tablet</button></span></li>
+<li><span>On the tablet, tick <b>Always allow from this computer</b> and tap <b>Allow</b>.</span></li>
+</ol>
+<p class="meta muted">Not in the list? Unplug the cable, plug it back in and unlock the tablet.</p></div>
+{{template "allow-prompt"}}</div>
+</div>
+
+<div class="stack" data-state="setup" hidden>
+{{template "stepper" "setup"}}
+<div><h2 tabindex="-1">Setting up <span data-tablet="the tablet">the tablet</span>.</h2><p class="cable-lead">Keep the cable plugged in<span class="only-narrow"> and this page open</span>.</p></div>
+<div class="stack cable-narrow"><div role="status"><aside class="notice" id="pair-usb-confirm" hidden>{{template "warning"}}<div><h3>Confirm on the tablet</h3><p>The tablet asks to switch from Onyx. Tap <b>Continue</b> there.</p>
+<p id="pair-usb-late" hidden>Something else on its screen? Floox Companion shows what went wrong. <a href="">Start again</a></p></div></aside></div>
+{{template "setup-steps"}}</div>
+</div>
+
+<div class="stack" data-state="paired" hidden>
+{{template "stepper" "setup"}}
+<div class="pair-done"><span class="pair-mark">{{template "icon" "check"}}</span><div><h2 tabindex="-1"><span data-tablet="The tablet">The tablet</span> is paired.</h2><p>You can unplug the tablet. Books and notes show up <span class="only-wide">here</span><span class="only-narrow">in Floox</span> after the first sync.</p></div></div>
+<div class="cable-halves"><div class="only-wide" id="pair-usb-devices">{{if $d.Devices}}{{template "tablet-list" $d}}{{end}}</div>
+<div class="stack"><aside class="notice">{{template "warning"}}<div><h3>If BOOX freezes the app</h3>{{template "unfreeze"}}</div></aside>
+<div><h2 class="section-label rule-below">Not using USB debugging?</h2><p>Turn it off on the tablet: <b>Apps</b>, {{template "more"}} at the top right, <b>App Management</b>, then untick <b>USB Debug Mode</b>.</p></div></div></div>
+<div class="cable-actions"><a class="button" href="/settings/devices">Done</a></div>
+</div>
+
+<div class="stack" data-state="unsupported" hidden>
+{{template "attention"}}
+<div><h2 tabindex="-1">This browser can't use USB devices yet.</h2><p class="cable-lead">Open this page in a browser that can, such as Chrome, or pair on the tablet instead.</p></div>
+<div class="cable-copy"><label class="field">This page<input class="input" readonly value="{{$p.Server}}/settings/devices/pair/usb"></label><button class="button button-secondary" type="button" onclick="var i=this.parentNode.querySelector('input');navigator.clipboard?navigator.clipboard.writeText(i.value):(i.select(),document.execCommand('copy'));this.textContent='Copied'">Copy</button></div>
+<div class="cable-actions"><a class="button" href="{{$tablet}}">Pair on the tablet{{template "icon" "right"}}</a></div>
+</div>
+
+<div class="stack" data-state="insecure" hidden>
+{{template "attention"}}
+<div><h2 tabindex="-1">Pairing with a cable needs HTTPS.</h2><p class="cable-lead">Browsers allow USB only on encrypted pages. Open Floox over HTTPS, or pair on the tablet instead.</p></div>
+<div class="cable-actions"><a class="button" href="{{$tablet}}">Pair on the tablet{{template "icon" "right"}}</a></div>
+</div>
+
+<div class="stack" data-state="busy" hidden>
+{{template "stepper" "connect"}}{{template "attention"}}
+<h2 tabindex="-1">Another <span class="only-wide">program</span><span class="only-narrow">app</span> is using the tablet.</h2>
+<ol class="steps cable-narrow">
+<li><span class="only-wide">Quit Android Studio, scrcpy and other programs that use adb. On the command line, run <code>adb kill-server</code>.</span><span class="only-narrow">Close other apps that connect to the tablet over USB.</span></li>
+<li><span>Unplug the cable and plug it back in.</span></li>
+</ol>
+<div class="cable-actions"><button class="button" type="button" data-action="retry">Try again</button><a class="button button-link" href="{{$tablet}}">Pair on the tablet instead</a></div>
+</div>
+
+<div class="stack" data-state="denied" hidden>
+{{template "stepper" "connect"}}
+<div class="cable-prompt"><div class="stack">{{template "attention"}}
+<h2 tabindex="-1">The tablet didn't allow this device.</h2>
+<ol class="steps">
+<li><span>Unlock the tablet.</span></li>
+<li><span>Tick <b>Always allow from this computer</b> and tap <b>Allow</b>.</span></li>
+<li><span>No prompt? Unplug the cable and plug it back in.</span></li>
+</ol>
+<div class="cable-actions"><button class="button" type="button" data-action="retry">Try again</button></div></div>
+{{template "allow-prompt"}}</div>
+</div>
+
+<div class="stack" data-state="frozen" hidden>
+{{template "stepper" "setup"}}{{template "attention"}}
+<div><h2 tabindex="-1">Unfreeze Floox Companion on the tablet.</h2><p class="cable-lead">BOOX keeps it frozen, so it cannot sync.</p></div>
+<div class="stack cable-narrow"><aside class="notice">{{template "warning"}}<div><h3>On the tablet</h3>{{template "unfreeze"}}</div></aside>
+{{template "setup-steps"}}</div>
+<div class="cable-actions"><button class="button" type="button" data-action="retry">Check again</button></div>
+</div>
+
+<div class="stack" data-state="failed" hidden>
+{{template "attention"}}
+<div><h2 tabindex="-1" id="pair-usb-problem">Setup stopped.</h2><p class="cable-lead" id="pair-usb-advice">Unplug the cable, plug it back in and try again.</p></div>
+<pre class="cable-detail cable-narrow" id="pair-usb-detail" hidden></pre>
+<div class="cable-actions"><button class="button" type="button" data-action="retry">Try again</button><a class="button button-link" href="{{$tablet}}">Pair on the tablet instead</a></div>
+</div>
+
+</section>
+<script type="module" src="{{.Static}}/pair-usb.js"></script>{{end}}
+
+{{define "stepper"}}<ol class="stepper" aria-label="Steps"><li{{if eq . "prepare"}} aria-current="step"{{end}}>Prepare</li><li{{if eq . "connect"}} aria-current="step"{{end}}>Connect</li><li{{if eq . "setup"}} aria-current="step"{{end}}>Set up</li></ol>{{end}}
+{{define "attention"}}<div><span class="tag tag-solid">Needs attention</span></div>{{end}}
+{{define "warning"}}<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M16 3 30 28H2Z"/><path d="M16 11v8M16 23v2"/></svg>{{end}}
+{{define "more"}}<svg class="cable-more" viewBox="0 0 16 16" fill="currentColor" role="img" aria-label="More"><circle cx="8" cy="3" r="1.6"/><circle cx="8" cy="8" r="1.6"/><circle cx="8" cy="13" r="1.6"/></svg>{{end}}
+{{define "unfreeze"}}<ol class="steps"><li><span>On the Home screen, open the <b>Apps</b> tab.</span></li><li><span>Tap the snowflake at the top right.</span></li><li><span>Take <b>Floox Companion</b> off the list.</span></li></ol>{{end}}
+{{define "setup-steps"}}<ol class="pair-progress cable-progress">{{template "setup-step" "install"}}Installing Floox Companion</li>{{template "setup-step" "permissions"}}Granting permissions</li>{{template "setup-step" "unfreeze"}}Unfreezing</li>{{template "setup-step" "battery"}}Battery settings</li>{{template "setup-step" "pair"}}Pairing</li>{{template "setup-step" "done"}}Done</li></ol>{{end}}
+{{define "setup-step"}}<li data-step="{{.}}"><span class="pair-mark">{{template "icon" "check"}}</span>{{end}}
+{{define "allow-prompt"}}<figure class="tablet-figure"><div aria-hidden="true"><div><div><p><b>Allow USB debugging?</b></p><p>RSA key fingerprint: 4F:9A:1C:…:E2</p><p><span></span>Always allow from this computer</p><p><span>Cancel</span><span>Allow</span></p></div></div></div><figcaption class="meta muted">On the tablet</figcaption></figure>{{end}}

@@ -36,6 +36,7 @@ func (s *Service) Register(srv *web.Server) {
 		web.Route{Pattern: "POST /settings/devices/pair", Handler: srv.Require(http.HandlerFunc(s.startPairing))},
 		web.Route{Pattern: "GET /settings/devices/pair/status", Handler: srv.Require(http.HandlerFunc(s.pairingStatus))},
 		web.Route{Pattern: "GET /settings/devices/pair/tablet", Handler: srv.Require(http.HandlerFunc(s.pairOnTablet))},
+		web.Route{Pattern: "GET /settings/devices/pair/usb", Handler: srv.Require(http.HandlerFunc(s.usbPage))},
 		web.Route{Pattern: "GET /p/{code}", Handler: http.HandlerFunc(s.pairLink)},
 	)
 }
