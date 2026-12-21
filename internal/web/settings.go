@@ -15,11 +15,27 @@ import (
 type accountData struct {
 	Dex   bool
 	Error string
+	Apps  []App
 }
+
+// App is an MCP client holding live tokens for the account.
+type App struct{ ID, Name string }
+
+// AuthorisedApps, when set by the MCP server, lists the account's apps;
+// their Revoke buttons post the app ID to /settings/account/apps.
+var AuthorisedApps func(ctx context.Context, userID string) ([]App, error)
 
 func (s *Server) account(w http.ResponseWriter, r *http.Request) { s.accountPage(w, r, 200, "") }
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, status int, message string) {
-	p := s.Page(r, "Account", "settings", accountData{s.Dex != nil, message})
+	data := accountData{Dex: s.Dex != nil, Error: message}
+	if AuthorisedApps != nil {
+		var err error
+		if data.Apps, err = AuthorisedApps(r.Context(), UserFrom(r.Context()).ID); err != nil {
+			http.Error(w, "Could not load account.", 500)
+			return
+		}
+	}
+	p := s.Page(r, "Account", "settings", data)
 	p.Crumbs = []Crumb{{Label: "Settings", URL: "/settings/account"}, {Label: "Account"}}
 	Render(w, status, "account", p)
 }

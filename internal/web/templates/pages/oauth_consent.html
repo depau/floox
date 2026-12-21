@@ -1,0 +1,13 @@
+{{define "content"}}
+<div class="signin">
+  <section class="signin-card">
+    <p class="section-label">Connect an app</p><h1 class="page-title">{{.Data.Name}}</h1>
+    <p>{{.Data.Name}} will see your books and notebooks, add books and move them between shelves.</p>
+    <p class="meta">Returns to {{.Data.Host}}</p>
+    <form class="form" method="post" action="/oauth/authorize">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">{{range $k, $v := .Data.Fields}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
+      <div class="actions"><button class="button button-lg" type="submit" name="action" value="allow">Allow</button><button class="button button-link" type="submit" name="action" value="deny">Cancel</button></div>
+    </form>
+  </section>
+</div>
+{{end}}

@@ -15,6 +15,7 @@ import (
 	"github.com/depau/floox/internal/extras"
 	"github.com/depau/floox/internal/gateway"
 	"github.com/depau/floox/internal/journal"
+	"github.com/depau/floox/internal/mcp"
 	"github.com/depau/floox/internal/notes"
 	"github.com/depau/floox/internal/replicator"
 	"github.com/depau/floox/internal/store"
@@ -101,6 +102,7 @@ func run(args []string) error {
 		noteService := notes.Register(webServer, journalLoop, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), cfg.DataDir)
 		defer noteService.Close()
 		bookService := books.Register(webServer, journalLoop, deviceService)
+		mcp.Register(webServer, bookService, noteService)
 		defer store.Register(webServer, bookService, journalLoop, deviceService, sealer).Close()
 		extras.Register(webServer, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), sealer, journalLoop)
 		if journalLoop != nil && !replicatorOn {

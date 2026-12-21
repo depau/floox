@@ -2,6 +2,7 @@
 package notes
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -68,32 +69,37 @@ func imageURL(id string, n, w int, version string) string {
 	return fmt.Sprintf("/notes/%s/pages/%d@%d.png?v=%s", url.PathEscape(id), n, w, version)
 }
 
-func (s *Service) list(w http.ResponseWriter, r *http.Request) {
-	user := web.UserFrom(r.Context()).ID
-	folder := r.URL.Query().Get("folder")
-	number := pageNumber(r)
+// Entry is a Notes folder or notebook. Count is a folder's notebooks or a
+// notebook's pages.
+type Entry struct {
+	ID, Title string
+	Folder    bool
+	Count     int
+	UpdatedAt int64
+	version   string
+}
+
+// Notebooks lists one page (24 entries, folders first) of a folder ("" for
+// the top level) and how many entries the folder holds.
+func (s *Service) Notebooks(ctx context.Context, user, folder string, number int) ([]Entry, int, error) {
 	// Native NOTE_TREE status 1 is live; type 0 represents folders, type 1 notebooks.
 	const predicate = `user_id = ? AND db_id LIKE '%-NOTE_TREE' AND deleted = FALSE AND status = '1' AND type IN ('0','1') AND parent = ?`
 	var total int
-	if err := s.server.DB.QueryRowContext(r.Context(), `SELECT count(*) FROM docs WHERE `+predicate, user, folder).Scan(&total); err != nil {
-		http.Error(w, "Could not load notes.", 500)
-		return
+	if err := s.server.DB.QueryRowContext(ctx, `SELECT count(*) FROM docs WHERE `+predicate, user, folder).Scan(&total); err != nil {
+		return nil, 0, err
 	}
-	rows, err := s.server.DB.QueryContext(r.Context(), `SELECT doc_id,title,type,body,updated_at FROM docs WHERE `+predicate+` ORDER BY type ASC,updated_at DESC,doc_id LIMIT 24 OFFSET ?`, user, folder, (number-1)*24)
+	rows, err := s.server.DB.QueryContext(ctx, `SELECT doc_id,title,type,body,updated_at FROM docs WHERE `+predicate+` ORDER BY type ASC,updated_at DESC,doc_id LIMIT 24 OFFSET ?`, user, folder, (number-1)*24)
 	if err != nil {
-		http.Error(w, "Could not load notes.", 500)
-		return
+		return nil, 0, err
 	}
-	var entries []entry
+	var entries []Entry
 	for rows.Next() {
-		var e entry
+		var e Entry
 		var typ, body string
-		var at int64
-		if err = rows.Scan(&e.ID, &e.Title, &typ, &body, &at); err != nil {
+		if err = rows.Scan(&e.ID, &e.Title, &typ, &body, &e.UpdatedAt); err != nil {
 			break
 		}
 		e.Folder = typ == "0"
-		e.Updated = time.UnixMilli(at).Format("2 Jan 2006")
 		if e.Title == "" {
 			e.Title = "Untitled"
 		}
@@ -109,28 +115,57 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	}
 	readErr := rows.Err()
 	rows.Close()
-	if err != nil || readErr != nil {
+	if err = errors.Join(err, readErr); err != nil {
+		return nil, 0, err
+	}
+	for i, e := range entries {
+		if e.Folder {
+			err = s.server.DB.QueryRowContext(ctx, `SELECT count(*) FROM docs WHERE user_id = ? AND parent = ? AND db_id LIKE '%-NOTE_TREE' AND type = '1' AND status = '1' AND deleted = FALSE`, user, e.ID).Scan(&entries[i].Count)
+		} else if e.Count > 0 {
+			var n snapshot
+			n, err = s.snapshot(ctx, user, e.ID)
+			entries[i].Count, entries[i].version = len(n.ids), n.version
+		}
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	return entries, total, nil
+}
+
+// PagePNG renders (or reads from the cache) one notebook page, numbered from 1.
+func (s *Service) PagePNG(ctx context.Context, user, id string, number, width int) ([]byte, error) {
+	n, err := s.snapshot(ctx, user, id)
+	if err != nil {
+		return nil, err
+	}
+	if number < 1 || number > len(n.ids) {
+		return nil, sql.ErrNoRows
+	}
+	if err = s.ensure(n, n.ids[number-1]); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(s.cachePath(n, n.ids[number-1], width))
+}
+
+func (s *Service) list(w http.ResponseWriter, r *http.Request) {
+	user := web.UserFrom(r.Context()).ID
+	folder := r.URL.Query().Get("folder")
+	number := pageNumber(r)
+	entries, total, err := s.Notebooks(r.Context(), user, folder, number)
+	if err != nil {
 		http.Error(w, "Could not load notes.", 500)
 		return
 	}
 	data := listing{}
-	for _, e := range entries {
+	for _, n := range entries {
+		e := entry{ID: n.ID, Title: n.Title, Count: n.Count, Folder: n.Folder, Updated: time.UnixMilli(n.UpdatedAt).Format("2 Jan 2006")}
 		if e.Folder {
-			if err = s.server.DB.QueryRowContext(r.Context(), `SELECT count(*) FROM docs WHERE user_id = ? AND parent = ? AND db_id LIKE '%-NOTE_TREE' AND type = '1' AND status = '1' AND deleted = FALSE`, user, e.ID).Scan(&e.Count); err != nil {
-				http.Error(w, "Could not load notes.", 500)
-				return
-			}
 			e.URL = "/notes?folder=" + url.QueryEscape(e.ID)
 			data.Folders = append(data.Folders, e)
 		} else {
 			e.URL = "/notes/" + url.PathEscape(e.ID)
 			if e.Count > 0 {
-				n, err := s.snapshot(r.Context(), user, e.ID)
-				if err != nil {
-					http.Error(w, "Could not load notes.", 500)
-					return
-				}
-				e.Count = len(n.ids)
 				e.Image = imageURL(e.ID, 1, 468, n.version)
 			}
 			data.Notebooks = append(data.Notebooks, e)
