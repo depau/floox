@@ -1,0 +1,609 @@
+// Package opds is a client for OPDS 1.2 Atom catalogs: it fetches navigation
+// and acquisition feeds, searches them through their OpenSearch description,
+// follows rel="next" pagination, downloads publications, and reads entry
+// metadata including the series and page-count extensions used by calibre
+// and Calibre-Web.
+package opds
+
+import (
+	"context"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Link relation values from the OPDS 1.2 specification.
+const (
+	relAcquisition = "http://opds-spec.org/acquisition"
+	relImage       = "http://opds-spec.org/image"
+	relImageThumb  = "http://opds-spec.org/image/thumbnail"
+	relAcqCover    = "http://opds-spec.org/cover"
+	relAcqThumb    = "http://opds-spec.org/thumbnail"
+	relNext        = "next"
+	relSearch      = "search"
+	relSelf        = "self"
+)
+
+// Client fetches OPDS feeds from one catalog with optional Basic auth.
+// The zero value is not usable; use New.
+type Client struct {
+	// CatalogURL is the root feed the user configured.
+	CatalogURL string
+	// Username and Password feed the Authorization header, when set.
+	Username, Password string
+
+	HTTP *http.Client
+}
+
+// New returns a client for a catalog. catalogURL may have a trailing slash.
+func New(catalogURL, username, password string) *Client {
+	return &Client{
+		CatalogURL: strings.TrimSuffix(catalogURL, "/"),
+		Username:   username,
+		Password:   password,
+		HTTP:       http.DefaultClient,
+	}
+}
+
+func (c *Client) client() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return http.DefaultClient
+}
+
+func (c *Client) get(ctx context.Context, u string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/atom+xml;profile=opds-catalog,application/atom+xml,application/xml,text/xml,*/*")
+	if c.Username != "" || c.Password != "" {
+		req.SetBasicAuth(c.Username, c.Password)
+	}
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		resp.Body.Close()
+		return nil, fmt.Errorf("opds: GET %s: %s: %s", u, resp.Status, strings.TrimSpace(string(body)))
+	}
+	return resp, nil
+}
+
+// Link is an atom:link.
+type Link struct {
+	Rel    string `xml:"rel,attr"`
+	Type   string `xml:"type,attr"`
+	Href   string `xml:"href,attr"`
+	Title  string `xml:"title,attr"`
+	Length string `xml:"length,attr"`
+}
+
+// Author is an atom:author or atom:contributor.
+type Author struct {
+	Name string `xml:"name"`
+	URI  string `xml:"uri"`
+}
+
+// rawEntry mirrors the XML shapes this client reads; field extraction into
+// Entry happens in parse.
+type rawEntry struct {
+	ID           string   `xml:"id"`
+	Title        string   `xml:"title"`
+	Updated      string   `xml:"updated"`
+	Published    string   `xml:"published"`
+	Summary      string   `xml:"summary"`
+	Content      string   `xml:"content"`
+	Authors      []Author `xml:"author"`
+	Contributors []Author `xml:"contributor"`
+
+	// Dublin Core terms. dc:publisher is commonly emitted as
+	// <publisher> or <dc:publisher>; the namespace-less tag matches both
+	// because encoding/xml ignores the namespace for unprefixed field tags.
+	Publisher string `xml:"publisher"`
+	Language  string `xml:"language"`
+
+	// calibre's series extensions, in both namespaces seen in the wild:
+	// http://calibre.kovidgoyal.net/2009/metadata (Calibre-Web) and
+	// https://calibre-ebook.com (calibre's own XML). Local names match both.
+	Series     string `xml:"series"`
+	SeriesIdx  string `xml:"series_index"`
+	BelongsTo  string `xml:"belongsToCollection"`
+	Collection string `xml:"isPartOf"`
+
+	// Page count: schema.org numberOfPages or a numeric dcterms:extent.
+	NumberOfPages string `xml:"numberOfPages"`
+	Extent        string `xml:"extent"`
+
+	// dc:identifier urn:isbn.
+	Identifier string `xml:"identifier"`
+
+	Categories []category `xml:"category"`
+	Links      []Link     `xml:"link"`
+}
+
+type category struct {
+	Scheme string `xml:"scheme,attr"`
+	Term   string `xml:"term,attr"`
+	Label  string `xml:"label,attr"`
+}
+
+// rawFeed mirrors the atom:feed document.
+type rawFeed struct {
+	XMLName  xml.Name   `xml:"feed"`
+	ID       string     `xml:"id"`
+	Title    string     `xml:"title"`
+	Subtitle string     `xml:"subtitle"`
+	Updated  string     `xml:"updated"`
+	Entries  []rawEntry `xml:"entry"`
+	Links    []Link     `xml:"link"`
+
+	// TotalResults comes from the opensearch namespace.
+	TotalResults int `xml:"totalResults"`
+}
+
+// Entry is the metadata of one publication, extracted from the raw XML.
+type Entry struct {
+	// ID is the entry's atom:id.
+	ID string
+	// Title is the entry's atom:title.
+	Title string
+	// Authors holds every author and contributor name, in document order.
+	Authors []string
+	// Series and SeriesIndex come from calibre:series /
+	// calibre:series_index, belongsToCollection, or dcterms:isPartOf.
+	// SeriesIndex is 0 when absent.
+	Series      string
+	SeriesIndex float64
+	// Language is the BCP-47 code from dc:language.
+	Language string
+	// Published is the publication date.
+	Published time.Time
+	// Publisher is dc:publisher.
+	Publisher string
+	// Subjects lists the entry's category terms.
+	Subjects []string
+	// Summary is the plain-text description: atom:summary, or atom:content
+	// when type is text. When content is xhtml, the Summary remains empty
+	// and ContentXHTML holds the raw div.
+	Summary string
+	// ContentXHTML holds raw xhtml content when present.
+	ContentXHTML string
+	// Cover and Thumbnail are absolute image URLs, empty when the entry
+	// has none.
+	Cover, Thumbnail string
+	// Acquisitions lists the downloadable formats.
+	Acquisitions []Acquisition
+	// Pages is the page count: schema:numberOfPages or a numeric
+	// dcterms:extent; 0 when unknown.
+	Pages int
+	// ISBN, when the entry declares urn:isbn.
+	ISBN string
+	// Updated is the entry's atom:updated.
+	Updated time.Time
+}
+
+// Acquisition is one downloadable format of an entry.
+type Acquisition struct {
+	// Type is the MIME type of the download.
+	Type string
+	// Format is the short format name derived from Type ("EPUB", "PDF", …).
+	Format string
+	// Href is the absolute download URL.
+	Href string
+	// Size is the link's length attribute in bytes, 0 when absent.
+	Size int64
+}
+
+// Feed is a parsed catalog page.
+type Feed struct {
+	// ID is the feed's atom:id.
+	ID string
+	// Title and Subtitle describe the page.
+	Title, Subtitle string
+	// Entries are the page's items, in document order.
+	Entries []Entry
+	// NextURL is the rel="next" page, empty on the last page.
+	NextURL string
+	// SearchURL is the rel="search" link, when the catalog declares one.
+	SearchURL string
+	// TotalResults is the opensearch:totalResults hint, 0 when absent.
+	TotalResults int
+	// SelfURL is the feed's rel="self" link, empty when absent.
+	SelfURL string
+}
+
+func parseFeed(base *url.URL, rf rawFeed) (*Feed, error) {
+	f := &Feed{
+		ID:           rf.ID,
+		Title:        rf.Title,
+		Subtitle:     rf.Subtitle,
+		TotalResults: rf.TotalResults,
+	}
+	for _, l := range rf.Links {
+		abs := resolve(base, l.Href)
+		switch l.Rel {
+		case relNext:
+			f.NextURL = abs
+		case relSearch:
+			f.SearchURL = abs
+		case relSelf:
+			f.SelfURL = abs
+		}
+	}
+	for _, re := range rf.Entries {
+		f.Entries = append(f.Entries, *parseEntry(base, re))
+	}
+	return f, nil
+}
+
+func parseEntry(base *url.URL, re rawEntry) *Entry {
+	e := &Entry{
+		ID:      re.ID,
+		Title:   strings.TrimSpace(re.Title),
+		Series:  strings.TrimSpace(firstNonEmpty(re.Series, re.BelongsTo, re.Collection)),
+		Updated: parseTime(re.Updated),
+	}
+	if idx, err := strconv.ParseFloat(strings.TrimSpace(re.SeriesIdx), 64); err == nil {
+		e.SeriesIndex = idx
+	}
+	if p := parseTime(re.Published); !p.IsZero() {
+		e.Published = p
+	}
+	e.Language = strings.TrimSpace(re.Language)
+	e.Publisher = strings.TrimSpace(re.Publisher)
+	if s := strings.TrimSpace(re.Summary); s != "" {
+		e.Summary = s
+	} else if strings.Contains(re.Content, "<") {
+		e.ContentXHTML = re.Content
+	} else if s := strings.TrimSpace(re.Content); s != "" {
+		e.Summary = s
+	}
+	for _, a := range re.Authors {
+		if a.Name != "" {
+			e.Authors = append(e.Authors, strings.TrimSpace(a.Name))
+		}
+	}
+	for _, a := range re.Contributors {
+		if a.Name != "" {
+			e.Authors = append(e.Authors, strings.TrimSpace(a.Name))
+		}
+	}
+	for _, c := range re.Categories {
+		if c.Term != "" {
+			e.Subjects = append(e.Subjects, c.Term)
+		}
+	}
+	if isISBN(re.Identifier) {
+		e.ISBN = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(re.Identifier)), "urn:isbn:")
+	}
+	if n, err := strconv.Atoi(strings.TrimSpace(re.NumberOfPages)); err == nil && n > 0 {
+		e.Pages = n
+	} else if ext := strings.TrimSpace(re.Extent); ext != "" {
+		if n, err := strconv.Atoi(ext); err == nil && n > 0 {
+			e.Pages = n
+		}
+	}
+	for _, l := range re.Links {
+		abs := resolve(base, l.Href)
+		switch l.Rel {
+		case relImage, relAcqCover:
+			if e.Cover == "" {
+				e.Cover = abs
+			}
+		case relImageThumb, relAcqThumb:
+			if e.Thumbnail == "" {
+				e.Thumbnail = abs
+			}
+		}
+		if strings.HasPrefix(l.Rel, relAcquisition) {
+			a := Acquisition{Type: l.Type, Href: abs}
+			if n, err := strconv.ParseInt(l.Length, 10, 64); err == nil {
+				a.Size = n
+			}
+			a.Format = formatName(l.Type)
+			e.Acquisitions = append(e.Acquisitions, a)
+		}
+	}
+	return e
+}
+
+// isISBN reports whether an identifier looks like urn:isbn:<code> or a bare
+// ISBN.
+func isISBN(s string) bool {
+	s = strings.TrimSpace(strings.ToLower(s))
+	return strings.HasPrefix(s, "urn:isbn:")
+}
+
+// formatName maps a MIME type to the short format name shown in the Store.
+func formatName(mimeType string) string {
+	mt, _, err := mime.ParseMediaType(strings.TrimSpace(mimeType))
+	if err != nil {
+		return strings.ToUpper(mimeType)
+	}
+	switch mt {
+	case "application/epub+zip":
+		return "EPUB"
+	case "application/pdf":
+		return "PDF"
+	case "application/x-mobipocket-ebook":
+		return "MOBI"
+	case "application/vnd.amazon.ebook":
+		return "AZW"
+	case "text/html":
+		return "HTML"
+	case "text/plain":
+		return "TXT"
+	case "application/vnd.comicbook+zip":
+		return "CBZ"
+	case "application/vnd.comicbook-rar":
+		return "CBR"
+	case "application/x-fictionbook+xml":
+		return "FB2"
+	default:
+		return strings.ToUpper(strings.TrimPrefix(mt, "application/"))
+	}
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func parseTime(s string) time.Time {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return time.Time{}
+	}
+	for _, layout := range []string{time.RFC3339, "2006-01-02", "2006-01-02T15:04:05", "2006"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
+// resolve makes href absolute against the feed's own URL.
+func resolve(base *url.URL, href string) string {
+	if href == "" {
+		return ""
+	}
+	if strings.HasPrefix(href, "data:") {
+		return href
+	}
+	ref, err := url.Parse(href)
+	if err != nil {
+		return href
+	}
+	return base.ResolveReference(ref).String()
+}
+
+// GetFeed fetches and parses the feed at u, which must be absolute.
+func (c *Client) GetFeed(ctx context.Context, u string) (*Feed, error) {
+	resp, err := c.get(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	base, err := url.Parse(resp.Request.URL.String())
+	if err != nil {
+		return nil, err
+	}
+	var rf rawFeed
+	dec := xml.NewDecoder(io.LimitReader(resp.Body, 32<<20))
+	dec.Strict = false
+	if err := dec.Decode(&rf); err != nil {
+		return nil, fmt.Errorf("opds: parsing feed at %s: %w", u, err)
+	}
+	if rf.XMLName.Local == "" {
+		return nil, fmt.Errorf("opds: %s: no feed element", u)
+	}
+	return parseFeed(base, rf)
+}
+
+// Root fetches the catalog's root feed.
+func (c *Client) Root(ctx context.Context) (*Feed, error) {
+	return c.GetFeed(ctx, c.CatalogURL)
+}
+
+// Next returns the page after f, or nil when f is the last page.
+func (c *Client) Next(ctx context.Context, f *Feed) (*Feed, error) {
+	if f.NextURL == "" {
+		return nil, nil
+	}
+	return c.GetFeed(ctx, f.NextURL)
+}
+
+// SearchURL returns the absolute URL of the catalog's OpenSearch description,
+// following the root feed's rel="search" link. It returns an error when the
+// catalog does not declare search.
+func (c *Client) SearchURL(ctx context.Context) (string, error) {
+	root, err := c.Root(ctx)
+	if err != nil {
+		return "", err
+	}
+	if root.SearchURL == "" {
+		return "", errors.New("opds: catalog declares no search link")
+	}
+	return root.SearchURL, nil
+}
+
+// openSearchDescription mirrors an OpenSearch description document.
+type openSearchDescription struct {
+	XMLName     xml.Name `xml:"OpenSearchDescription"`
+	ShortName   string   `xml:"ShortName"`
+	Description string   `xml:"Description"`
+	Urls        []struct {
+		Type     string `xml:"type,attr"`
+		Template string `xml:"template,attr"`
+	} `xml:"Url"`
+}
+
+// SearchTemplate fills the catalog's OpenSearch template with query and
+// returns the search feed's URL. It discovers the template through the root
+// feed's rel="search" link, preferring templates that return Atom.
+func (c *Client) SearchTemplate(ctx context.Context, query string) (string, error) {
+	osdURL, err := c.SearchURL(ctx)
+	if err != nil {
+		return "", err
+	}
+	resp, err := c.get(ctx, osdURL)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	var osd openSearchDescription
+	dec := xml.NewDecoder(io.LimitReader(resp.Body, 1<<20))
+	dec.Strict = false
+	if err := dec.Decode(&osd); err != nil {
+		return "", fmt.Errorf("opds: parsing OpenSearch description at %s: %w", osdURL, err)
+	}
+	var template string
+	for _, u := range osd.Urls {
+		if strings.Contains(u.Type, "atom") || strings.Contains(u.Type, "xml") {
+			template = u.Template
+			break
+		}
+	}
+	if template == "" && len(osd.Urls) > 0 {
+		template = osd.Urls[0].Template
+	}
+	if template == "" {
+		return "", fmt.Errorf("opds: OpenSearch description at %s has no URL template", osdURL)
+	}
+	abs, err := resolveTemplate(osdURL, template)
+	if err != nil {
+		return "", err
+	}
+	return fillSearchTemplate(abs, query)
+}
+
+// Search runs a catalog search and returns the first results page.
+func (c *Client) Search(ctx context.Context, query string) (*Feed, error) {
+	u, err := c.SearchTemplate(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	return c.GetFeed(ctx, u)
+}
+
+// resolveTemplate makes a template URL absolute against the description URL.
+func resolveTemplate(osdURL, template string) (string, error) {
+	tu, err := url.Parse(template)
+	if err != nil {
+		return "", fmt.Errorf("opds: invalid search template %q: %w", template, err)
+	}
+	base, err := url.Parse(osdURL)
+	if err != nil {
+		return "", err
+	}
+	return base.ResolveReference(tu).String(), nil
+}
+
+// fillSearchTemplate replaces the template's parameters with the query:
+// required {searchTerms} gets the escaped query, the common optional
+// parameters get sensible fixed values, and any other optional parameter
+// (trailing "?") is dropped, as OpenSearch allows.
+func fillSearchTemplate(template, query string) (string, error) {
+	u, err := url.Parse(template)
+	if err != nil {
+		return "", fmt.Errorf("opds: invalid search template %q: %w", template, err)
+	}
+	q := url.QueryEscape(query)
+	out := strings.NewReplacer(
+		"{searchTerms}", q,
+		"{searchTerms?}", q,
+		"{count}", "25",
+		"{startIndex}", "1",
+		"{startPage}", "1",
+		"{language}", "*",
+		"{inputEncoding}", "UTF-8",
+		"{outputEncoding}", "UTF-8",
+	).Replace(u.String())
+	out = reOptionalParam.ReplaceAllString(out, "")
+	return out, nil
+}
+
+// reOptionalParam matches an OpenSearch optional parameter left in a URL
+// after substitution, like "{count?}" or "&amp;name={count?}".
+var reOptionalParam = regexp.MustCompile(`([?&])[A-Za-z0-9_]+=\{[^}?]*\?\}`)
+
+// DownloadResult is an open download stream.
+type DownloadResult struct {
+	// Body streams the publication bytes.
+	Body io.ReadCloser
+	// Size is the Content-Length, 0 when the server does not send it.
+	Size int64
+	// ContentType is the declared MIME type.
+	ContentType string
+}
+
+// Download opens a streaming download of u with the client's auth. The caller
+// must close Body.
+func (c *Client) Download(ctx context.Context, u string) (*DownloadResult, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	if c.Username != "" || c.Password != "" {
+		req.SetBasicAuth(c.Username, c.Password)
+	}
+	resp, err := c.client().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("opds: download %s: %s", u, resp.Status)
+	}
+	ct := resp.Header.Get("Content-Type")
+	if mt, _, err := mime.ParseMediaType(ct); err == nil {
+		ct = mt
+	}
+	return &DownloadResult{
+		Body:        resp.Body,
+		Size:        resp.ContentLength,
+		ContentType: ct,
+	}, nil
+}
+
+// Resolve makes href absolute against the feed page it came from. Exported
+// for the mirroring loop, which stores absolute URLs.
+func Resolve(baseURL, href string) string {
+	base, err := url.Parse(baseURL)
+	if err != nil {
+		return href
+	}
+	return resolve(base, href)
+}
+
+// ValidateURL checks a catalog URL a user typed into Settings and returns it
+// normalised.
+func ValidateURL(s string) (string, error) {
+	u, err := url.Parse(s)
+	if err != nil {
+		return "", fmt.Errorf("opds: invalid catalog URL: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("opds: catalog URL must be http or https")
+	}
+	if u.Host == "" {
+		return "", fmt.Errorf("opds: catalog URL has no host")
+	}
+	return strings.TrimSuffix(u.String(), "/"), nil
+}

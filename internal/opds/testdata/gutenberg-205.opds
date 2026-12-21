@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:relevance="http://a9.com/-/opensearch/extensions/relevance/1.0/">
+<id>http://www.gutenberg.org/ebooks/205.opds</id>
+<updated>2026-12-21T00:39:34Z</updated>
+<title>Walden, and On The Duty Of Civil Disobedience by Henry David Thoreau</title>
+<subtitle>Free eBooks since 1971.</subtitle>
+<author>
+<name>Project Gutenberg</name>
+<uri>https://www.gutenberg.org</uri>
+<email>webmaster@gutenberg.org</email>
+</author>
+<icon>https://www.gutenberg.org/gutenberg/favicon.ico</icon>
+<link rel="search" type="application/opensearchdescription+xml" title="Project Gutenberg Catalog Search" href="https://www.gutenberg.org/catalog/osd-books.xml"/>
+<link rel="self" title="This Page" type="application/atom+xml;profile=opds-catalog" href="/ebooks/205.opds"/>
+<link rel="alternate" type="text/html" title="HTML Page" href="/ebooks/205"/>
+<link rel="start" title="Start Page" type="application/atom+xml;profile=opds-catalog" href="/ebooks.opds/"/>
+<opensearch:itemsPerPage>25</opensearch:itemsPerPage>
+<opensearch:startIndex>1</opensearch:startIndex>
+<entry>
+<updated>2026-12-21T00:39:34Z</updated>
+<title>Walden, and On The Duty Of Civil Disobedience</title>
+<content type="xhtml">
+<div xmlns="http://www.w3.org/1999/xhtml">
+<p>This edition had all images removed.</p>
+<p>
+Title:
+Walden, and On The Duty Of Civil Disobedience
+</p>
+<p>
+Credits:
+Judith Boss, and David Widger
+</p>
+<p>
+Summary:
+"Walden, and On The Duty Of Civil Disobedience" by Henry David Thoreau is a philosophical essay and social critique written in the mid-19th century. This work reflects Thoreau's reflections on simple living in natural surroundings, drawing from his personal experiment of living alone in the woods near Walden Pond. Thoreau emphasizes themes of self-sufficiency, the critique of materialism, and the importance of individual conscience and civil disobedience in the face of unjust laws.  The opening of "Walden" begins with Thoreau recounting his two years of solitude in a self-built house by Walden Pond, where he lived simply and engaged in manual labor. He addresses the curiosity of his townsfolk about his lifestyle choices and presents his views on the societal pressures that guide people into lives of "quiet desperation." Through vivid imagery and philosophical musings, Thoreau discusses the burdens of inherited possessions and societal expectations, asserting that many people live unexamined lives. He calls for a re-evaluation of what is considered necessary for a fulfilling life, suggesting that true happiness derives from simplicity, individual thought, and an intimate connection with nature. (This is an automatically generated summary.)
+</p>
+<p>
+Reading Level:
+Reading ease score: 68.3 (8th &amp; 9th grade). Neither easy nor difficult to read.
+</p>
+<p>Author: Thoreau, Henry David, 1817-1862</p>
+<p>EBook No.: 205</p>
+<p>Published: Jan 1, 1995</p>
+<p>Downloads: 29621</p>
+<p>Language: English</p>
+<p>Subject: Civil disobedience</p><p>Subject: Authors, American -- 19th century -- Biography</p><p>Subject: Thoreau, Henry David, 1817-1862 -- Homes and haunts -- Massachusetts -- Walden Woods</p><p>Subject: Wilderness areas -- Massachusetts -- Walden Woods</p><p>Subject: Natural history -- Massachusetts -- Walden Woods</p><p>Subject: Solitude</p><p>Subject: Government, Resistance to</p><p>Subject: Walden Woods (Mass.) -- Social life and customs</p>
+<p>LoCC: Language and Literatures: American and Canadian literature</p>
+<p>Category: Text</p>
+<p>Rights: Public domain in the USA.</p>
+</div>
+</content>
+<id>urn:gutenberg:205:2</id>
+<published>1995-01-01T00:00:00+00:00</published>
+<rights>Public domain in the USA.</rights>
+<author>
+<name>Thoreau, Henry David</name>
+</author>
+<category scheme="http://purl.org/dc/terms/LCSH" term="Civil disobedience"/><category scheme="http://purl.org/dc/terms/LCSH" term="Authors, American -- 19th century -- Biography"/><category scheme="http://purl.org/dc/terms/LCSH" term="Thoreau, Henry David, 1817-1862 -- Homes and haunts -- Massachusetts -- Walden Woods"/><category scheme="http://purl.org/dc/terms/LCSH" term="Wilderness areas -- Massachusetts -- Walden Woods"/><category scheme="http://purl.org/dc/terms/LCSH" term="Natural history -- Massachusetts -- Walden Woods"/><category scheme="http://purl.org/dc/terms/LCSH" term="Solitude"/><category scheme="http://purl.org/dc/terms/LCSH" term="Government, Resistance to"/><category scheme="http://purl.org/dc/terms/LCSH" term="Walden Woods (Mass.) -- Social life and customs"/>
+<category scheme="http://purl.org/dc/terms/LCC" term="PS" label="Language and Literatures: American and Canadian literature"/>
+<category scheme="http://purl.org/dc/terms/DCMIType" term="Text"/>
+<dcterms:language>en</dcterms:language>
+<relevance:score>1</relevance:score>
+<link type="application/epub+zip" rel="http://opds-spec.org/acquisition" title="EPUB (older e-readers, no images)" length="390266" href="https://www.gutenberg.org/ebooks/205.epub.noimages"/>
+<link type="application/x-mobipocket-ebook" rel="http://opds-spec.org/acquisition" title="Kindle (no images)" length="518056" href="https://www.gutenberg.org/ebooks/205.kindle.noimages"/>
+<link type="image/jpeg" rel="http://opds-spec.org/image" href="https://www.gutenberg.org/cache/epub/205/pg205.cover.medium.jpg"/>
+<link type="image/jpeg" rel="http://opds-spec.org/image/thumbnail" href="https://www.gutenberg.org/cache/epub/205/pg205.cover.small.jpg"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/author/54.opds" title="By Thoreau, Henry David…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/57.opds" title="On Civil disobedience…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/4958.opds" title="On Authors, American -- 19th century -- Biography…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/7084.opds" title="On Thoreau, Henry David, 1817-1862 -- Homes and haunts -- Massachusetts -- Walden Woods…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/7085.opds" title="On Wilderness areas -- Massachusetts -- Walden Woods…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/7086.opds" title="On Natural history -- Massachusetts -- Walden Woods…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/7087.opds" title="On Solitude…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/7910.opds" title="On Government, Resistance to…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/18489.opds" title="On Walden Woods (Mass.) -- Social life and customs…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/bookshelf/647.opds" title="In Category: Essays, Letters &amp; Speeches…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/bookshelf/654.opds" title="In Category: American Literature…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/bookshelf/691.opds" title="In Category: Philosophy &amp; Ethics…"/>
+</entry>
+<entry>
+<updated>2026-12-21T00:39:34Z</updated>
+<title>Walden, and On The Duty Of Civil Disobedience</title>
+<content type="xhtml">
+<div xmlns="http://www.w3.org/1999/xhtml">
+<p>This edition has images.</p>
+<p>
+Title:
+Walden, and On The Duty Of Civil Disobedience
+</p>
+<p>
+Credits:
+Judith Boss, and David Widger
+</p>
+<p>
+Summary:
+"Walden, and On The Duty Of Civil Disobedience" by Henry David Thoreau is a philosophical essay and social critique written in the mid-19th century. This work reflects Thoreau's reflections on simple living in natural surroundings, drawing from his personal experiment of living alone in the woods near Walden Pond. Thoreau emphasizes themes of self-sufficiency, the critique of materialism, and the importance of individual conscience and civil disobedience in the face of unjust laws.  The opening of "Walden" begins with Thoreau recounting his two years of solitude in a self-built house by Walden Pond, where he lived simply and engaged in manual labor. He addresses the curiosity of his townsfolk about his lifestyle choices and presents his views on the societal pressures that guide people into lives of "quiet desperation." Through vivid imagery and philosophical musings, Thoreau discusses the burdens of inherited possessions and societal expectations, asserting that many people live unexamined lives. He calls for a re-evaluation of what is considered necessary for a fulfilling life, suggesting that true happiness derives from simplicity, individual thought, and an intimate connection with nature. (This is an automatically generated summary.)
+</p>
+<p>
+Reading Level:
+Reading ease score: 68.3 (8th &amp; 9th grade). Neither easy nor difficult to read.
+</p>
+<p>Author: Thoreau, Henry David, 1817-1862</p>
+<p>EBook No.: 205</p>
+<p>Published: Jan 1, 1995</p>
+<p>Downloads: 29621</p>
+<p>Language: English</p>
+<p>Subject: Civil disobedience</p><p>Subject: Authors, American -- 19th century -- Biography</p><p>Subject: Thoreau, Henry David, 1817-1862 -- Homes and haunts -- Massachusetts -- Walden Woods</p><p>Subject: Wilderness areas -- Massachusetts -- Walden Woods</p><p>Subject: Natural history -- Massachusetts -- Walden Woods</p><p>Subject: Solitude</p><p>Subject: Government, Resistance to</p><p>Subject: Walden Woods (Mass.) -- Social life and customs</p>
+<p>LoCC: Language and Literatures: American and Canadian literature</p>
+<p>Category: Text</p>
+<p>Rights: Public domain in the USA.</p>
+</div>
+</content>
+<id>urn:gutenberg:205:3</id>
+<published>1995-01-01T00:00:00+00:00</published>
+<rights>Public domain in the USA.</rights>
+<author>
+<name>Thoreau, Henry David</name>
+</author>
+<category scheme="http://purl.org/dc/terms/LCSH" term="Civil disobedience"/><category scheme="http://purl.org/dc/terms/LCSH" term="Authors, American -- 19th century -- Biography"/><category scheme="http://purl.org/dc/terms/LCSH" term="Thoreau, Henry David, 1817-1862 -- Homes and haunts -- Massachusetts -- Walden Woods"/><category scheme="http://purl.org/dc/terms/LCSH" term="Wilderness areas -- Massachusetts -- Walden Woods"/><category scheme="http://purl.org/dc/terms/LCSH" term="Natural history -- Massachusetts -- Walden Woods"/><category scheme="http://purl.org/dc/terms/LCSH" term="Solitude"/><category scheme="http://purl.org/dc/terms/LCSH" term="Government, Resistance to"/><category scheme="http://purl.org/dc/terms/LCSH" term="Walden Woods (Mass.) -- Social life and customs"/>
+<category scheme="http://purl.org/dc/terms/LCC" term="PS" label="Language and Literatures: American and Canadian literature"/>
+<category scheme="http://purl.org/dc/terms/DCMIType" term="Text"/>
+<dcterms:language>en</dcterms:language>
+<relevance:score>1</relevance:score>
+<link type="application/epub+zip" rel="http://opds-spec.org/acquisition" title="EPUB3 (E-readers incl. Send-to-Kindle)" length="686085" href="https://www.gutenberg.org/ebooks/205.epub3.images"/>
+<link type="application/epub+zip" rel="http://opds-spec.org/acquisition" title="EPUB (older e-readers)" length="688331" href="https://www.gutenberg.org/ebooks/205.epub.images"/>
+<link type="application/x-mobipocket-ebook" rel="http://opds-spec.org/acquisition" title="Kindles (kf8)" length="841416" href="https://www.gutenberg.org/ebooks/205.kf8.images"/>
+<link type="application/x-mobipocket-ebook" rel="http://opds-spec.org/acquisition" title="Older Kindles" length="814942" href="https://www.gutenberg.org/ebooks/205.kindle.images"/>
+<link type="image/jpeg" rel="http://opds-spec.org/image" href="https://www.gutenberg.org/cache/epub/205/pg205.cover.medium.jpg"/>
+<link type="image/jpeg" rel="http://opds-spec.org/image/thumbnail" href="https://www.gutenberg.org/cache/epub/205/pg205.cover.small.jpg"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/author/54.opds" title="By Thoreau, Henry David…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/57.opds" title="On Civil disobedience…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/4958.opds" title="On Authors, American -- 19th century -- Biography…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/7084.opds" title="On Thoreau, Henry David, 1817-1862 -- Homes and haunts -- Massachusetts -- Walden Woods…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/7085.opds" title="On Wilderness areas -- Massachusetts -- Walden Woods…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/7086.opds" title="On Natural history -- Massachusetts -- Walden Woods…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/7087.opds" title="On Solitude…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/7910.opds" title="On Government, Resistance to…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/subject/18489.opds" title="On Walden Woods (Mass.) -- Social life and customs…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/bookshelf/647.opds" title="In Category: Essays, Letters &amp; Speeches…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/bookshelf/654.opds" title="In Category: American Literature…"/>
+<link type="application/atom+xml;profile=opds-catalog" rel="related" href="/ebooks/bookshelf/691.opds" title="In Category: Philosophy &amp; Ethics…"/>
+</entry>
+</feed>

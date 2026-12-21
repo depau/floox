@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"
+      xmlns:opds="http://opds-spec.org/2010/catalog"
+      xmlns:dcterms="http://purl.org/dc/terms/"
+      xmlns:calibre="http://calibre.kovidgoyal.net/2009/metadata"
+      xmlns:schema="http://schema.org/"
+      xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">
+  <id>http://example.test/opds/search?query=wolf</id>
+  <title>Search: wolf</title>
+  <updated>2026-12-21T10:00:00Z</updated>
+  <opensearch:totalResults>2</opensearch:totalResults>
+  <link rel="self" href="/opds/search?query=wolf"/>
+  <link rel="next" type="application/atom+xml;profile=opds-catalog" href="/opds/search?query=wolf&amp;page=2"/>
+  <entry>
+    <id>urn:uuid:book-1</id>
+    <title>The Weir of Hermiston</title>
+    <author><name>Robert Louis Stevenson</name><uri>http://example.test/authors/1</uri></author>
+    <contributor><name>Illustrator Doe</name></contributor>
+    <publisher>Chatto &amp; Windus</publisher>
+    <dcterms:language>en</dcterms:language>
+    <published>1896-01-01</published>
+    <updated>2026-12-01T12:00:00Z</updated>
+    <summary type="text">An unfinished novel.</summary>
+    <calibre:series>Stevenson romances</calibre:series>
+    <calibre:series_index>3.5</calibre:series_index>
+    <schema:numberOfPages>288</schema:numberOfPages>
+    <dcterms:identifier>urn:isbn:9780141439460</dcterms:identifier>
+    <category term="Fiction" label="Fiction"/>
+    <category term="Scotland" label="Scotland"/>
+    <link rel="http://opds-spec.org/image" href="/covers/1.jpg" type="image/jpeg"/>
+    <link rel="http://opds-spec.org/image/thumbnail" href="/covers/1-small.jpg" type="image/jpeg"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/download/1.epub" length="390266"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/x-mobipocket-ebook" href="/download/1.mobi" length="518056"/>
+  </entry>
+  <entry>
+    <id>urn:uuid:book-2</id>
+    <title>Kim</title>
+    <author><name>Rudyard Kipling</name></author>
+    <dcterms:extent>400 pages</dcterms:extent>
+    <schema:numberOfPages>not-a-number</schema:numberOfPages>
+    <summary type="text">Kimball O'Hara's journeys.</summary>
+    <content type="text">The full description text.</content>
+    <link rel="http://opds-spec.org/acquisition" type="application/pdf; charset=utf-8" href="/download/2.pdf"/>
+    <link rel="http://opds-spec.org/cover" href="/covers/2.jpg" type="image/jpeg"/>
+    <link rel="related" title="By the same author" href="/authors/2.xml" type="application/atom+xml"/>
+  </entry>
+  <entry>
+    <id>urn:uuid:book-3</id>
+    <title>Book with xhtml content</title>
+    <author><name>Anon</name></author>
+    <content type="xhtml">&lt;div xmlns="http://www.w3.org/1999/xhtml"&gt;&lt;p&gt;Rich &amp;amp; strange.&lt;/p&gt;&lt;/div&gt;</content>
+    <link rel="http://opds-spec.org/acquisition/open-access" type="text/plain" href="/download/3.txt"/>
+  </entry>
+</feed>
