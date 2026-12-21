@@ -5,3 +5,11 @@ This product includes code ported from Aragonite Alexandria Server
 (https://github.com/jdkruzr/AragoniteAlexandriaServer), Copyright 2026 jdkruzr,
 licensed under the Apache License 2.0. Ported files keep their original
 notices and are listed here as they are added.
+
+Notebook pages over a PDF are rendered with go-pdfium
+(https://github.com/klippa-app/go-pdfium), Copyright 2022 Klippa App BV,
+MIT License, which embeds PDFium (https://pdfium.googlesource.com/pdfium/),
+Copyright The PDFium Authors, Apache License 2.0 and BSD 3-Clause, with its
+bundled third-party libraries under their own permissive licences, compiled
+to WebAssembly and run by wazero (https://github.com/tetratelabs/wazero),
+Copyright 2020-2023 wazero authors, Apache License 2.0.

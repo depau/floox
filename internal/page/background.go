@@ -75,9 +75,19 @@ func backgroundFor(meta Metadata, id string, keys []string, load Load) (*Backgro
 }
 func drawBackground(dc *gg.Context, p *Page, load Load) error {
 	if p.Background != nil && (p.Background.Kind == "pdf" || p.Background.Kind == "import_pdf") {
-		// PDF backgrounds (imported documents) are not drawn in Floox's page
-		// render; the journal serves the PDF itself where readers need it.
-		p.Notices = append(p.Notices, "PDF page backgrounds are not drawn in the page render.")
+		raw, e := load(p.Background.Path)
+		if e != nil && strings.HasPrefix(p.Background.Path, "resource/data/") {
+			// PDF templates are stored with the notebook's templates, though the
+			// page still names them as a resource.
+			raw, e = load("note/templateRes/" + path.Base(p.Background.Path))
+		}
+		if e != nil {
+			p.Notices = append(p.Notices, "The page PDF has not arrived; the page is drawn without its background.")
+			return nil
+		}
+		if e = drawPDF(dc, raw, p.Background.Index); e != nil {
+			p.Notices = append(p.Notices, e.Error()+"; the page is drawn without its background.")
+		}
 		return nil
 	}
 	key := "template/json/" + p.PageID + ".template_json"
