@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/depau/floox/internal/ai"
 	"github.com/depau/floox/internal/auth"
 	"github.com/depau/floox/internal/blob"
 	"github.com/depau/floox/internal/books"
@@ -105,6 +106,7 @@ func run(args []string) error {
 		mcp.Register(webServer, bookService, noteService)
 		defer store.Register(webServer, bookService, journalLoop, deviceService, sealer).Close()
 		extras.Register(webServer, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), sealer, journalLoop)
+		ai.Register(webServer, deviceService)
 		if journalLoop != nil && !replicatorOn {
 			go func() {
 				ticker := time.NewTicker(time.Second)
