@@ -26,6 +26,10 @@ type Service struct {
 	// Replicator serves the tablet's /boox-neocloud/_blipsync WebSocket for
 	// the authenticated user.
 	Replicator func(w http.ResponseWriter, r *http.Request, userID string)
+	// AttachmentGC sweeps the replicator's per-user attachment blobs
+	// ("replicator/<user>/<digest>"); nil when no replicator runs, so the
+	// sweep skips that prefix.
+	AttachmentGC func(ctx context.Context, grace time.Duration) (int, error)
 
 	// onUpload runs after every successful OSS object write; notes rendering
 	// and book-upload ingestion subscribe to it.

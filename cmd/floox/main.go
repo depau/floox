@@ -88,6 +88,7 @@ func run(args []string) error {
 			Objects:       blobs,
 			Logger:        slog.Default(),
 			Replicator:    peer.Serve,
+			AttachmentGC:  peer.GCSweep,
 		}
 		deviceService.Register(webServer)
 		deviceService.StartGC(ctx)
@@ -126,8 +127,10 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		n, err := (&device.Service{DB: database, Objects: blobs, Logger: slog.Default()}).GCSweep(ctx)
-		fmt.Fprintf(os.Stdout, "deleted %d unreferenced object blobs\n", n)
+		n, err := (&device.Service{DB: database, Objects: blobs, Logger: slog.Default(),
+			AttachmentGC: replicator.New(database, blobs, journal.New(database)).GCSweep,
+		}).GCSweep(ctx)
+		fmt.Fprintf(os.Stdout, "deleted %d unreferenced blobs\n", n)
 		return err
 	case "import-gateway":
 		fs := flag.NewFlagSet("import-gateway", flag.ContinueOnError)

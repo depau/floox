@@ -9,13 +9,20 @@ import (
 // committed (PutObject writes the blob first), so nothing younger is swept.
 const GCGrace = time.Hour
 
-// GCSweep deletes "boox/<sha256>" blobs no objects row references any more,
-// across all users, and returns how many it deleted. Older-than-grace only:
-// the blob write happens before its row, so a fresh blob may be unreferenced
-// for a moment. Other prefixes (replicator attachments) are left alone;
-// the replicator deletes those with their documents.
+// GCSweep deletes "boox/<sha256>" blobs no objects row references any more
+// and "replicator/<user>/<digest>" attachment blobs no stored revision of
+// that user references any more, across all users, and returns how many it
+// deleted. Older-than-grace only: blob writes happen before their rows, so
+// a fresh blob may be unreferenced for a moment.
 func (s *Service) GCSweep(ctx context.Context) (int, error) {
 	deleted := 0
+	if s.AttachmentGC != nil {
+		n, err := s.AttachmentGC(ctx, GCGrace)
+		if err != nil {
+			return deleted, err
+		}
+		deleted += n
+	}
 	err := s.Objects.List(ctx, "boox/", func(key string, size int64, modTime time.Time) error {
 		if len(key) != 5+64 || key[:5] != "boox/" || !isHex(key[5:]) {
 			return nil // not a content-addressed object blob
