@@ -83,6 +83,7 @@ config:
 {{- fail "persistence.enabled=false needs database.type=postgres, s3.endpoint and secretKey.secretRef.name: the SQLite database, local files and secret.key would be lost on every restart" -}}
 {{- end -}}
 {{- if and $v.httpRoute.enabled (not $v.httpRoute.parentRefs) }}{{ fail "httpRoute.parentRefs is required when httpRoute.enabled" }}{{ end -}}
+{{- if hasKey $v.extraContainers "app" }}{{ fail "extraContainers.app: \"app\" is the name of the Floox container, use another name" }}{{ end -}}
 {{- end -}}
 
 {{- define "floox.containerSecurityContext" -}}
@@ -129,6 +130,7 @@ startup:
 {{- $pgRef := $v.database.postgres.passwordSecretRef -}}
 {{- $host := include "floox.publicHost" . -}}
 {{- $dexDB := (include "floox.dexStorage" . | fromYaml).type -}}
+{{- $tag := $v.image.tag | default .Chart.AppVersion -}}
 global:
   nameOverride: {{ include "floox.name" . }}
   fullnameOverride: {{ $fn }}
@@ -138,6 +140,7 @@ defaultPodOptions:
   nodeSelector: {{- toYaml $v.nodeSelector | nindent 4 }}
   tolerations: {{- toYaml $v.tolerations | nindent 4 }}
   affinity: {{- toYaml $v.affinity | nindent 4 }}
+  hostAliases: {{- toYaml $v.hostAliases | nindent 4 }}
 controllers:
   floox:
     strategy: Recreate # one replica: SQLite/local blobs, and background jobs must not run twice
@@ -150,8 +153,8 @@ controllers:
       app:
         image:
           repository: {{ $v.image.repository | quote }}
-          tag: {{ $v.image.tag | default .Chart.AppVersion | quote }}
-          pullPolicy: {{ $v.image.pullPolicy }}
+          tag: {{ $tag | quote }}
+          pullPolicy: {{ $v.image.pullPolicy | default (has $tag (list "nightly" "edge") | ternary "Always" "IfNotPresent") }}
         env:
           - {name: FLOOX_LISTEN, value: ":8080"}
           - {name: FLOOX_PUBLIC_URL, value: {{ $v.publicUrl | quote }}}
@@ -222,7 +225,7 @@ controllers:
         image:
           repository: {{ $v.dex.image.repository | quote }}
           tag: {{ $v.dex.image.tag | quote }}
-          pullPolicy: {{ $v.image.pullPolicy }}
+          pullPolicy: {{ $v.image.pullPolicy | default "IfNotPresent" }}
         args: [dex, serve, /etc/dex/config.yaml.tmpl]
         env:
           - name: FLOOX_OIDC_CLIENT_SECRET
@@ -274,7 +277,11 @@ persistence:
     advancedMounts: {floox: {app: [{path: /var/lib/floox}]}}
   tmp: # read-only root fs
     type: emptyDir
-    globalMounts: [{path: /tmp}]
+    advancedMounts: # not globalMounts, which would reach extraContainers
+      floox: {app: [{path: /tmp}]}
+      {{- if $v.dex.enabled }}
+      dex: {app: [{path: /tmp}]}
+      {{- end }}
   {{- with $v.secretKey.secretRef }}
   {{- if .name }}
   secret-key:

@@ -1,0 +1,33 @@
+# The bundled dex setup with two sidecars and host aliases.
+publicUrl: https://floox.example.org
+dex:
+  clientSecretRef: {name: floox-dex-client}
+hostAliases:
+  - ip: 192.0.2.10
+    hostnames: [sso.example.org, files.example.org]
+extraContainers:
+  # sorts before "app", which must stay the pod's first (default) container
+  a-proxy:
+    image: {repository: docker.io/library/caddy, tag: 2.10.0-alpine, pullPolicy: Always}
+    args: [caddy, reverse-proxy, --from, ":8081", --to, "localhost:8080"]
+    ports: [{name: proxy, containerPort: 8081}]
+    resources:
+      limits: {memory: 64Mi}
+  backup:
+    image: {repository: docker.io/library/busybox, tag: "1.37"}
+    command: [/bin/sh, -c]
+    args: ["while sleep 3600; do ls /data; done"]
+    env:
+      - {name: TARGET, value: s3}
+      - name: TOKEN
+        valueFrom: {secretKeyRef: {name: backup, key: token}}
+    envFrom:
+      - {prefix: BACKUP_, configMapRef: {name: backup}}
+      - secretRef: {name: backup, optional: true}
+    volumeMounts:
+      - {name: data, mountPath: /data, readOnly: true}
+    resources:
+      requests: {cpu: 10m, memory: 16Mi}
+    securityContext:
+      runAsUser: 1000740000
+      readOnlyRootFilesystem: true

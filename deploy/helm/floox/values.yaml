@@ -4,7 +4,9 @@ fullnameOverride: ""
 image:
   repository: ghcr.io/depau/floox
   tag: ""            # default: Chart appVersion
-  pullPolicy: IfNotPresent
+  # Always, IfNotPresent or Never. Empty: Always for the moving tags nightly and edge,
+  # otherwise IfNotPresent.
+  pullPolicy: ""
 imagePullSecrets: [] # e.g. [{name: regcred}]
 
 # Absolute base URL (scheme + host, no trailing slash). Required.
@@ -97,11 +99,19 @@ resources: {}
 # FLOOX_AI_API_KEY from a secretKeyRef, FLOOX_ONYX_BASE_URL, FLOOX_LOG_LEVEL.
 extraEnv: []
 
+# Sidecars in the Floox pod, by container name. image is {repository, tag, pullPolicy?};
+# command, args, env, envFrom, ports, volumeMounts, resources and securityContext are the
+# Kubernetes container fields. They get none of Floox's env, secrets or volumes, unless
+# volumeMounts names one of the pod's volumes: data, tmp or secret-key.
+extraContainers: {}
+
 podAnnotations: {}
 podLabels: {}
 nodeSelector: {}
 tolerations: []
 affinity: {}
+# /etc/hosts entries of the Floox and dex pods, e.g. [{ip: 192.0.2.10, hostnames: [sso.example.org]}]
+hostAliases: []
 
 service:
   type: ClusterIP

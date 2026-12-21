@@ -20,6 +20,15 @@
         "name": {"type": "string", "minLength": 1, "description": "Variable name."}
       }
     },
+    "envFromRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "description": "Object name."},
+        "optional": {"type": "boolean", "description": "Start even if the object is missing."}
+      }
+    },
     "persistentVolume": {
       "type": "object",
       "additionalProperties": false,
@@ -50,7 +59,7 @@
       "properties": {
         "repository": {"type": "string", "minLength": 1, "description": "Image repository."},
         "tag": {"type": "string", "description": "Image tag; default: Chart appVersion."},
-        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"], "description": "Pull policy of the Floox and dex images."}
+        "pullPolicy": {"enum": ["", "Always", "IfNotPresent", "Never"], "description": "Pull policy of the Floox and dex images. Empty: Always for a Floox image tagged nightly or edge, otherwise IfNotPresent."}
       }
     },
     "imagePullSecrets": {
@@ -157,11 +166,91 @@
     },
     "resources": {"type": "object", "description": "Floox container resources."},
     "extraEnv": {"type": "array", "items": {"$ref": "#/definitions/envVar"}, "description": "Extra container env (Kubernetes EnvVar list: value or valueFrom)."},
+    "extraContainers": {
+      "type": "object",
+      "description": "Sidecars in the Floox pod, by container name.",
+      "propertyNames": {"pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["image"],
+        "properties": {
+          "image": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["repository", "tag"],
+            "description": "Container image.",
+            "properties": {
+              "repository": {"type": "string", "minLength": 1, "description": "Image repository."},
+              "tag": {"type": "string", "minLength": 1, "description": "Image tag."},
+              "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"], "description": "Pull policy; default: Kubernetes' own."}
+            }
+          },
+          "command": {"type": "array", "items": {"type": "string"}, "description": "Entrypoint."},
+          "args": {"type": "array", "items": {"type": "string"}, "description": "Arguments."},
+          "env": {"type": "array", "items": {"$ref": "#/definitions/envVar"}, "description": "Kubernetes EnvVar list."},
+          "envFrom": {
+            "type": "array",
+            "description": "Kubernetes EnvFromSource list.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "prefix": {"type": "string", "description": "Prefix of the variable names."},
+                "configMapRef": {"$ref": "#/definitions/envFromRef", "description": "ConfigMap to load."},
+                "secretRef": {"$ref": "#/definitions/envFromRef", "description": "Secret to load."}
+              }
+            }
+          },
+          "ports": {
+            "type": "array",
+            "description": "Kubernetes ContainerPort list.",
+            "items": {
+              "type": "object",
+              "required": ["containerPort"],
+              "properties": {"containerPort": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "Port number."}}
+            }
+          },
+          "volumeMounts": {
+            "type": "array",
+            "description": "Kubernetes VolumeMount list, of the Floox pod's volumes: data, tmp or secret-key.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "mountPath"],
+              "properties": {
+                "name": {"type": "string", "minLength": 1, "description": "Volume name."},
+                "mountPath": {"type": "string", "minLength": 1, "description": "Path in the container."},
+                "subPath": {"type": "string", "description": "Path in the volume."},
+                "subPathExpr": {"type": "string", "description": "Path in the volume, with $(VAR) expansion."},
+                "readOnly": {"type": "boolean", "description": "Mount read-only."},
+                "mountPropagation": {"type": "string", "description": "Mount propagation mode."}
+              }
+            }
+          },
+          "resources": {"type": "object", "description": "Container resources."},
+          "securityContext": {"type": "object", "description": "Container security context."}
+        }
+      }
+    },
     "podAnnotations": {"type": "object", "description": "Floox pod annotations."},
     "podLabels": {"type": "object", "description": "Floox pod labels."},
     "nodeSelector": {"type": "object", "description": "Node selector for every pod."},
     "tolerations": {"type": "array", "items": {"type": "object"}, "description": "Tolerations for every pod."},
     "affinity": {"type": "object", "description": "Affinity for every pod."},
+    "hostAliases": {
+      "type": "array",
+      "description": "/etc/hosts entries for every pod.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ip", "hostnames"],
+        "properties": {
+          "ip": {"type": "string", "minLength": 1, "description": "IP address."},
+          "hostnames": {"type": "array", "minItems": 1, "items": {"type": "string"}, "description": "Names that resolve to it."}
+        }
+      }
+    },
     "service": {
       "type": "object",
       "additionalProperties": false,

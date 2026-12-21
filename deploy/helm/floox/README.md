@@ -15,6 +15,19 @@ helm install floox oci://ghcr.io/depau/charts/floox --version <version> \
   --set publicUrl=https://floox.example.org
 ```
 
+Every push to `main` that passes CI publishes a nightly chart, `0.0.0-nightly.<n>`, which runs the
+`nightly` image. `<n>` is the last part of the nightly's Floox version (`26.12.345`: `345`):
+
+```sh
+helm install floox oci://ghcr.io/depau/charts/floox --version 0.0.0-nightly.<n> \
+  --set publicUrl=https://floox.example.org
+```
+
+Nightlies sort below every release, and Helm skips them unless you ask for one. `--devel` instead
+of `--version` picks the newest chart of any kind: the latest nightly only while there is no
+release. All nightly charts use the same moving image tag, which is pulled whenever the pod starts:
+after upgrading from one nightly to another, run `kubectl rollout restart deploy/<fullname>`.
+
 From a checkout:
 
 ```sh
@@ -100,6 +113,36 @@ ingress:
   className: nginx
   tls: true                    # uses the Secret <fullname>-tls
   # host defaults to publicUrl's host
+```
+
+## Sidecars and host aliases
+
+`extraContainers` adds containers to the Floox pod, by name. `image` takes `repository`, `tag` and
+an optional `pullPolicy`; `command`, `args`, `env`, `envFrom`, `ports`, `volumeMounts`, `resources`
+and `securityContext` are the Kubernetes container fields:
+
+```yaml
+extraContainers:
+  proxy:
+    image: {repository: docker.io/library/caddy, tag: 2.10.0-alpine}
+    args: [caddy, reverse-proxy, --from, ":8081", --to, "localhost:8080"]
+    ports: [{name: proxy, containerPort: 8081}]
+    resources:
+      limits: {memory: 64Mi}
+```
+
+A sidecar gets none of Floox's environment, secrets or volumes. `volumeMounts` can name the pod's
+own volumes: `data` (`/var/lib/floox`), `tmp` and, with `secretKey.secretRef.name` set,
+`secret-key`. Sidecars run as the pod's user, 65532, unless their `securityContext` sets another.
+The name `app` is taken by Floox.
+
+`hostAliases` adds `/etc/hosts` entries to the Floox and dex pods, for example when a public name
+must resolve to an internal address:
+
+```yaml
+hostAliases:
+  - ip: 192.0.2.10
+    hostnames: [sso.example.org]
 ```
 
 ## Bundled dex
