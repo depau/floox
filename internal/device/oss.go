@@ -1,0 +1,355 @@
+// Derived from Aragonite Alexandria Server internal/boox/oss.go, Apache-2.0.
+package device
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/md5"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+
+	"github.com/uptrace/bun"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// maxObject bounds what tablets upload; maxBook bounds books, which tablets
+// also download through this endpoint.
+const (
+	maxObject = 64 << 20
+	maxBook   = 128 << 20
+)
+
+type objectRow struct {
+	bun.BaseModel `bun:"table:objects,alias:o"`
+	UserID        string `bun:"user_id"`
+	NativeKey     string `bun:"native_key,pk"`
+	SHA256        string `bun:"sha256"`
+	MD5           string `bun:"md5"`
+	Bytes         int64  `bun:"bytes"`
+	ContentType   string `bun:"content_type"`
+	UpdatedAt     int64  `bun:"updated_at"`
+}
+
+func hashBytes(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
+
+// bookObjectKey reports a book's source file, <uid>/reader/<book>/book/<file>.
+func bookObjectKey(key string) bool {
+	parts := strings.Split(key, "/")
+	return len(parts) == 5 && parts[1] == "reader" && parts[3] == "book"
+}
+
+func ossCanonical(method, resource string, h http.Header) string {
+	selected := map[string]string{"content-md5": "", "content-type": "", "date": ""}
+	for k, v := range h {
+		key := strings.ToLower(k)
+		if key == "content-md5" || key == "content-type" || key == "date" || strings.HasPrefix(key, "x-oss-") {
+			selected[key] = strings.TrimSpace(strings.Join(v, ","))
+		}
+	}
+	keys := make([]string, 0, len(selected))
+	for k := range selected {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	s := method + "\n"
+	for _, k := range keys {
+		if strings.HasPrefix(k, "x-oss-") {
+			s += k + ":"
+		}
+		s += selected[k] + "\n"
+	}
+	return s + resource
+}
+
+func nativeKey(key, uid string) bool {
+	return strings.HasPrefix(key, uid+"/") && !strings.ContainsAny(key, "\\\x00\r\n") && len(key) <= 2048
+}
+
+func ossError(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Content-Type", "application/xml")
+	w.WriteHeader(status)
+	fmt.Fprintf(w, "<Error><Code>%s</Code></Error>", code)
+}
+
+// PutObject stores object bytes for a user; it is also the path the book
+// upload flow uses for tablet files.
+func (s *Service) PutObject(ctx context.Context, userID, key, contentType string, raw []byte) error {
+	sum := md5.Sum(raw)
+	digest := hashBytes(raw)
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	if _, err := s.Objects.Put(ctx, objectKey(userID, digest), bytes.NewReader(raw)); err != nil {
+		return err
+	}
+	_, err := s.DB.NewInsert().Model(&objectRow{
+		UserID: userID, NativeKey: key, SHA256: digest, MD5: hex.EncodeToString(sum[:]),
+		Bytes: int64(len(raw)), ContentType: contentType, UpdatedAt: nowMillis(),
+	}).On("CONFLICT (user_id, native_key) DO UPDATE").
+		Set("sha256 = EXCLUDED.sha256").
+		Set("md5 = EXCLUDED.md5").
+		Set("bytes = EXCLUDED.bytes").
+		Set("content_type = EXCLUDED.content_type").
+		Set("updated_at = EXCLUDED.updated_at").
+		Exec(ctx)
+	if err != nil {
+		return err
+	}
+	for _, fn := range s.onUpload {
+		fn(ctx, userID, key)
+	}
+	return nil
+}
+
+func objectKey(userID, digest string) string { return "boox/" + digest }
+
+func (s *Service) oss(w http.ResponseWriter, r *http.Request) {
+	uid, d, err := s.ossAuth(r)
+	if err != nil {
+		ossFailure(w, err)
+		return
+	}
+	bucket := Bucket(uid)
+	key := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/"), bucket+"/")
+	if key != "" && !nativeKey(key, uid) {
+		ossError(w, 403, "AccessDenied")
+		return
+	}
+	if strings.Contains(strings.ToLower(r.URL.EscapedPath()), "%2f") || (r.URL.RawQuery != "" && key != "") {
+		ossError(w, 400, "InvalidArgument")
+		return
+	}
+	if key == "" {
+		if r.Method != http.MethodGet {
+			ossError(w, 501, "NotImplemented")
+			return
+		}
+		s.list(w, r, d.UserID, bucket, uid)
+		return
+	}
+	w.Header().Set("X-Oss-Request-Id", "floox")
+	switch r.Method {
+	case "PUT":
+		limit := maxObject
+		if bookObjectKey(key) {
+			limit = maxBook
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
+		if readErr != nil || len(raw) > limit || (r.ContentLength >= 0 && int64(len(raw)) != r.ContentLength) {
+			ossError(w, 400, "InvalidArgument")
+			return
+		}
+		sum := md5.Sum(raw)
+		if supplied := r.Header.Get("Content-MD5"); supplied != "" && supplied != base64.StdEncoding.EncodeToString(sum[:]) {
+			ossError(w, 400, "InvalidDigest")
+			return
+		}
+		if err = s.PutObject(r.Context(), d.UserID, key, r.Header.Get("Content-Type"), raw); err != nil {
+			ossError(w, 503, "ServiceUnavailable")
+			return
+		}
+		w.Header().Set("ETag", `"`+strings.ToUpper(hex.EncodeToString(sum[:]))+`"`)
+		w.WriteHeader(200)
+	case "GET", "HEAD":
+		row := new(objectRow)
+		err = s.DB.NewSelect().Model(row).Where("user_id = ? AND native_key = ?", d.UserID, key).Limit(1).Scan(r.Context())
+		if errors.Is(err, sql.ErrNoRows) {
+			// No stored object: an installed source may stream this key.
+			if s.objectSource == nil {
+				ossError(w, 404, "NoSuchKey")
+				return
+			}
+			body, size, contentType, found, srcErr := s.objectSource(r.Context(), d.UserID, key)
+			if srcErr != nil {
+				ossError(w, 503, "ServiceUnavailable")
+				return
+			}
+			if !found {
+				ossError(w, 404, "NoSuchKey")
+				return
+			}
+			defer body.Close()
+			w.Header().Set("Content-Type", contentType)
+			if size >= 0 {
+				w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+			}
+			w.WriteHeader(200)
+			if r.Method == "GET" {
+				_, _ = io.Copy(w, body)
+			}
+			return
+		}
+		if err != nil {
+			ossError(w, 503, "ServiceUnavailable")
+			return
+		}
+		body, openErr := s.Objects.Open(r.Context(), objectKey(row.UserID, row.SHA256))
+		if openErr != nil {
+			ossError(w, 503, "ServiceUnavailable")
+			return
+		}
+		defer body.Close()
+		raw, readErr := io.ReadAll(io.LimitReader(body, row.Bytes+1))
+		if readErr != nil || int64(len(raw)) != row.Bytes || hashBytes(raw) != row.SHA256 {
+			ossError(w, 503, "ServiceUnavailable")
+			return
+		}
+		w.Header().Set("Content-Type", row.ContentType)
+		w.Header().Set("Content-Length", strconv.FormatInt(row.Bytes, 10))
+		w.Header().Set("ETag", `"`+strings.ToUpper(row.MD5)+`"`)
+		w.Header().Set("Last-Modified", time.UnixMilli(row.UpdatedAt).UTC().Format(http.TimeFormat))
+		mdbytes, _ := hex.DecodeString(row.MD5)
+		w.Header().Set("Content-MD5", base64.StdEncoding.EncodeToString(mdbytes))
+		w.WriteHeader(200)
+		if r.Method == "GET" {
+			_, _ = w.Write(raw)
+		}
+	case "DELETE":
+		if err = s.Delete(r.Context(), d.UserID, key); err != nil {
+			ossError(w, 503, "ServiceUnavailable")
+			return
+		}
+		w.WriteHeader(204)
+	default:
+		ossError(w, 501, "NotImplemented")
+	}
+}
+
+func ossFailure(w http.ResponseWriter, err error) {
+	if errors.Is(err, ErrAuth) {
+		ossError(w, 403, "AccessDenied")
+		return
+	}
+	ossError(w, 503, "ServiceUnavailable")
+}
+
+// ossAuth validates the OSS signature and maps it to the device's user and uid.
+func (s *Service) ossAuth(r *http.Request) (string, Device, error) {
+	auth := strings.TrimPrefix(r.Header.Get("Authorization"), "OSS ")
+	access, signature, found := strings.Cut(auth, ":")
+	if !found {
+		return "", Device{}, ErrAuth
+	}
+	grant := new(Grant)
+	err := s.DB.NewSelect().Model(grant).Where("id = ? AND kind = ? AND expires_at > ?", access, "oss", nowMillis()).Limit(1).Scan(r.Context())
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", Device{}, ErrAuth
+	}
+	if err != nil {
+		return "", Device{}, err
+	}
+	if subtle.ConstantTimeCompare([]byte(grant.SecurityToken), []byte(r.Header.Get("X-Oss-Security-Token"))) != 1 {
+		return "", Device{}, ErrAuth
+	}
+	d := new(Device)
+	if err = s.DB.NewSelect().Model(d).Where("id = ?", grant.DeviceID).Limit(1).Scan(r.Context()); err != nil {
+		return "", Device{}, err
+	}
+	uid, err := EnsureUID(r.Context(), s.DB, d.UserID)
+	if err != nil {
+		return "", Device{}, err
+	}
+	date, err := http.ParseTime(r.Header.Get("Date"))
+	if err != nil || time.Since(date) > 15*time.Minute || time.Until(date) > 15*time.Minute {
+		return "", Device{}, ErrAuth
+	}
+	mac := hmac.New(sha1.New, []byte(grant.Secret))
+	mac.Write([]byte(ossCanonical(r.Method, "/"+Bucket(uid)+"/"+strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/"), Bucket(uid)+"/"), r.Header)))
+	expected := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	if subtle.ConstantTimeCompare([]byte(expected), []byte(signature)) == 1 {
+		return uid, *d, nil
+	}
+	return "", Device{}, ErrAuth
+}
+
+type listEntry struct {
+	Key          string
+	LastModified string
+	ETag         string
+	Size         int64
+	StorageClass string
+}
+
+type listing struct {
+	XMLName              xml.Name `xml:"ListBucketResult"`
+	Name, Prefix, Marker string
+	MaxKeys              int
+	IsTruncated          bool
+	NextMarker           string
+	Contents             []listEntry
+}
+
+func (s *Service) list(w http.ResponseWriter, r *http.Request, userID string, bucket, uid string) {
+	q := r.URL.Query()
+	for k, v := range q {
+		if len(v) != 1 || (k != "prefix" && k != "marker" && k != "max-keys" && k != "delimiter") {
+			ossError(w, 400, "InvalidArgument")
+			return
+		}
+	}
+	if q.Get("delimiter") != "" {
+		ossError(w, 501, "NotImplemented")
+		return
+	}
+	prefix := q.Get("prefix")
+	if prefix != "" && !strings.HasPrefix(prefix, uid+"/") {
+		ossError(w, 403, "AccessDenied")
+		return
+	}
+	max := 1000
+	if v := q.Get("max-keys"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 1000 {
+			ossError(w, 400, "InvalidArgument")
+			return
+		}
+		max = n
+	}
+	effective := prefix
+	if effective == "" {
+		effective = uid + "/"
+	}
+	query := s.DB.NewSelect().Model((*objectRow)(nil)).
+		Order("native_key ASC").Limit(int64(max + 1))
+	if prefix != "" {
+		query = query.Where("user_id = ? AND native_key LIKE ?", userID, prefix+"%")
+	} else {
+		query = query.Where("user_id = ? AND native_key LIKE ?", userID, uid+"/%")
+	}
+	if marker := q.Get("marker"); marker != "" {
+		query = query.Where("native_key > ?", marker)
+	}
+	rows := []objectRow{}
+	if err := query.Scan(r.Context(), &rows); err != nil {
+		ossError(w, 503, "ServiceUnavailable")
+		return
+	}
+	out := listing{Name: bucket, Prefix: prefix, Marker: q.Get("marker"), MaxKeys: max}
+	for _, row := range rows {
+		if len(out.Contents) == max {
+			out.IsTruncated = true
+			out.NextMarker = out.Contents[max-1].Key
+			break
+		}
+		out.Contents = append(out.Contents, listEntry{
+			Key: row.NativeKey, LastModified: time.UnixMilli(row.UpdatedAt).UTC().Format("2006-01-02T15:04:05.000Z"),
+			ETag: `"` + strings.ToUpper(row.MD5) + `"`, Size: row.Bytes, StorageClass: "Standard",
+		})
+	}
+	w.Header().Set("Content-Type", "application/xml")
+	_, _ = io.WriteString(w, xml.Header)
+	_ = xml.NewEncoder(w).Encode(out)
+}
