@@ -200,7 +200,7 @@ func TestDownloadRedirectsBrowsersOnly(t *testing.T) {
 	raw := epub(2000, 'r')
 	w := h.upload(0, "Walden.epub", raw)
 	id := strings.TrimPrefix(w.Header().Get("Location"), "/library/")
-	key := uidA + "/reader/" + id + "/book/Walden.epub"
+	key := uidA + "/reader/" + id + "/book/" + id + ".epub"
 
 	// Proxying stays the default.
 	if got := h.get(0, "/library/"+id+"/download"); got.Code != 200 || !bytes.Equal(got.Body.Bytes(), raw) {
@@ -237,10 +237,10 @@ func TestUploadPublishesDownloadsAndIsolates(t *testing.T) {
 		t.Fatalf("upload = %d %s", w.Code, w.Header().Get("Location"))
 	}
 	id := strings.TrimPrefix(w.Header().Get("Location"), "/library/")
-	key := uidA + "/reader/" + id + "/book/Walden.epub"
+	key := uidA + "/reader/" + id + "/book/" + id + ".epub"
 	fp, _ := Fingerprint(bytes.NewReader(raw), int64(len(raw)))
 	doc := h.revs.docs[uidA+"#"+id]
-	if doc == nil || doc["hashTag"] != fp || doc["nativeAbsolutePath"] != "/storage/emulated/0/.ksync/"+key || doc["dbId"] != uidA+"-READER_LIBRARY" || doc["modeType"] != float64(4) || doc["fetchSource"] != float64(0) {
+	if doc == nil || doc["hashTag"] != fp || doc["name"] != "Walden.epub" || doc["idString"] != "/storage/emulated/0/.ksync/"+key || doc["nativeAbsolutePath"] != "/storage/emulated/0/.ksync/"+key || doc["dbId"] != uidA+"-READER_LIBRARY" || doc["modeType"] != float64(4) || doc["fetchSource"] != float64(0) {
 		t.Fatalf("published record = %v", doc)
 	}
 	var stored string

@@ -319,7 +319,7 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	name := path.Base(b.key)
+	name := fileName(b, b.key)
 	contentType, disposition := downloadType(name), mime.FormatMediaType("attachment", map[string]string{"filename": name})
 	if s.redirectDownloads(w, r, b.key, contentType, disposition) {
 		return

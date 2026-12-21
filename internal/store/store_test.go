@@ -196,7 +196,7 @@ func TestAddToLibraryStreamsSourceBytes(t *testing.T) {
 		t.Fatalf("published fingerprint = %q, want %q: %v", hashTag, fp, err)
 	}
 	uid, _ := device.EnsureUID(context.Background(), h.store.DB, h.userID)
-	if want := uid + "/reader/" + b.DocID + "/book/walden.epub"; b.OssKey != want {
+	if want := uid + "/reader/" + b.DocID + "/book/" + b.DocID + ".epub"; b.OssKey != want {
 		t.Fatalf("oss key = %q, want %q", b.OssKey, want)
 	}
 	before := c.downloads.Load()

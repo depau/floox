@@ -98,10 +98,12 @@ func newID() string { return strings.ReplaceAll(uuid.Must(uuid.NewV7()).String()
 // Publish records a cloud book for bytes reachable under the returned OSS
 // key (an object the caller stores, or one an object source streams).
 // docID is the native uniqueId; the synced document is <uid>#<docID>.
-func (s *Service) Publish(ctx context.Context, userID string, b NewBook) (docID, ossKey string, err error) {
+// before, when set, runs once the key is known and before the record is
+// published, so the object can be reachable when the tablet first sees it.
+func (s *Service) Publish(ctx context.Context, userID string, b NewBook, before func(docID, key string) error) (docID, ossKey string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.publish(ctx, userID, b, nil)
+	return s.publish(ctx, userID, b, before)
 }
 
 // Upload stores the bytes under the book's OSS key, then publishes them.
@@ -125,7 +127,7 @@ func (s *Service) Upload(ctx context.Context, userID, filename string, r io.Read
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id, _, err := s.publish(ctx, userID, NewBook{Filename: filename, Size: int64(len(raw)), Fingerprint: fp}, func(key string) error {
+	id, _, err := s.publish(ctx, userID, NewBook{Filename: filename, Size: int64(len(raw)), Fingerprint: fp}, func(_, key string) error {
 		s.writing.Store(userID+"\x00"+key, true)
 		defer s.writing.Delete(userID + "\x00" + key)
 		return s.device.PutObject(ctx, userID, key, contentType(filename), raw)
@@ -143,7 +145,7 @@ func contentType(name string) string {
 	return "application/octet-stream"
 }
 
-func (s *Service) publish(ctx context.Context, userID string, b NewBook, store func(key string) error) (string, string, error) {
+func (s *Service) publish(ctx context.Context, userID string, b NewBook, store func(id, key string) error) (string, string, error) {
 	if !validName(b.Filename) || b.Size < 1 || b.Size > maxBook || len(b.Fingerprint) != 32 {
 		return "", "", ErrInvalid
 	}
@@ -168,9 +170,15 @@ func (s *Service) publish(ctx context.Context, userID string, b NewBook, store f
 		return "", "", err
 	}
 	id := newID()
-	key := uid + "/reader/" + id + "/book/" + b.Filename
+	// ksync recognises a cloud book file only as <docId>.<ext>
+	// (getBookUniqueFileName); the real filename stays in the record's name.
+	ext := format(b.Filename)
+	if ext == "" {
+		ext = strings.ToLower(b.Format)
+	}
+	key := uid + "/reader/" + id + "/book/" + id + "." + ext
 	if store != nil {
-		if err = store(key); err != nil {
+		if err = store(id, key); err != nil {
 			return "", "", err
 		}
 	}
@@ -286,6 +294,16 @@ func (s *Service) repoint(ctx context.Context, userID, from, to string) error {
 	return err
 }
 
+// fileName is the name a user knows a book's file by: the record's name
+// when it is the same kind of file as the object, else the object's name.
+func fileName(b Book, key string) string {
+	name := path.Base(key)
+	if f := path.Base(b.Filename); b.Filename != "" && f != "." && f != "/" && strings.EqualFold(path.Ext(f), path.Ext(name)) {
+		return f
+	}
+	return name
+}
+
 // uploaded sends a tablet's "Upload source file" (an OSS PUT of
 // <uid>/reader/<book>/book/<file>) to the user's other destination. With
 // none set, the tablet's own record already lists the book and the stored
@@ -306,7 +324,8 @@ func (s *Service) uploaded(ctx context.Context, userID, key string) {
 	if s.forward != nil {
 		var r io.ReadCloser
 		if r, err = s.device.Open(ctx, userID, key); err == nil {
-			err = s.forward(ctx, userID, target.String, parts[4], r)
+			b, _ := s.get(ctx, userID, parts[2])
+			err = s.forward(ctx, userID, target.String, fileName(b, key), r)
 			r.Close()
 		}
 	}

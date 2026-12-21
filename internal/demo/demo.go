@@ -323,7 +323,7 @@ func (e Env) addBook(ctx context.Context, s *books.Service, userID, uid string, 
 	if err != nil {
 		return "", "", err
 	}
-	id, key, err := s.Publish(ctx, userID, books.NewBook{Title: t.Title, Author: t.Author, Filename: filename(t), Format: "epub", Size: int64(len(raw)), Fingerprint: fp, Shelf: shelf})
+	id, key, err := s.Publish(ctx, userID, books.NewBook{Title: t.Title, Author: t.Author, Filename: filename(t), Format: "epub", Size: int64(len(raw)), Fingerprint: fp, Shelf: shelf}, nil)
 	if err == nil {
 		err = e.Devices.PutObject(ctx, userID, key, "application/epub+zip", raw)
 	}

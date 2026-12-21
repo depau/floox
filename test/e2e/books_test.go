@@ -72,7 +72,7 @@ func TestBooks(t *testing.T) {
 		Data struct{ AccessKeyID, AccessKeySecret, SecurityToken string }
 	}
 	f.requestJSON(t, http.DefaultClient, "GET", "/api/1/config/stss", a.Token, nil, &sts)
-	key := a.UID + "/reader/" + id + "/book/Synthetic.epub"
+	key := a.UID + "/reader/" + id + "/book/" + id + ".epub"
 	request, err := http.NewRequestWithContext(f.ctx, "GET", f.Base+"/"+key, nil)
 	if err != nil {
 		t.Fatal(err)

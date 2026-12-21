@@ -374,13 +374,29 @@ func (s *Service) publish(ctx context.Context, userID string, p provider, e opds
 	if s.Books == nil {
 		return existing, errors.New("Book sync is not configured.")
 	}
-	docID, key, err := s.Books.Publish(ctx, userID, books.NewBook{Title: e.Title, Author: strings.Join(e.Authors, ", "), Filename: filename, Format: strings.ToLower(a.Format), Size: size, Fingerprint: fingerprint})
+	upsert := func(row *ExternalBook) error {
+		_, err := s.DB.NewInsert().Model(row).On("CONFLICT (id) DO UPDATE").Set("added_at = EXCLUDED.added_at").Set("doc_id = EXCLUDED.doc_id").Set("oss_key = EXCLUDED.oss_key").Set("download_url = EXCLUDED.download_url").Set("fingerprint = EXCLUDED.fingerprint").Set("koreader_md5 = EXCLUDED.koreader_md5").Set("size = EXCLUDED.size").Exec(ctx)
+		return err
+	}
+	row := ExternalBook{ID: entryID(userID+p.ID, opdsID+"\x00"+a.Format), UserID: userID, SourceID: p.ID, OpdsID: opdsID, Title: e.Title, Author: strings.Join(e.Authors, ", "), Fingerprint: fingerprint, KoreaderMD5: partial, Size: size, Format: a.Format, DownloadURL: a.Href, AddedAt: time.Now().UnixMilli()}
+	inserted := false
+	// The object is listable before the record reaches the tablet, which
+	// looks for the file as soon as it syncs the record.
+	_, _, err = s.Books.Publish(ctx, userID, books.NewBook{Title: e.Title, Author: row.Author, Filename: filename, Format: strings.ToLower(a.Format), Size: size, Fingerprint: fingerprint}, func(docID, key string) error {
+		row.DocID, row.OssKey = docID, key
+		inserted = true
+		return upsert(&row)
+	})
 	if err != nil {
+		if inserted && existing.ID == "" {
+			_, uerr := s.DB.NewDelete().Model(&row).WherePK().Exec(ctx)
+			err = errors.Join(err, uerr)
+		} else if inserted {
+			err = errors.Join(err, upsert(&existing))
+		}
 		return existing, err
 	}
-	row := ExternalBook{ID: entryID(userID+p.ID, opdsID+"\x00"+a.Format), UserID: userID, SourceID: p.ID, OpdsID: opdsID, Title: e.Title, Author: strings.Join(e.Authors, ", "), Fingerprint: fingerprint, KoreaderMD5: partial, Size: size, Format: a.Format, DownloadURL: a.Href, DocID: docID, OssKey: key, AddedAt: time.Now().UnixMilli()}
-	_, err = s.DB.NewInsert().Model(&row).On("CONFLICT (id) DO UPDATE").Set("added_at = EXCLUDED.added_at").Set("doc_id = EXCLUDED.doc_id").Set("oss_key = EXCLUDED.oss_key").Set("download_url = EXCLUDED.download_url").Set("fingerprint = EXCLUDED.fingerprint").Set("koreader_md5 = EXCLUDED.koreader_md5").Set("size = EXCLUDED.size").Exec(ctx)
-	return row, err
+	return row, nil
 }
 
 // MirrorSource publishes every acquisition entry from one enabled personal source.
