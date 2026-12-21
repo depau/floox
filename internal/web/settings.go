@@ -1,0 +1,217 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"github.com/depau/floox/internal/auth"
+	"github.com/uptrace/bun"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type accountData struct {
+	Dex   bool
+	Error string
+}
+
+func (s *Server) account(w http.ResponseWriter, r *http.Request) { s.accountPage(w, r, 200, "") }
+func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, status int, message string) {
+	p := s.Page(r, "Account", "settings", accountData{s.Dex != nil, message})
+	p.Crumbs = []Crumb{{Label: "Settings", URL: "/settings/account"}, {Label: "Account"}}
+	Render(w, status, "account", p)
+}
+func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request) {
+	if s.Dex == nil {
+		http.Error(w, "Your identity provider manages this account.", 403)
+		return
+	}
+	user := UserFrom(r.Context())
+	name := strings.TrimSpace(r.PostForm.Get("name"))
+	password := r.PostForm.Get("password")
+	if err := auth.ValidateUser(user.Email, name); err != nil {
+		s.accountPage(w, r, 400, err.Error())
+		return
+	}
+	if password != "" || r.PostForm.Get("current_password") != "" || r.PostForm.Get("confirm") != "" {
+		if password != r.PostForm.Get("confirm") {
+			s.accountPage(w, r, 400, "The new passwords do not match.")
+			return
+		}
+		if err := auth.ValidatePassword(password); err != nil {
+			s.accountPage(w, r, 400, err.Error())
+			return
+		}
+		if err := s.Dex.VerifyPassword(r.Context(), user.Email, r.PostForm.Get("current_password")); err != nil {
+			s.accountPage(w, r, 400, err.Error())
+			return
+		}
+	}
+	if err := s.Dex.UpdatePassword(r.Context(), user.Email, name, password); err != nil {
+		s.accountPage(w, r, 400, err.Error())
+		return
+	}
+	user.Name = name
+	user.UpdatedAt = time.Now().UnixMilli()
+	if _, err := s.DB.NewUpdate().Model(user).Column("name", "updated_at").WherePK().Exec(r.Context()); err != nil {
+		http.Error(w, "Could not save account.", 500)
+		return
+	}
+	if password != "" {
+		if _, err := s.DB.NewDelete().Model((*Session)(nil)).Where("user_id = ? AND id_hash <> ?", user.ID, SessionFrom(r.Context()).IDHash).Exec(r.Context()); err != nil {
+			http.Error(w, "Could not revoke other sessions.", 500)
+			return
+		}
+	}
+	http.Redirect(w, r, "/settings/account", 303)
+}
+
+type usersData struct {
+	Users                  []auth.User
+	Edit                   *auth.User
+	New, Dex, ManagedAdmin bool
+	Error                  string
+	Pager                  Pager
+}
+
+func (s *Server) users(w http.ResponseWriter, r *http.Request) { s.usersPage(w, r, 200, "") }
+func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, status int, message string) {
+	data := usersData{Dex: s.Dex != nil, ManagedAdmin: s.Config.OIDCAdminClaim != "" && s.Dex == nil, Error: message}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	count, err := s.DB.NewSelect().Model(&data.Users).Order("email ASC").Limit(50).Offset(int64(page-1) * 50).ScanAndCount(r.Context())
+	if err != nil {
+		http.Error(w, "Could not load users.", 500)
+		return
+	}
+	data.Pager = Pager{Page: page, Pages: int((count + 49) / 50)}
+	if data.Pager.Pages == 0 {
+		data.Pager.Pages = 1
+	}
+	if page > 1 {
+		data.Pager.PrevURL = fmt.Sprintf("/settings/users?page=%d", page-1)
+	}
+	if page < data.Pager.Pages {
+		data.Pager.NextURL = fmt.Sprintf("/settings/users?page=%d", page+1)
+	}
+	if id := r.URL.Query().Get("edit"); id != "" {
+		data.Edit = new(auth.User)
+		if err = s.DB.NewSelect().Model(data.Edit).Where("id = ?", id).Scan(r.Context()); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	if r.URL.Query().Get("new") == "1" {
+		data.Edit = &auth.User{}
+		data.New = true
+	}
+	title := "Users"
+	if !data.Dex {
+		title = "Allowed users"
+	}
+	p := s.Page(r, title, "settings", data)
+	p.Crumbs = []Crumb{{Label: "Settings", URL: "/settings/account"}, {Label: title}}
+	Render(w, status, "users", p)
+}
+func (s *Server) saveUser(w http.ResponseWriter, r *http.Request) {
+	id := r.PostForm.Get("id")
+	var u auth.User
+	if id != "" {
+		if err := s.DB.NewSelect().Model(&u).Where("id = ?", id).Scan(r.Context()); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	if r.PostForm.Get("action") == "delete" {
+		if u.ID == "" {
+			http.Error(w, "Choose a user.", 400)
+			return
+		}
+		if u.ID == UserFrom(r.Context()).ID {
+			s.usersPage(w, r, 400, "You cannot delete your own account.")
+			return
+		}
+		if s.Dex != nil {
+			if err := s.Dex.DeletePassword(r.Context(), u.Email); err != nil {
+				s.usersPage(w, r, 400, err.Error())
+				return
+			}
+		}
+		if _, err := s.DB.NewDelete().Model(&u).WherePK().Exec(r.Context()); err != nil {
+			http.Error(w, "Could not delete user.", 500)
+			return
+		}
+		http.Redirect(w, r, "/settings/users", 303)
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(r.PostForm.Get("email")))
+	if id != "" && s.Dex != nil {
+		email = u.Email
+	}
+	name := strings.TrimSpace(r.PostForm.Get("name"))
+	if s.Dex == nil {
+		name = strings.Split(email, "@")[0]
+	}
+	if err := auth.ValidateUser(email, name); err != nil {
+		s.usersPage(w, r, 400, err.Error())
+		return
+	}
+	admin := r.PostForm.Get("admin") == "on"
+	if s.Config.OIDCAdminClaim != "" && s.Dex == nil {
+		admin = u.IsAdmin
+	}
+	if id == "" {
+		if s.Dex != nil {
+			if err := auth.ValidatePassword(r.PostForm.Get("password")); err != nil {
+				s.usersPage(w, r, 400, err.Error())
+				return
+			}
+		}
+		created, err := auth.AddUser(r.Context(), s.DB, email, name, admin)
+		if err != nil {
+			s.usersPage(w, r, 400, "Could not add user. Check that the email is not already listed.")
+			return
+		}
+		if s.Dex != nil {
+			if err = s.Dex.CreatePassword(r.Context(), created, r.PostForm.Get("password")); err != nil {
+				_, rollback := s.DB.NewDelete().Model(created).WherePK().Exec(r.Context())
+				s.usersPage(w, r, 400, errors.Join(err, rollback).Error())
+				return
+			}
+		}
+	} else {
+		emailChanged := u.Email != email
+		u.Email = email
+		u.Name = name
+		u.IsAdmin = admin
+		u.UpdatedAt = time.Now().UnixMilli()
+		if s.Dex != nil {
+			if err := s.Dex.UpdatePassword(r.Context(), email, name, ""); err != nil {
+				s.usersPage(w, r, 400, err.Error())
+				return
+			}
+		}
+		if emailChanged {
+			u.OIDCIssuer = ""
+			u.OIDCSubject = ""
+		}
+		if err := s.DB.RunInTx(r.Context(), nil, func(ctx context.Context, tx bun.Tx) error {
+			if _, err := tx.NewUpdate().Model(&u).Column("email", "name", "is_admin", "oidc_issuer", "oidc_subject", "updated_at").WherePK().Exec(ctx); err != nil {
+				return err
+			}
+			if emailChanged {
+				_, err := tx.NewDelete().Model((*Session)(nil)).Where("user_id = ?", u.ID).Exec(ctx)
+				return err
+			}
+			return nil
+		}); err != nil {
+			http.Error(w, "Could not save user.", 500)
+			return
+		}
+	}
+	http.Redirect(w, r, "/settings/users", 303)
+}

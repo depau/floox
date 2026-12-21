@@ -1,0 +1,301 @@
+package web
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"github.com/depau/floox/internal/auth"
+	"github.com/depau/floox/internal/config"
+	"github.com/depau/floox/internal/dbtest"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+func testServer(t *testing.T, admin bool) (*Server, *http.Cookie, string) {
+	t.Helper()
+	database := dbtest.Open(t)
+	u, err := auth.AddUser(context.Background(), database, "alice@example.test", "Alice", admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{DB: database, Config: config.Config{PublicURL: "https://floox.example"}, Mux: http.NewServeMux()}
+	s.Register(RailItem{Key: "settings", Label: "Settings", URL: "/settings/account"})
+	prefix, _, err := Static()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Static = prefix
+	s.handler = Gzip(s.Sessions(s.Mux))
+	recorder := httptest.NewRecorder()
+	if err = s.CreateSession(context.Background(), recorder, u); err != nil {
+		t.Fatal(err)
+	}
+	cookie := recorder.Result().Cookies()[0]
+	var session Session
+	if err = database.NewSelect().Model(&session).Where("user_id = ?", u.ID).Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if cookie.Value == session.IDHash || TokenHash(cookie.Value) != session.IDHash || !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.MaxAge != 30*24*3600 {
+		t.Fatal("unsafe session")
+	}
+	return s, cookie, session.CSRF
+}
+func request(s *Server, method, target string, form url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	r := httptest.NewRequest(method, target, body)
+	if form != nil {
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if cookie != nil {
+		r.AddCookie(cookie)
+	}
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	return w
+}
+func TestSessionsCSRFAndLogout(t *testing.T) {
+	s, cookie, csrf := testServer(t, false)
+	s.Mux.Handle("POST /submit", s.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if UserFrom(r.Context()).Email != "alice@example.test" {
+			t.Error("wrong user")
+		}
+		w.WriteHeader(204)
+	})))
+	s.Mux.Handle("POST /logout", s.Require(http.HandlerFunc(s.logout)))
+	s.Mux.Handle("GET /admin", s.Admin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })))
+	for _, tc := range []struct {
+		token  string
+		status int
+	}{{"", 403}, {"wrong", 403}, {csrf, 204}} {
+		w := request(s, "POST", "/submit", url.Values{"csrf": {tc.token}}, cookie)
+		if w.Code != tc.status {
+			t.Fatalf("CSRF got %d want %d", w.Code, tc.status)
+		}
+	}
+	if w := request(s, "GET", "/admin", nil, cookie); w.Code != 403 {
+		t.Fatalf("non-admin allowed: %d", w.Code)
+	}
+	if w := request(s, "POST", "/submit", url.Values{"csrf": {csrf}}, nil); w.Code != 303 || w.Header().Get("Location") != "/login" {
+		t.Fatal("anonymous accepted")
+	}
+	// Query parameters must never substitute for the POST body CSRF field.
+	if w := request(s, "POST", "/submit?csrf="+csrf, url.Values{}, cookie); w.Code != 403 {
+		t.Fatal("query-only CSRF accepted")
+	}
+	w := request(s, "POST", "/logout", url.Values{"csrf": {csrf}}, cookie)
+	if w.Code != 303 || w.Result().Cookies()[0].MaxAge != -1 {
+		t.Fatal("logout failed")
+	}
+	if w = request(s, "POST", "/submit", url.Values{"csrf": {csrf}}, cookie); w.Code != 303 {
+		t.Fatal("revoked session accepted")
+	}
+}
+func TestMultipartCSRF(t *testing.T) {
+	s, cookie, csrf := testServer(t, false)
+	s.Mux.Handle("POST /upload", s.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		file, _, err := r.FormFile("file")
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(400)
+			return
+		}
+		defer file.Close()
+		data, err := io.ReadAll(file)
+		if err != nil || string(data) != "synthetic book" {
+			t.Errorf("upload corrupted: %q %v", data, err)
+		}
+		w.WriteHeader(204)
+	})))
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	if err := writer.WriteField("csrf", csrf); err != nil {
+		t.Fatal(err)
+	}
+	part, err := writer.CreateFormFile("file", "book.epub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = io.WriteString(part, "synthetic book"); err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/upload", &body)
+	r.Header.Set("Content-Type", writer.FormDataContentType())
+	r.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, r)
+	if w.Code != 204 {
+		t.Fatalf("multipart upload HTTP %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestHTTPCookie(t *testing.T) {
+	s, _, _ := testServer(t, false)
+	s.Config.PublicURL = "http://floox.example"
+	user := new(auth.User)
+	if err := s.DB.NewSelect().Model(user).Limit(1).Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	if err := s.CreateSession(context.Background(), w, user); err != nil {
+		t.Fatal(err)
+	}
+	cookie := w.Result().Cookies()[0]
+	if cookie.Secure || !cookie.HttpOnly {
+		t.Fatal("incorrect HTTP session cookie attributes")
+	}
+}
+
+func TestExpiredSession(t *testing.T) {
+	s, cookie, csrf := testServer(t, false)
+	_, err := s.DB.NewUpdate().Model((*Session)(nil)).Set("expires_at = ?", time.Now().Add(-time.Minute).UnixMilli()).Where("id_hash = ?", TokenHash(cookie.Value)).Exec(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Mux.Handle("POST /submit", s.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("expired session accepted") })))
+	if w := request(s, "POST", "/submit", url.Values{"csrf": {csrf}}, cookie); w.Code != 303 {
+		t.Fatal("expired session not redirected")
+	}
+}
+func TestUsersAndAccount(t *testing.T) {
+	s, cookie, csrf := testServer(t, true)
+	s.Mux.Handle("GET /settings/users", s.Admin(http.HandlerFunc(s.users)))
+	s.Mux.Handle("POST /settings/users", s.Admin(http.HandlerFunc(s.saveUser)))
+	s.Mux.Handle("GET /settings/account", s.Require(http.HandlerFunc(s.account)))
+	s.Mux.Handle("POST /settings/account", s.Require(http.HandlerFunc(s.saveAccount)))
+	for _, path := range []string{"/settings/users", "/settings/users?new=1", "/settings/account"} {
+		w := request(s, "GET", path, nil, cookie)
+		if w.Code != 200 {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	create := url.Values{"csrf": {csrf}, "email": {"bob@example.test"}, "action": {"save"}, "admin": {"on"}}
+	if w := request(s, "POST", "/settings/users", create, cookie); w.Code != 303 {
+		t.Fatalf("create: %d %s", w.Code, w.Body.String())
+	}
+	bob := new(auth.User)
+	if err := s.DB.NewSelect().Model(bob).Where("email = ?", "bob@example.test").Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !bob.IsAdmin {
+		t.Fatal("admin checkbox ignored")
+	}
+	if w := request(s, "GET", "/settings/users?edit="+bob.ID, nil, cookie); w.Code != 200 {
+		t.Fatal("edit panel failed")
+	}
+	bob, err := auth.MatchIdentity(context.Background(), s.DB, "old-issuer", "old-subject", bob.Email, bob.Name, true, false, "", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldSession := httptest.NewRecorder()
+	if err := s.CreateSession(context.Background(), oldSession, bob); err != nil {
+		t.Fatal(err)
+	}
+	s.Config.OIDCAdminClaim = "groups"
+	update := url.Values{"csrf": {csrf}, "id": {bob.ID}, "email": {"bob.updated@example.test"}, "action": {"save"}}
+	if w := request(s, "POST", "/settings/users", update, cookie); w.Code != 303 {
+		t.Fatal("external email edit failed")
+	}
+	if err := s.DB.NewSelect().Model(bob).WherePK().Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !bob.IsAdmin {
+		t.Fatal("managed admin changed")
+	}
+	if bob.OIDCIssuer != "" || bob.OIDCSubject != "" {
+		t.Fatal("email edit retained old identity")
+	}
+	var sessionCount int
+	if err := s.DB.QueryRowContext(context.Background(), "SELECT count(*) FROM sessions WHERE user_id = ?", bob.ID).Scan(&sessionCount); err != nil || sessionCount != 0 {
+		t.Fatalf("old identity sessions remain: %d %v", sessionCount, err)
+	}
+	w := request(s, "GET", "/settings/users?edit="+bob.ID, nil, cookie)
+	if !strings.Contains(w.Body.String(), "Admins are set by your identity provider.") || strings.Contains(w.Body.String(), `name="admin"`) {
+		t.Fatal("managed admin control editable")
+	}
+	if w = request(s, "POST", "/settings/account", url.Values{"csrf": {csrf}, "name": {"Spoofed"}}, cookie); w.Code != 403 {
+		t.Fatal("external account changed")
+	}
+	if w = request(s, "POST", "/settings/users", url.Values{"csrf": {csrf}, "id": {bob.ID}, "action": {"delete"}}, cookie); w.Code != 303 {
+		t.Fatal("delete failed")
+	}
+	var count int
+	if err := s.DB.QueryRowContext(context.Background(), "SELECT count(*) FROM users WHERE id = ?", bob.ID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("deleted user count %d %v", count, err)
+	}
+}
+func TestRenderingModes(t *testing.T) {
+	s, cookie, _ := testServer(t, true)
+	w := request(s, "GET", "/unregistered", nil, cookie)
+	if w.Code != 404 {
+		t.Fatal("unknown route is not 404")
+	}
+	user := &UserView{ID: "id", Name: "Alice", Email: "alice@example.test", IsAdmin: true}
+	for _, tc := range []struct {
+		name string
+		data any
+		bare bool
+	}{
+		{"login", "Sign in", true}, {"login_error", "This email is not allowed.", true},
+		{"account", accountData{Dex: true}, false}, {"account", accountData{}, false},
+		{"users", usersData{Dex: true, New: true, Edit: &auth.User{}, Pager: Pager{Page: 1, Pages: 1}}, false},
+		{"users", usersData{Dex: true, Edit: &auth.User{ID: "other", Email: "bob@example.test"}, Pager: Pager{Page: 1, Pages: 1}}, false},
+	} {
+		w := httptest.NewRecorder()
+		Render(w, 200, tc.name, &Page{Title: tc.name, User: user, Data: tc.data, Bare: tc.bare, Static: s.Static})
+		if w.Code != 200 {
+			t.Fatalf("%s render: %d %s", tc.name, w.Code, w.Body.String())
+		}
+		if !tc.bare && !strings.Contains(w.Body.String(), "Sign out") {
+			t.Fatal("account menu missing")
+		}
+	}
+}
+func TestStaticAndGzip(t *testing.T) {
+	prefix, static, err := Static()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(strings.TrimPrefix(prefix, "/static/")) != 10 {
+		t.Fatal("static hash length")
+	}
+	handler := Gzip(static)
+	for _, encoding := range []string{"gzip", "gzip;q=0", "br"} {
+		r := httptest.NewRequest("GET", prefix+"/floox.css", nil)
+		r.Header.Set("Accept-Encoding", encoding)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != 200 || w.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
+			t.Fatal("static cache policy")
+		}
+		if encoding == "gzip" {
+			reader, err := gzip.NewReader(w.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := io.ReadAll(reader)
+			reader.Close()
+			if err != nil || !strings.Contains(string(raw), ".signin") {
+				t.Fatal("gzip content corrupted")
+			}
+		} else if w.Header().Get("Content-Encoding") != "" {
+			t.Fatal("gzip despite refusal")
+		}
+	}
+	w := httptest.NewRecorder()
+	static.ServeHTTP(w, httptest.NewRequest("GET", "/static/wrong/floox.css", nil))
+	if w.Code != 404 {
+		t.Fatal("wrong static hash served")
+	}
+}

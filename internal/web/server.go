@@ -1,0 +1,148 @@
+package web
+
+import (
+	"context"
+	"github.com/depau/floox/internal/auth"
+	"github.com/depau/floox/internal/config"
+	"github.com/uptrace/bun"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"slices"
+)
+
+type Server struct {
+	Config  config.Config
+	DB      *bun.DB
+	Mux     *http.ServeMux
+	Dex     *auth.Dex
+	OIDC    *auth.OIDC
+	Static  string
+	rail    []RailItem
+	landing string
+	handler http.Handler
+}
+
+func New(ctx context.Context, cfg config.Config, database *bun.DB, sealer *config.Sealer) (*Server, error) {
+	templatesOnce.Do(func() { pages, templatesError = ParseTemplates(assets) })
+	if templatesError != nil {
+		return nil, templatesError
+	}
+	oidc, err := auth.NewOIDC(ctx, cfg, database, sealer)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{Config: cfg, DB: database, Mux: http.NewServeMux(), OIDC: oidc, landing: "/settings/account"}
+	if cfg.DexMode() {
+		s.Dex, err = auth.NewDex(cfg.DexGRPCAddr)
+		if err != nil {
+			return nil, err
+		}
+	}
+	prefix, handler, err := Static()
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	s.Static = prefix
+	s.Mux.Handle("GET /static/", handler)
+	s.Mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write([]byte("ok\n"))
+	})
+	s.Mux.HandleFunc("GET /login", s.login)
+	s.Mux.HandleFunc("GET /auth/start", s.OIDC.Start)
+	s.Mux.HandleFunc("GET /auth/callback", s.callback)
+	s.Mux.Handle("POST /logout", s.Require(http.HandlerFunc(s.logout)))
+	s.Mux.Handle("GET /{$}", s.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, s.landing, 303) })))
+	s.Register(RailItem{Key: "settings", Label: "Settings", URL: "/settings/account"})
+	s.Mux.Handle("GET /settings/account", s.Require(http.HandlerFunc(s.account)))
+	s.Mux.Handle("POST /settings/account", s.Require(http.HandlerFunc(s.saveAccount)))
+	// The account menu's canonical short link reaches the account settings page.
+	s.Mux.Handle("GET /account", s.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/settings/account", 303) })))
+	s.Mux.Handle("GET /settings/users", s.Admin(http.HandlerFunc(s.users)))
+	s.Mux.Handle("POST /settings/users", s.Admin(http.HandlerFunc(s.saveUser)))
+	if cfg.DexProxyURL != "" {
+		target, err := url.Parse(cfg.DexProxyURL)
+		if err != nil {
+			s.Close()
+			return nil, err
+		}
+		proxy := &httputil.ReverseProxy{Rewrite: func(p *httputil.ProxyRequest) {
+			host := p.In.Host
+			p.SetURL(target)
+			p.Out.Host = host
+			p.SetXForwarded()
+		}}
+		s.Mux.Handle("/dex/", proxy)
+	}
+	s.handler = Gzip(s.Sessions(s.Mux))
+	return s, nil
+}
+
+// Register installs a feature's rail entry and routes during startup. Browser
+// handlers should be wrapped with Require or Admin; device APIs use their own auth.
+func (s *Server) Register(item RailItem, routes ...Route) {
+	if item.Key != "" {
+		s.rail = append(s.rail, item)
+		order := map[string]int{"library": 0, "notes": 1, "store": 2, "settings": 3}
+		slices.SortFunc(s.rail, func(a, b RailItem) int { return order[a.Key] - order[b.Key] })
+		if item.Key == "library" {
+			s.landing = item.URL
+		}
+	}
+	for _, route := range routes {
+		s.Mux.Handle(route.Pattern, route.Handler)
+	}
+}
+
+type Route struct {
+	Pattern string
+	Handler http.Handler
+}
+
+func (s *Server) Close() {
+	if s.Dex != nil {
+		s.Dex.Close()
+	}
+}
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.handler.ServeHTTP(w, r)
+}
+
+func (s *Server) Page(r *http.Request, title, nav string, data any) *Page {
+	p := &Page{Title: title, Static: s.Static, Nav: nav, Rail: s.rail, Data: data}
+	if session := SessionFrom(r.Context()); session != nil {
+		u := session.User
+		p.User = &UserView{ID: u.ID, Name: u.Name, Email: u.Email, IsAdmin: u.IsAdmin}
+		p.CSRF = session.CSRF
+	}
+	return p
+}
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	if UserFrom(r.Context()) != nil {
+		http.Redirect(w, r, s.landing, 303)
+		return
+	}
+	label := "Sign in"
+	if s.Config.OIDCProviderName != "" {
+		label += " with " + s.Config.OIDCProviderName
+	}
+	p := s.Page(r, "Sign in", "", label)
+	p.Bare = true
+	Render(w, 200, "login", p)
+}
+func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
+	user, err := s.OIDC.Callback(w, r)
+	if err != nil {
+		p := s.Page(r, "Sign-in failed", "", err.Error())
+		p.Bare = true
+		Render(w, 403, "login_error", p)
+		return
+	}
+	if err = s.CreateSession(r.Context(), w, user); err != nil {
+		http.Error(w, "Could not create session.", 500)
+		return
+	}
+	http.Redirect(w, r, s.landing, 303)
+}
