@@ -10,6 +10,7 @@ import (
 	"github.com/depau/floox/internal/auth"
 	"github.com/depau/floox/internal/blob"
 	"github.com/depau/floox/internal/books"
+	"github.com/depau/floox/internal/companion"
 	"github.com/depau/floox/internal/config"
 	"github.com/depau/floox/internal/db"
 	"github.com/depau/floox/internal/demo"
@@ -105,6 +106,7 @@ func run(args []string) error {
 		defer store.Register(webServer, bookService, journalLoop, deviceService, sealer).Close()
 		extras.Register(webServer, deviceService, blobs, sealer, journalLoop)
 		ai.Register(webServer, deviceService)
+		companion.Register(webServer)
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// OSS bucket operations use the same root path as the browser UI.
 			if device.IsOSS(r) {
