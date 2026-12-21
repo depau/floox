@@ -165,6 +165,7 @@ func TestEnrollmentNativeUID(t *testing.T) {
 		otherUID  = "fedcba9876543210fedcba98"
 	)
 	type step struct {
+		tablet    string // the tablet's own id
 		nativeUID string
 		status    int
 		errorCode string
@@ -182,13 +183,15 @@ func TestEnrollmentNativeUID(t *testing.T) {
 			{nativeUID: tabletUID, status: 200, wantUID: tabletUID},
 			{nativeUID: "", status: 200, wantUID: tabletUID},
 		}},
-		{name: "different UID refused", steps: []step{
+		{name: "different UID of a second tablet refused", steps: []step{
 			{nativeUID: tabletUID, status: 200, wantUID: tabletUID},
+			{tablet: "second", nativeUID: otherUID, status: 409, errorCode: "native_identity_mismatch"},
+			{tablet: "second", nativeUID: "", status: 200, wantUID: tabletUID},
 			{nativeUID: otherUID, status: 409, errorCode: "native_identity_mismatch"},
 		}},
-		{name: "generated UID then tablet UID refused", steps: []step{
+		{name: "the only tablet can bring another UID", steps: []step{
 			{nativeUID: "", status: 200},
-			{nativeUID: tabletUID, status: 409, errorCode: "native_identity_mismatch"},
+			{nativeUID: tabletUID, status: 200, wantUID: tabletUID},
 		}},
 		{name: "UID owned by another user", otherOwns: true, steps: []step{
 			{nativeUID: otherUID, status: 409, errorCode: "native_identity_taken"},
@@ -218,7 +221,7 @@ func TestEnrollmentNativeUID(t *testing.T) {
 					t.Fatal(err)
 				}
 				w := request(t, s, "POST", "/api/v1/boox/enroll", map[string]any{
-					"code": code, "installationId": uuid.NewString(), "nativeDeviceId": "hint",
+					"code": code, "installationId": uuid.NewString(), "nativeDeviceId": "hint" + st.tablet,
 					"model": "NoteAir2P", "nativeUid": st.nativeUID, "preserveNativeIdentity": true,
 				}, nil)
 				if w.Code != st.status {

@@ -6,6 +6,7 @@ import (
 	"github.com/depau/floox/internal/db"
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -54,4 +55,17 @@ func Open(t *testing.T) *bun.DB {
 		t.Fatal(err)
 	}
 	return database
+}
+
+// Tables lists the database's tables.
+func Tables(t *testing.T, database *bun.DB) (tables []string) {
+	t.Helper()
+	q := "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+	if database.Dialect().Name() == dialect.PG {
+		q = "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
+	}
+	if err := database.NewRaw(q).Scan(context.Background(), &tables); err != nil {
+		t.Fatal(err)
+	}
+	return tables
 }

@@ -74,7 +74,7 @@ var (
 
 // enroll implements PowerSync's redeem call. An empty nativeUid never fails
 // with 409: the user gets a generated boox_uid, whatever preserveNativeIdentity says.
-// A user without a boox_uid adopts the tablet's own account ID, unless another
+// A user without another tablet adopts the tablet's own account ID, unless another
 // user already owns it.
 func (s *Service) enroll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -140,7 +140,11 @@ func (s *Service) redeem(r *http.Request, input enrollInput) (map[string]any, er
 			return err
 		}
 		if input.NativeUID != "" && input.NativeUID != uid {
-			return errIdentityMismatch
+			// The account may already have one from adding books on the web.
+			if err = adoptUID(ctx, tx, code.UserID, uid, input.NativeUID, input.NativeDeviceID); err != nil {
+				return err
+			}
+			uid = input.NativeUID
 		}
 		device, login, companion, err := upsertDevice(ctx, tx, code.UserID, input, uid)
 		if err != nil {
