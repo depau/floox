@@ -423,8 +423,12 @@ replacement tablet cannot see them.
 ### Login: Floox is a plain OIDC client; dex is only the default
 
 - **Authentication** is the IdP's job; **authorisation** is Floox's. Floox keeps a user list
-  (email, admin flag). An admin adds a user by email. Optionally, any user of the IdP may sign
-  in, or only those in a group from a claim.
+  (email, admin flag). **Changed 2026-12-21:** with an external IdP, everyone it lets in gets an
+  account at their first sign-in; the required claim is the way to restrict that. With the bundled
+  dex, an admin still adds each user.
+- **Accounts can't be taken over by email.** Joining an existing account needs a verified email,
+  and is refused while another identity of the same IdP uses it. Someone re-created in the IdP is
+  a new identity: an admin releases the old one by changing the account's email in Users.
 - **Bundled dex** with its password database. When the configured issuer is the bundled dex,
   Floox's "add user" form also sets the password through dex's gRPC API (`CreatePassword`,
   `UpdatePassword`, `DeletePassword`). That is the only dex-specific code. It is switched off,
