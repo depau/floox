@@ -16,6 +16,7 @@ import (
 
 	"github.com/depau/floox/internal/opds"
 	"github.com/depau/floox/internal/web"
+	"github.com/uptrace/bun"
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
 )
@@ -47,14 +48,21 @@ type format struct {
 	Index       int
 	Name, Label string
 }
+type edition struct {
+	chip
+	InLibrary bool
+}
 type bookData struct {
 	Base, ID, Source, Title, Author, Summary, Cover, Added, RefreshURL string
-	Formats                                                            []format
-	Kinds                                                              []string
-	AlsoIn                                                             []chip
-	Meta                                                               [][2]string
-	InLibrary                                                          bool
-	Error                                                              string
+	// Editions is empty for a book with one; Edition is the shown one's number.
+	Editions  []edition
+	Edition   int
+	Formats   []format
+	Kinds     []string
+	AlsoIn    []chip
+	Meta      [][2]string
+	InLibrary bool
+	Error     string
 }
 
 // viewer resolves the browser or tablet Store session.
@@ -294,15 +302,40 @@ func (s *Service) bookData(r *http.Request, id string) (bookData, error) {
 	if unreachable != nil && len(e.Acquisitions) == 0 {
 		d.Error = "Could not reach " + p.Name + "."
 	}
-	added, err := s.inLibrary(ctx, userID, p.ID, row.OpdsID)
-	if err != nil {
+	hrefs := make([]string, len(e.Acquisitions))
+	for i, a := range e.Acquisitions {
+		hrefs[i] = a.Href
+	}
+	var rows []ExternalBook
+	if err = s.DB.NewSelect().Model(&rows).Where("user_id = ? AND source_id = ? AND (opds_id = ? OR download_url IN (?))", userID, p.ID, row.OpdsID, bun.In(hrefs)).Order("added_at").Scan(ctx); err != nil {
 		return d, err
 	}
-	d.InLibrary = added > 0
-	if added > 0 {
-		d.Added = time.UnixMilli(added).In(web.Location(r)).Format("2 Jan, 15:04")
+	// The page opens on the edition added last, else on the first.
+	eds, shown := editions(e), 0
+	added := make([]int64, len(eds))
+	for _, b := range rows {
+		shown = editionOf(eds, fileOf(e, b))
+		added[shown] = b.AddedAt
 	}
-	for i, a := range e.Acquisitions {
+	if len(eds) > 1 {
+		if n, err := strconv.Atoi(r.URL.Query().Get("edition")); err == nil && n > 0 && n <= len(eds) {
+			shown = n - 1
+		}
+		d.Edition = shown + 1
+		d.RefreshURL = fmt.Sprintf("%s?edition=%d&refresh=1", r.URL.Path, d.Edition)
+		for i, label := range editionLabels(e) {
+			d.Editions = append(d.Editions, edition{chip{Label: label, URL: fmt.Sprintf("%s/book/%s?edition=%d#editions", base, id, i+1), Current: i == shown}, added[i] > 0})
+		}
+	}
+	ed, first := eds[shown], 0
+	for _, before := range eds[:shown] {
+		first += before.Files
+	}
+	d.InLibrary = added[shown] > 0
+	if d.InLibrary {
+		d.Added = time.UnixMilli(added[shown]).In(web.Location(r)).Format("2 Jan, 15:04")
+	}
+	for i, a := range e.Acquisitions[first : first+ed.Files] {
 		label := a.Format
 		if a.Title != "" {
 			label = a.Title
@@ -316,7 +349,7 @@ func (s *Service) bookData(r *http.Request, id string) (bookData, error) {
 		if a.Size > 0 {
 			label += " · " + size(a.Size)
 		}
-		d.Formats = append(d.Formats, format{i, a.Format, label})
+		d.Formats = append(d.Formats, format{first + i, a.Format, label})
 		if !slices.Contains(d.Kinds, a.Format) {
 			d.Kinds = append(d.Kinds, a.Format)
 		}
@@ -335,18 +368,84 @@ func (s *Service) bookData(r *http.Request, id string) (bookData, error) {
 			d.Meta = append(d.Meta, [2]string{k, v})
 		}
 	}
-	add("Publisher", e.Publisher)
-	if !e.Published.IsZero() {
-		add("Published", e.Published.Format("2 January 2006"))
+	add("Publisher", ed.Publisher)
+	if !ed.Published.IsZero() {
+		add("Published", ed.Published.Format("2 January 2006"))
 	}
 	add("Language", languageName(e.Language))
 	add("Series", series(e))
-	if e.Pages > 0 {
-		add("Pages", strconv.Itoa(e.Pages))
+	if ed.Pages > 0 {
+		add("Pages", strconv.Itoa(ed.Pages))
 	}
 	add("Subjects", strings.Join(e.Subjects, " · "))
-	add("ISBN", e.ISBN)
+	add("ISBN", ed.ISBN)
 	return d, nil
+}
+
+// editionOf returns which edition holds the file at index file.
+func editionOf(eds []opds.Edition, file int) int {
+	for i, ed := range eds {
+		if file < ed.Files {
+			return i
+		}
+		file -= ed.Files
+	}
+	return 0
+}
+
+// editionLabels names each edition of e by the first details that tell it from
+// the others: publisher and year, then its first file's title, then its size.
+func editionLabels(e opds.Entry) []string {
+	eds := editions(e)
+	details := make([][4]string, len(eds))
+	formats := make([]string, len(eds))
+	file := 0
+	for i, ed := range eds {
+		a := e.Acquisitions[file]
+		file += ed.Files
+		formats[i] = a.Format
+		details[i] = [4]string{join(ed.Publisher, year(ed.Published)), a.Title, "", fmt.Sprintf("Edition %d", i+1)}
+		if a.Size > 0 {
+			details[i][2] = size(a.Size)
+		}
+	}
+	labels := make([]string, len(eds))
+	for k := range details[0] {
+		next := slices.Clone(labels)
+		for i := range eds {
+			alone, differs := true, false
+			for j := range eds {
+				if j != i && labels[j] == labels[i] {
+					alone = false
+					differs = differs || details[j][k] != details[i][k]
+				}
+			}
+			if !differs && !(alone && labels[i] == "") {
+				continue
+			}
+			detail := details[i][k]
+			next[i] = join(labels[i], detail)
+			// A link title can repeat the publisher and the year.
+			missing := func(part string) bool { return !strings.Contains(detail, part) }
+			if detail != "" && !slices.ContainsFunc(strings.Split(labels[i], " · "), missing) {
+				next[i] = detail
+			}
+		}
+		labels = next
+	}
+	for i, f := range formats {
+		if !strings.Contains(strings.ToUpper(labels[i]), strings.ToUpper(f)) {
+			labels[i] = join(labels[i], f)
+		}
+	}
+	return labels
+}
+
+func join(a, b string) string {
+	if a == "" || b == "" {
+		return a + b
+	}
+	return a + " · " + b
 }
 func size(n int64) string {
 	if n >= 1<<20 {

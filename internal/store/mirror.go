@@ -101,8 +101,8 @@ func bookLink(from *opds.Entry, href string) bool {
 
 // mergeEditions folds entries of one feed that are the same book (same title
 // and first author, and no different language) into one, keeping the entry with
-// the most formats and adding the others' formats; gutenberg.org lists every
-// book twice, with and without images.
+// the most formats and adding the others' formats as further editions;
+// gutenberg.org lists every book twice, with and without images.
 func mergeEditions(entries []opds.Entry) []opds.Entry {
 	out := make([]opds.Entry, 0, len(entries))
 	at := map[string][]int{}
@@ -130,17 +130,44 @@ func mergeEditions(entries []opds.Entry) []opds.Entry {
 		for _, a := range base.Acquisitions {
 			have[a.Href] = true
 		}
-		acq := append([]opds.Acquisition(nil), base.Acquisitions...)
-		for _, a := range other.Acquisitions {
-			if !have[a.Href] {
-				acq = append(acq, a)
+		acq := slices.Clone(base.Acquisitions)
+		eds := slices.Clone(editions(base))
+		rest := other.Acquisitions
+		for _, ed := range editions(other) {
+			before := len(acq)
+			for _, a := range rest[:ed.Files] {
+				if !have[a.Href] {
+					acq = append(acq, a)
+				}
+			}
+			rest = rest[ed.Files:]
+			if ed.Files = len(acq) - before; ed.Files > 0 {
+				eds = append(eds, ed)
 			}
 		}
-		base.Acquisitions = acq
+		base.Acquisitions, base.Editions = acq, eds
 		base.Language = cmp.Or(base.Language, other.Language)
 		out[i] = base
 	}
 	return out
+}
+
+// editions lists a book's editions; an entry that was not merged is one.
+func editions(e opds.Entry) []opds.Edition {
+	if len(e.Editions) > 0 {
+		return e.Editions
+	}
+	return []opds.Edition{{Files: len(e.Acquisitions), Publisher: e.Publisher, Published: e.Published, ISBN: e.ISBN, Pages: e.Pages}}
+}
+
+// fileOf returns the index of the file of e that b was added from: the one at
+// its URL or, when the source moved its files, the first of its format.
+func fileOf(e opds.Entry, b ExternalBook) int {
+	i := slices.IndexFunc(e.Acquisitions, func(a opds.Acquisition) bool { return a.Href == b.DownloadURL })
+	if i < 0 {
+		i = slices.IndexFunc(e.Acquisitions, func(a opds.Acquisition) bool { return a.Format == b.Format })
+	}
+	return max(i, 0)
 }
 
 // walk visits acquisition entries once, traversing navigation feeds and next links.
@@ -327,18 +354,34 @@ func (s *Service) fill(ctx context.Context, p provider, e opds.Entry, refresh bo
 	_, err = s.cache(ctx, p, found)
 	return found, err
 }
+
+// publish adds one file of e to the user's library, unless it is there. With
+// keep, for a file someone chose, its bytes are kept for a day; without, for a
+// mirrored source, any file of the same format will do.
 func (s *Service) publish(ctx context.Context, userID string, p provider, e opds.Entry, formatIndex int, keep bool) (ExternalBook, error) {
 	if formatIndex < 0 || formatIndex >= len(e.Acquisitions) {
 		return ExternalBook{}, errors.New("Choose a format.")
 	}
 	a := e.Acquisitions[formatIndex]
-	opdsID := e.ID
-	if opdsID == "" {
-		opdsID = a.Href
+	// Books are unique by entry and format, but an entry can have several files
+	// of one format. The first one added takes the entry's ID, others their URL.
+	opdsID := identity(e)
+	var rows []ExternalBook
+	err := s.DB.NewSelect().Model(&rows).Where("user_id = ? AND source_id = ? AND opds_id IN (?, ?) AND format = ?", userID, p.ID, opdsID, a.Href, a.Format).Scan(ctx)
+	if err != nil {
+		return ExternalBook{}, err
 	}
 	var existing ExternalBook
-	err := s.DB.NewSelect().Model(&existing).Where("user_id = ? AND source_id = ? AND opds_id = ? AND format = ?", userID, p.ID, opdsID, a.Format).Scan(ctx)
-	if err == nil {
+	taken := false
+	for _, b := range rows {
+		if keep && b.OpdsID != a.Href && e.Acquisitions[fileOf(e, b)].Href != a.Href {
+			taken = true
+		} else {
+			existing = b
+		}
+	}
+	if existing.ID != "" {
+		opdsID = existing.OpdsID
 		var live int
 		err = s.DB.QueryRowContext(ctx, "SELECT count(*) FROM docs WHERE user_id = ? AND doc_id LIKE ? AND status = '0' AND deleted = ?", userID, "%#"+existing.DocID, false).Scan(&live)
 		if err != nil {
@@ -347,8 +390,8 @@ func (s *Service) publish(ctx context.Context, userID string, p provider, e opds
 		if live > 0 {
 			return existing, nil
 		}
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return existing, err
+	} else if taken {
+		opdsID = a.Href
 	}
 	c, err := s.client(p)
 	if err != nil {
@@ -395,7 +438,7 @@ func (s *Service) publish(ctx context.Context, userID string, p provider, e opds
 		_, err := s.DB.NewInsert().Model(row).On("CONFLICT (id) DO UPDATE").Set("added_at = EXCLUDED.added_at").Set("doc_id = EXCLUDED.doc_id").Set("oss_key = EXCLUDED.oss_key").Set("download_url = EXCLUDED.download_url").Set("fingerprint = EXCLUDED.fingerprint").Set("koreader_md5 = EXCLUDED.koreader_md5").Set("size = EXCLUDED.size").Exec(ctx)
 		return err
 	}
-	row := ExternalBook{ID: entryID(userID+p.ID, opdsID+"\x00"+a.Format), UserID: userID, SourceID: p.ID, OpdsID: opdsID, Title: e.Title, Author: strings.Join(e.Authors, ", "), Fingerprint: fingerprint, KoreaderMD5: partial, Size: size, Format: a.Format, DownloadURL: a.Href, AddedAt: time.Now().UnixMilli()}
+	row := ExternalBook{ID: cmp.Or(existing.ID, entryID(userID+p.ID, opdsID+"\x00"+a.Format)), UserID: userID, SourceID: p.ID, OpdsID: opdsID, Title: e.Title, Author: strings.Join(e.Authors, ", "), Fingerprint: fingerprint, KoreaderMD5: partial, Size: size, Format: a.Format, DownloadURL: a.Href, AddedAt: time.Now().UnixMilli()}
 	inserted := false
 	// The object is listable before the record reaches the tablet, which
 	// looks for the file as soon as it syncs the record.

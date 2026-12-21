@@ -274,10 +274,24 @@ type Entry struct {
 	Pages int
 	// ISBN, when the entry declares urn:isbn.
 	ISBN string
+	// Editions splits Acquisitions by the feed entry that offered them. The
+	// Store sets it when it merges entries; empty means they are one edition.
+	Editions []Edition `json:",omitempty"`
 	// Updated is the entry's atom:updated.
 	Updated time.Time
 	// Feed is the URL of the feed page the entry was read from.
 	Feed string
+}
+
+// Edition is one feed entry of several shown as one book.
+type Edition struct {
+	// Files counts the edition's Acquisitions. They follow those of the
+	// editions before it.
+	Files     int
+	Publisher string
+	Published time.Time
+	ISBN      string
+	Pages     int
 }
 
 // Acquisition is one downloadable format of an entry.

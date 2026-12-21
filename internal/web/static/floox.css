@@ -558,6 +558,7 @@ dl.store-book-meta { grid-area: meta; gap: 0; grid-template-columns: 116px minma
 .theme-eink .store-book-head { border-bottom: 0; padding-bottom: 0; }
 .theme-eink .store-book-head .book-title { font-size: 48px; }
 .theme-eink .store-hint { padding: 16px 24px; border: 2px solid var(--color-ink); font-size: var(--text-lg); }
+.theme-eink .store-book .nav-list a { min-height: 64px; font-size: var(--text-lg); }
 .theme-eink .store-book-meta { font-size: var(--text-lg); grid-template-columns: 176px minmax(0, 1fr); }
 .theme-eink .store-book-meta dd, .theme-eink .store-book-meta dt { border-bottom-color: var(--color-ink); }
 .article { max-width: 72ch; font-size: var(--text-base); line-height: 1.75; overflow-wrap: anywhere; }
