@@ -176,9 +176,6 @@ func (s *Server) saveUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(r.PostForm.Get("email")))
-	if id != "" && s.Dex != nil {
-		email = u.Email
-	}
 	name := strings.TrimSpace(r.PostForm.Get("name"))
 	if s.Dex == nil {
 		name = strings.Split(email, "@")[0]
@@ -211,7 +208,8 @@ func (s *Server) saveUser(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		emailChanged := u.Email != email
+		oldEmail := u.Email
+		emailChanged := oldEmail != email
 		u.Email = email
 		u.Name = name
 		u.IsAdmin = admin
@@ -224,12 +222,23 @@ func (s *Server) saveUser(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
-			if err := s.Dex.UpdatePassword(r.Context(), email, name, password); err != nil {
+			if emailChanged {
+				// Dex cannot return the stored hash, so the account moves to a
+				// new password entry with the same dex UserId.
+				if password == "" {
+					s.usersPage(w, r, 400, "Set a new password to change the email.")
+					return
+				}
+				if err := s.Dex.ChangeEmail(r.Context(), &u, oldEmail, password); err != nil {
+					s.usersPage(w, r, 400, err.Error())
+					return
+				}
+			} else if err := s.Dex.UpdatePassword(r.Context(), email, name, password); err != nil {
 				s.usersPage(w, r, 400, err.Error())
 				return
 			}
 		}
-		if emailChanged {
+		if emailChanged && s.Dex == nil {
 			u.OIDCIssuer = ""
 			u.OIDCSubject = ""
 		}

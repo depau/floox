@@ -1,4 +1,4 @@
-{{define "content"}}{{$d := .Data}}<header class="page-header">{{template "heading" .}}</header>
+{{define "content"}}{{$d := .Data}}<header class="page-header">{{template "heading" .}}</header>{{template "settings-nav" .}}
 <section class="page"><div class="account stack">
 {{if $d.Error}}<p class="error" role="alert">{{$d.Error}}</p>{{end}}
 {{if $d.Dex}}<form class="form" method="post" action="/settings/account"><input type="hidden" name="csrf" value="{{.CSRF}}">

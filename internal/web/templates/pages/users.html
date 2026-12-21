@@ -12,8 +12,8 @@
 <form class="form" method="post" action="/settings/users{{if $d.New}}?new=1{{else}}?edit={{.ID}}{{end}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}">
 <fieldset class="field"><legend class="section-label">User</legend><div class="stack">
 {{if $d.Dex}}<label class="field">Name<input class="input" name="name" value="{{.Name}}" required autocomplete="off"></label>{{end}}
-<label class="field">Email<input class="input" type="email" name="email" value="{{.Email}}"{{if and $d.Dex (not $d.New)}} readonly{{end}} required autocomplete="off"></label>
-{{if $d.Dex}}<label class="field">{{if $d.New}}Password{{else}}New password{{end}}<input class="input" type="password" name="password"{{if $d.New}} required{{end}} minlength="12" maxlength="72" autocomplete="new-password"></label>{{end}}
+<label class="field">Email<input class="input" type="email" name="email" value="{{.Email}}" required autocomplete="off"></label>
+{{if $d.Dex}}<div class="field"><label>{{if $d.New}}Password{{else}}New password{{end}}</label><input class="input" type="password" name="password"{{if $d.New}} required{{end}} minlength="12" maxlength="72" autocomplete="new-password">{{if not $d.New}}<p class="hint">Needed to change the email.</p>{{end}}</div>{{end}}
 {{if not $d.ManagedAdmin}}<label class="check"><input type="checkbox" name="admin"{{if .IsAdmin}} checked{{end}}>Admin</label>{{else if .IsAdmin}}<p><span class="tag">Admin</span></p>{{end}}</div></fieldset>
 <div class="panel-actions"><button class="button" type="submit" name="action" value="save">Save</button><a class="button button-link" href="/settings/users">Cancel</a>{{if not $d.New}}{{if ne .ID $.User.ID}}<button class="button button-danger" type="submit" name="action" value="delete" formnovalidate>{{template "icon" "close"}}Remove user</button>{{end}}{{end}}</div>
 </form></aside>{{end}}</div>{{end}}

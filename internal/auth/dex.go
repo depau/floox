@@ -68,6 +68,20 @@ func (d *Dex) DeletePassword(ctx context.Context, email string) error {
 	_, err := d.client.DeletePassword(ctx, &api.DeletePasswordReq{Email: email})
 	return err
 }
+
+// ChangeEmail moves a password account to a new email under the same dex
+// UserId, so the OIDC subject stays identical. Dex cannot return the stored
+// hash, so the caller must supply a new password.
+func (d *Dex) ChangeEmail(ctx context.Context, u *User, oldEmail, password string) error {
+	if err := d.CreatePassword(ctx, u, password); err != nil {
+		return err
+	}
+	if err := d.DeletePassword(ctx, oldEmail); err != nil {
+		d.DeletePassword(ctx, u.Email)
+		return err
+	}
+	return nil
+}
 func (d *Dex) VerifyPassword(ctx context.Context, email, password string) error {
 	r, err := d.client.VerifyPassword(ctx, &api.VerifyPasswordReq{Email: email, Password: password})
 	if err != nil {

@@ -12,16 +12,22 @@ import (
 	"github.com/depau/floox/internal/dbtest"
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"golang.org/x/crypto/bcrypt"
+	"google.golang.org/grpc"
 	"html"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	api "github.com/dexidp/dex/api/v2"
 )
 
 func testServer(t *testing.T, admin bool) (*Server, *http.Cookie, string) {
@@ -242,6 +248,139 @@ func TestUsersAndAccount(t *testing.T) {
 		t.Fatalf("deleted user count %d %v", count, err)
 	}
 }
+func TestUsersDexEmailChange(t *testing.T) {
+	s, cookie, csrf := testServer(t, true)
+	fixture := newDexFixture(t)
+	s.Dex = fixture.dex
+	s.Mux.Handle("GET /settings/users", s.Admin(http.HandlerFunc(s.users)))
+	s.Mux.Handle("POST /settings/users", s.Admin(http.HandlerFunc(s.saveUser)))
+	ctx := context.Background()
+	bob, err := auth.AddUser(ctx, s.DB, "bob@example.test", "Bob", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob.OIDCIssuer, bob.OIDCSubject = "dex-issuer", bob.ID
+	if _, err = s.DB.NewUpdate().Model(bob).Column("oidc_issuer", "oidc_subject").WherePK().Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Dex.CreatePassword(ctx, bob, "synthetic-password"); err != nil {
+		t.Fatal(err)
+	}
+	// An email change without a password is rejected and changes nothing.
+	change := url.Values{"csrf": {csrf}, "id": {bob.ID}, "email": {"bob.new@example.test"}, "name": {"Bob"}, "action": {"save"}}
+	if w := request(s, "POST", "/settings/users", change, cookie); w.Code != 400 || !strings.Contains(w.Body.String(), "Set a new password to change the email.") {
+		t.Fatalf("passwordless email change: %d %s", w.Code, w.Body.String())
+	}
+	if err = s.DB.NewSelect().Model(bob).WherePK().Scan(ctx); err != nil || bob.Email != "bob@example.test" {
+		t.Fatalf("db changed without password: %v %s", err, bob.Email)
+	}
+	if fixture.account("bob.new@example.test") != nil || fixture.account("bob@example.test") == nil {
+		t.Fatal("dex changed without password")
+	}
+	// With a password, dex gets the new email under the same user id, the old
+	// entry is gone, and the DB keeps the OIDC subject.
+	change.Set("password", "replacement-password")
+	if w := request(s, "POST", "/settings/users", change, cookie); w.Code != 303 {
+		t.Fatalf("email change: %d %s", w.Code, w.Body.String())
+	}
+	if err = s.DB.NewSelect().Model(bob).WherePK().Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if bob.Email != "bob.new@example.test" {
+		t.Fatalf("db email not updated: %s", bob.Email)
+	}
+	if bob.OIDCIssuer != "dex-issuer" || bob.OIDCSubject != bob.ID {
+		t.Fatalf("subject not preserved: %s %s", bob.OIDCIssuer, bob.OIDCSubject)
+	}
+	if p := fixture.account("bob.new@example.test"); p == nil || p.UserId != bob.ID {
+		t.Fatal("dex has no account for the new email under the same user id")
+	}
+	if fixture.account("bob@example.test") != nil {
+		t.Fatal("old dex account still present")
+	}
+	if err = s.Dex.VerifyPassword(ctx, "bob.new@example.test", "replacement-password"); err != nil {
+		t.Fatal("new dex password rejected")
+	}
+	var sessions int
+	if err = s.DB.QueryRowContext(ctx, "SELECT count(*) FROM sessions WHERE user_id = ?", bob.ID).Scan(&sessions); err != nil || sessions != 0 {
+		t.Fatalf("sessions not revoked: %d %v", sessions, err)
+	}
+}
+
+// dexWebFixture is a dex gRPC fake over a real connection; account exposes the
+// stored password entry for an email.
+type dexWebFixture struct {
+	api.UnimplementedDexServer
+	dex       *auth.Dex
+	mu        sync.Mutex
+	passwords map[string]*api.Password
+}
+
+func (s *dexWebFixture) CreatePassword(_ context.Context, r *api.CreatePasswordReq) (*api.CreatePasswordResp, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.passwords[r.Password.Email]; ok {
+		return &api.CreatePasswordResp{AlreadyExists: true}, nil
+	}
+	s.passwords[r.Password.Email] = r.Password
+	return &api.CreatePasswordResp{}, nil
+}
+func (s *dexWebFixture) DeletePassword(_ context.Context, r *api.DeletePasswordReq) (*api.DeletePasswordResp, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.passwords, r.Email)
+	return &api.DeletePasswordResp{}, nil
+}
+func (s *dexWebFixture) UpdatePassword(_ context.Context, r *api.UpdatePasswordReq) (*api.UpdatePasswordResp, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.passwords[r.Email]
+	if !ok {
+		return &api.UpdatePasswordResp{NotFound: true}, nil
+	}
+	if r.NewHash != nil {
+		p.Hash = r.NewHash
+	}
+	if r.NewUsername != "" {
+		p.Username = r.NewUsername
+	}
+	return &api.UpdatePasswordResp{}, nil
+}
+func (s *dexWebFixture) VerifyPassword(_ context.Context, r *api.VerifyPasswordReq) (*api.VerifyPasswordResp, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok := s.passwords[r.Email]
+	if !ok {
+		return &api.VerifyPasswordResp{NotFound: true}, nil
+	}
+	return &api.VerifyPasswordResp{Verified: bcrypt.CompareHashAndPassword(p.Hash, []byte(r.Password)) == nil}, nil
+}
+
+func (s *dexWebFixture) account(email string) *api.Password {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.passwords[email]
+}
+
+// newDexFixture starts a dex gRPC fake over a real connection.
+func newDexFixture(t *testing.T) *dexWebFixture {
+	t.Helper()
+	f := &dexWebFixture{passwords: map[string]*api.Password{}}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	api.RegisterDexServer(server, f)
+	go server.Serve(listener)
+	t.Cleanup(server.Stop)
+	f.dex, err = auth.NewDex(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.dex.Close() })
+	return f
+}
 func TestSettingsNavigation(t *testing.T) {
 	pages := []struct {
 		template, url, label string
@@ -251,6 +390,7 @@ func TestSettingsNavigation(t *testing.T) {
 		{"templates", "/settings/templates", "Templates", false}, {"screensavers", "/settings/screensavers", "Screensavers", false},
 		{"dictionary", "/settings/dictionary", "Dictionary & translation", false},
 		{"catalogues", "/settings/catalogues", "Store catalogues", true}, {"users", "/settings/users", "Users", true},
+		{"account", "/settings/account", "Account", false},
 	}
 	nav := regexp.MustCompile(`<nav class="tabs" aria-label="Settings">(.*?)</nav>`)
 	link := regexp.MustCompile(`<a class="chip" href="([^"]+)"( aria-current="page")?>`)

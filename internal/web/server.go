@@ -13,16 +13,16 @@ import (
 )
 
 type Server struct {
-	Config  config.Config
-	DB      *bun.DB
-	Mux     *http.ServeMux
-	Dex     *auth.Dex
-	OIDC    *auth.OIDC
-	Static  string
+	Config   config.Config
+	DB       *bun.DB
+	Mux      *http.ServeMux
+	Dex      *auth.Dex
+	OIDC     *auth.OIDC
+	Static   string
 	rail     []RailItem
 	settings []Setting
-	landing string
-	handler http.Handler
+	landing  string
+	handler  http.Handler
 }
 
 func New(ctx context.Context, cfg config.Config, database *bun.DB, sealer *config.Sealer) (*Server, error) {
@@ -64,6 +64,8 @@ func New(ctx context.Context, cfg config.Config, database *bun.DB, sealer *confi
 		usersLabel = "Allowed users"
 	}
 	s.RegisterSetting(Setting{Label: usersLabel, URL: "/settings/users", Admin: true, Order: 70})
+	// Account is reachable both from the account button and as the last settings tab.
+	s.RegisterSetting(Setting{Label: "Account", URL: "/settings/account", Order: 80})
 	s.Mux.Handle("GET /settings/account", s.Require(http.HandlerFunc(s.account)))
 	s.Mux.Handle("POST /settings/account", s.Require(http.HandlerFunc(s.saveAccount)))
 	// The account menu's canonical short link reaches the account settings page.
@@ -142,7 +144,9 @@ func (s *Server) Page(r *http.Request, title, nav string, data any) *Page {
 		u := session.User
 		p.User = &UserView{ID: u.ID, Name: u.Name, Email: u.Email, IsAdmin: u.IsAdmin}
 		p.CSRF = session.CSRF
-		if nav == "settings" {
+		if nav == "settings" || nav == "account" {
+			// The account page is also a settings tab, so it renders the tab
+			// navigation while the account button stays highlighted in the rail.
 			for _, item := range s.settings {
 				if item.Admin && !u.IsAdmin {
 					continue

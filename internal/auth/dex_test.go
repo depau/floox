@@ -12,46 +12,58 @@ import (
 
 type dexFixture struct {
 	api.UnimplementedDexServer
-	mu       sync.Mutex
-	password *api.Password
+	mu        sync.Mutex
+	passwords map[string]*api.Password
 }
 
 func (s *dexFixture) CreatePassword(_ context.Context, r *api.CreatePasswordReq) (*api.CreatePasswordResp, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.password != nil {
+	if s.passwords == nil {
+		s.passwords = map[string]*api.Password{}
+	}
+	if _, ok := s.passwords[r.Password.Email]; ok {
 		return &api.CreatePasswordResp{AlreadyExists: true}, nil
 	}
-	s.password = r.Password
+	s.passwords[r.Password.Email] = r.Password
 	return &api.CreatePasswordResp{}, nil
 }
 func (s *dexFixture) UpdatePassword(_ context.Context, r *api.UpdatePasswordReq) (*api.UpdatePasswordResp, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.password == nil {
+	p, ok := s.passwords[r.Email]
+	if !ok {
 		return &api.UpdatePasswordResp{NotFound: true}, nil
 	}
 	if r.NewHash != nil {
-		s.password.Hash = r.NewHash
+		p.Hash = r.NewHash
 	}
 	if r.NewUsername != "" {
-		s.password.Username = r.NewUsername
+		p.Username = r.NewUsername
 	}
 	return &api.UpdatePasswordResp{}, nil
 }
-func (s *dexFixture) DeletePassword(context.Context, *api.DeletePasswordReq) (*api.DeletePasswordResp, error) {
+func (s *dexFixture) DeletePassword(_ context.Context, r *api.DeletePasswordReq) (*api.DeletePasswordResp, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.password = nil
+	delete(s.passwords, r.Email)
 	return &api.DeletePasswordResp{}, nil
 }
 func (s *dexFixture) VerifyPassword(_ context.Context, r *api.VerifyPasswordReq) (*api.VerifyPasswordResp, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.password == nil {
+	p, ok := s.passwords[r.Email]
+	if !ok {
 		return &api.VerifyPasswordResp{NotFound: true}, nil
 	}
-	return &api.VerifyPasswordResp{Verified: bcrypt.CompareHashAndPassword(s.password.Hash, []byte(r.Password)) == nil}, nil
+	return &api.VerifyPasswordResp{Verified: bcrypt.CompareHashAndPassword(p.Hash, []byte(r.Password)) == nil}, nil
+}
+
+// account returns the stored password entry for an email, or nil.
+func (s *dexFixture) account(email string) *api.Password {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.passwords[email]
 }
 func TestDexPasswordLifecycle(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -74,8 +86,9 @@ func TestDexPasswordLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture.mu.Lock()
-	cost, err := bcrypt.Cost(fixture.password.Hash)
-	correct := fixture.password.UserId == u.ID && fixture.password.Username == u.Name && fixture.password.Email == u.Email
+	p := fixture.passwords[u.Email]
+	cost, err := bcrypt.Cost(p.Hash)
+	correct := p.UserId == u.ID && p.Username == u.Name && p.Email == u.Email
 	fixture.mu.Unlock()
 	if err != nil || cost != 10 || !correct {
 		t.Fatal("wrong dex account or bcrypt cost")
@@ -117,5 +130,57 @@ func TestDexPasswordLifecycle(t *testing.T) {
 		if _, err = PasswordHash(bad); err == nil {
 			t.Fatal("invalid password accepted")
 		}
+	}
+}
+func TestDexChangeEmail(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	fixture := new(dexFixture)
+	api.RegisterDexServer(server, fixture)
+	go server.Serve(listener)
+	t.Cleanup(server.Stop)
+	dex, err := NewDex(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dex.Close()
+	ctx := t.Context()
+	u := &User{ID: "user-id", Email: "alice@example.test", Name: "Alice"}
+	if err = dex.CreatePassword(ctx, u, "synthetic-password"); err != nil {
+		t.Fatal(err)
+	}
+	moved := &User{ID: u.ID, Email: "alice.new@example.test", Name: "Alice"}
+	if err = dex.ChangeEmail(ctx, moved, u.Email, "replacement-password"); err != nil {
+		t.Fatal(err)
+	}
+	newAccount := fixture.account(moved.Email)
+	if newAccount == nil {
+		t.Fatal("new email missing from dex")
+	}
+	if newAccount.UserId != u.ID || newAccount.Username != moved.Name {
+		t.Fatal("dex user id or name changed")
+	}
+	if fixture.account(u.Email) != nil {
+		t.Fatal("old email still in dex")
+	}
+	if err = dex.VerifyPassword(ctx, moved.Email, "replacement-password"); err != nil {
+		t.Fatal("new password rejected")
+	}
+	if err = dex.VerifyPassword(ctx, moved.Email, "synthetic-password"); err == nil {
+		t.Fatal("old password accepted")
+	}
+	// A create failure (email already in use) must leave dex unchanged.
+	other := &User{ID: "other-id", Email: "bob@example.test", Name: "Bob"}
+	if err = dex.CreatePassword(ctx, other, "bob-password"); err != nil {
+		t.Fatal(err)
+	}
+	if err = dex.ChangeEmail(ctx, &User{ID: u.ID, Email: other.Email, Name: moved.Name}, moved.Email, "another-password"); err == nil {
+		t.Fatal("change to a taken email accepted")
+	}
+	if fixture.account(other.Email).UserId != "other-id" || fixture.account(moved.Email) == nil {
+		t.Fatal("failed change modified dex")
 	}
 }
