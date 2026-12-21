@@ -41,8 +41,8 @@ type Service struct {
 	issuer string
 }
 
-// Register installs the OAuth endpoints, /mcp and the account page's
-// authorised apps.
+// Register installs the OAuth endpoints, /mcp, the account page's
+// authorised apps and the account menu's MCP URL.
 func Register(srv *web.Server, b *books.Service, n *notes.Service) {
 	s := &Service{srv: srv, books: b, notes: n, issuer: srv.Config.PublicURL}
 	server := s.server()
@@ -54,6 +54,7 @@ func Register(srv *web.Server, b *books.Service, n *notes.Service) {
 	})
 	protected := mcpauth.RequireBearerToken(s.verify, &mcpauth.RequireBearerTokenOptions{ResourceMetadataURL: s.issuer + "/.well-known/oauth-protected-resource"})
 	web.AuthorisedApps = s.apps
+	srv.MCPURL = s.issuer + "/mcp"
 	srv.Register(web.RailItem{},
 		web.Route{Pattern: "GET /.well-known/oauth-authorization-server", Handler: http.HandlerFunc(s.metadata)},
 		web.Route{Pattern: "GET /.well-known/oauth-protected-resource", Handler: mcpauth.ProtectedResourceMetadataHandler(&oauthex.ProtectedResourceMetadata{

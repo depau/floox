@@ -17,7 +17,7 @@ type Page struct {
 	Nav                  string
 	Rail                 []RailItem
 	User                 *UserView
-	CSRF                 string
+	CSRF, MCPURL         string
 	Crumbs               []Crumb
 	Settings             []Setting
 	Flash                string

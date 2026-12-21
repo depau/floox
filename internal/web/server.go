@@ -21,6 +21,7 @@ type Server struct {
 	Blobs    blob.Store // set by the caller; account purges delete per-user blobs
 	OIDC     *auth.OIDC
 	Static   string
+	MCPURL   string // set by the MCP server; shown in the account menu
 	rail     []RailItem
 	settings []Setting
 	landing  string
@@ -148,6 +149,7 @@ func (s *Server) Page(r *http.Request, title, nav string, data any) *Page {
 		u := session.User
 		p.User = &UserView{ID: u.ID, Name: u.Name, Email: u.Email, IsAdmin: u.IsAdmin}
 		p.CSRF = session.CSRF
+		p.MCPURL = s.MCPURL
 		p.Theme = u.Appearance
 		if nav == "settings" || nav == "account" {
 			// The account page is also a settings tab, so it renders the tab
