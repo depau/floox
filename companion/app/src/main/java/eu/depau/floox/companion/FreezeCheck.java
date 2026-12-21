@@ -17,7 +17,7 @@ final class FreezeCheck {
      * Takes this app off the list. Android hides that call from apps, so the USB
      * setup runs this as the ADB shell, with app_process and the APK as class path.
      */
-    public static void main(String[] args) {
+    public static void main(String[] args) throws InterruptedException {
         String app = FreezeCheck.class.getPackage().getName();
         try {
             Class.forName(HELPER).getMethod("applyAppFreezeConfigsToService", List.class)
@@ -25,6 +25,8 @@ final class FreezeCheck {
         } catch (ReflectiveOperationException | LinkageError e) {
             System.err.println(e);
         }
+        // The service applies the change after the call returns.
+        for (int i = 0; i < 10 && Boolean.TRUE.equals(frozen(app)); i++) Thread.sleep(200);
         System.out.println(Boolean.FALSE.equals(frozen(app)) ? "unfrozen" : "still listed");
     }
 
