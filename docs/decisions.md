@@ -544,7 +544,10 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
   - BOOX freezes every new app, so the notices say it *will* freeze it. Android blocks an app from
     leaving the freeze list by itself; the USB setup does it through ADB, for good. After pairing
     on the tablet, the app still shows the snowflake steps;
-  - a tablet that pairs again replaces its earlier entry, keeping its name and reading history.
+  - a tablet that pairs again replaces its earlier entry, keeping its name and reading history;
+  - the USB setup upgrades an older app and keeps a newer one, since the app works with older
+    servers. An app with another signature is only replaced after asking: uninstalling it forgets
+    the server the tablet used before.
 
 ### Optional, small, later
 
