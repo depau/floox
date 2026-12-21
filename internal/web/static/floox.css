@@ -41,6 +41,13 @@
 .panel-actions: save, cancel and destructive action row.
 .list: hairline-separated rows.
 .list-row: flexible item metadata and explicit action.
+.entries: settings rows with a leading icon, name and lowercase metadata.
+.measure: 960px content column on settings pages.
+.field-pair: two fields side by side.
+.static-value: read-only field value over a hairline; .label is its field label.
+.option-row: setting checkbox with its own field alongside.
+.asset: template or screensaver image at tablet ratio; .asset-grid lays them out.
+.pairing: pairing code panel with server address and code.
 .table-wrap: horizontally scrollable table wrapper.
 .table: hairline table.
 .book-grid: responsive book or asset grid.
@@ -81,6 +88,11 @@
 .store-results: acquisition result list.
 .store-row: cover, metadata and acquisition action.
 .metadata: definition-list book metadata.
+.store-bar: Store search row and source filters.
+.search-row: full-width search field and button.
+.store-grid: Store result covers; .series is the italic series line.
+.store-book: Store book page grid of cover, head, actions and metadata.
+.store-hint: icon line under the add action; boxed on the tablet.
 .article: help article typography.
 .help-grid: three equal columns, as under the sign-in page.
 .help-layout: Help categories, articles and article columns; .help-chosen when the URL names the article.
@@ -263,6 +275,49 @@ textarea.input { min-height: 120px; resize: vertical; }
 .list-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 80px; padding: 16px 0; border-bottom: 1px solid var(--color-rule); overflow-wrap: anywhere; }
 .list-row > :first-child { min-width: 0; }
 .list-row .actions { flex-shrink: 0; }
+.measure { max-width: 960px; }
+.main > .split { min-height: 100dvh; }
+.entries { border-top: 0; }
+.entries .list-row { min-height: 72px; }
+.entries .list-row > .icon { width: 24px; height: 24px; }
+.entries .list-row > .icon + div { flex: 1; }
+.entries h2 { font: 600 var(--text-base)/1.4 var(--font-body); letter-spacing: 0; }
+.entries .meta { margin-top: 2px; text-transform: none; letter-spacing: 0; color: var(--color-ink-muted); }
+.entries .actions { gap: 12px; }
+.button-danger { border-color: transparent; padding-inline: 12px; }
+.check { font-weight: 500; }
+.check .hint { display: block; font-weight: 400; }
+.field-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.field > .search > .input { width: 100%; }
+.field > .label, label.field { font: 500 var(--text-xs)/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-label); }
+label.field > .input, label.field > .search > .input { font: 400 var(--text-sm)/1.5 var(--font-body); text-transform: none; letter-spacing: 0; }
+.field > .check { font: 500 var(--text-base)/1.5 var(--font-body); text-transform: none; letter-spacing: 0; }
+legend.rule-below { width: 100%; }
+legend.rule-below + * { margin-top: 16px; }
+fieldset.field > legend { padding: 0; }
+.static-value { padding: 12px 0; border-bottom: 1px solid var(--color-rule); }
+.side-panel > .form { padding-bottom: 0; }
+.side-panel .panel-actions { margin: auto -24px 0; }
+.side-panel > .stack .asset { aspect-ratio: auto; min-height: 480px; }
+.option-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; padding: 16px 0; border-bottom: 1px solid var(--color-rule); }
+.option-row > .check { align-items: flex-start; }
+.account { max-width: 416px; }
+.account .form { max-width: none; }
+.asset { display: block; width: 100%; aspect-ratio: 3/4; object-fit: contain; background: var(--color-paper-sunken); border: 1px solid var(--color-ink); }
+.asset-file { display: flex; align-items: center; justify-content: center; background: var(--color-page); font: 500 var(--text-xs)/1 var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-label); }
+.book-grid.asset-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.asset-grid .meta { font-size: var(--text-micro); color: var(--color-ink-muted); }
+.measure .form { max-width: none; }
+.entries > p { padding: 16px 0; }
+.asset-grid .book-card .actions { gap: 16px; margin-top: 8px; }
+.asset-grid .book-card .button { min-height: 40px; padding-inline: 0; }
+.pairing { display: flex; flex-direction: column; gap: 24px; padding: 24px; border: 1px solid var(--color-ink); background: var(--color-page); }
+.pairing-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+.pairing-lead { margin-top: 8px; font-size: var(--text-lg); }
+.pairing-values { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 48px; align-items: end; padding-top: 24px; border-top: 1px solid var(--color-rule); }
+.pairing-address { margin-top: 4px; font: 500 var(--text-2xl)/1.25 var(--font-mono); overflow-wrap: anywhere; }
+.pairing-code { margin-top: 4px; font: 500 var(--text-4xl)/1 var(--font-mono); letter-spacing: .08em; white-space: nowrap; }
+.pairing-code span + span::before { content: "·"; }
 .table-wrap { max-width: 100%; overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; text-align: left; }
 .table th { font: 500 var(--text-xs)/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-label); border-bottom: 1px solid var(--color-ink); }
@@ -360,6 +415,42 @@ svg.page-cover { border: 0; background: none; }
 .metadata { display: grid; grid-template-columns: minmax(100px, 1fr) 3fr; gap: 12px 24px; }
 .metadata dt { font: var(--text-xs)/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-label); }
 .metadata dd { margin: 0; overflow-wrap: anywhere; }
+.store-bar { display: flex; flex-direction: column; gap: 16px; padding: 24px 32px; border-bottom: 1px solid var(--color-rule); }
+.search-row { display: flex; gap: 12px; }
+.search-row > .search { flex: 1; }
+.search-row .input { width: 100%; min-height: 64px; font-size: var(--text-lg); }
+.search-row > .button { min-height: 64px; padding-inline: 32px; }
+.store-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.store-grid .book-card { gap: 4px; }
+.store-grid .book-card > .cover { margin-bottom: 12px; }
+.store-grid .book-card > p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.store-grid .meta { font-size: var(--text-micro); }
+.series { font: italic var(--text-base)/1.3 var(--font-serif); }
+.store-book { display: grid; grid-template-columns: 340px minmax(0, 640px); grid-template-areas: "cover head" "cover actions" "cover meta"; grid-template-rows: auto auto 1fr; justify-content: center; align-items: start; gap: 24px 64px; padding-top: 48px; }
+.store-book-cover { grid-area: cover; border: 1px solid var(--color-ink); background: var(--color-page); padding: 16px; }
+.store-book-cover img.cover { border: 1px solid var(--color-ink); }
+.store-book-head { grid-area: head; gap: 16px; padding-bottom: 24px; border-bottom: 1px solid var(--color-ink); }
+.store-book-head .book-title { font-size: var(--text-4xl); }
+.store-summary { font-size: var(--text-lg); }
+.store-book-actions { grid-area: actions; gap: 16px; }
+.store-book-actions .actions .icon { width: 24px; height: 24px; }
+.store-hint { display: flex; align-items: center; gap: 12px; }
+.store-hint .icon { width: 24px; height: 24px; }
+dl.store-book-meta { grid-area: meta; gap: 0; grid-template-columns: 116px minmax(0, 1fr); border-top: 1px solid var(--color-ink); }
+.store-book-meta dt, .store-book-meta dd { padding: 12px 0; border-bottom: 1px solid var(--color-rule); }
+.store-book-meta dt { padding-right: 24px; color: var(--color-ink-muted); }
+.store-book-meta .block { display: block; }
+.theme-eink .store-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.theme-eink .store-grid .book-card > p:not(.meta) { font-size: var(--text-base); }
+.theme-eink .store-grid .meta { font-size: var(--text-xs); }
+.theme-eink .chip { min-height: 60px; padding-inline: 24px; font-size: var(--text-lg); }
+.theme-eink .pager { justify-content: space-between; }
+.theme-eink .store-book { grid-template-columns: 236px minmax(0, 1fr); grid-template-areas: "cover head" "actions actions" "meta meta"; grid-template-rows: none; gap: 24px 32px; padding-top: 24px; }
+.theme-eink .store-book-head { border-bottom: 0; padding-bottom: 0; }
+.theme-eink .store-book-head .book-title { font-size: 48px; }
+.theme-eink .store-hint { padding: 16px 24px; border: 2px solid var(--color-ink); font-size: var(--text-lg); }
+.theme-eink .store-book-meta { font-size: var(--text-lg); grid-template-columns: 176px minmax(0, 1fr); }
+.theme-eink .store-book-meta dd, .theme-eink .store-book-meta dt { border-bottom-color: var(--color-ink); }
 .article { max-width: 72ch; font-size: var(--text-base); line-height: 1.75; overflow-wrap: anywhere; }
 .article > * + * { margin-top: 16px; }
 .article h2 { font-size: var(--text-2xl); margin-top: 32px; }
@@ -455,6 +546,18 @@ svg.page-cover { border: 0; background: none; }
   .halves, .halves-wide { grid-template-columns: minmax(0, 1fr); gap: 32px; }
   .store-row { grid-template-columns: 80px minmax(0, 1fr); gap: 16px; }
   .store-row > .button { grid-column: 2; justify-self: start; }
+  .field-pair, .option-row, .pairing-values { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .pairing-code { font-size: var(--text-3xl); }
+  .book-grid.asset-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .main > .split { min-height: 0; }
+  .pairing-head { flex-direction: column; }
+  .side-panel .panel-actions { margin-inline: -16px; }
+  .store-bar { padding: 16px; }
+  .search-row .input, .search-row > .button { min-height: 48px; }
+  .search-row > .button { padding-inline: 16px; }
+  .store-book { grid-template-columns: minmax(0, 1fr); grid-template-areas: "cover" "head" "actions" "meta"; padding-top: 16px; }
+  .store-book-cover { width: 200px; padding: 8px; }
+  .store-book-head .book-title { font-size: var(--text-3xl); }
   .metadata { gap: 12px; }
   .help-grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
   .help-layout { display: block; min-height: 0; }

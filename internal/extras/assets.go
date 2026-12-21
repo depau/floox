@@ -106,6 +106,7 @@ type assetsData struct {
 	Preview       *asset
 	Pager         web.Pager
 	Total         int
+	Size          string
 	OnyxTemplates bool
 	Hub           bool
 	Error         string
@@ -123,6 +124,12 @@ func (s *Service) assetsPage(w http.ResponseWriter, r *http.Request, kind, title
 		return
 	}
 	data.Total = int(count)
+	var size int64
+	if err = s.db.NewSelect().Model((*asset)(nil)).ColumnExpr("coalesce(sum(bytes), 0)").Where("user_id = ? AND kind = ?", user.ID, kind).Scan(r.Context(), &size); err != nil {
+		http.Error(w, "Could not load "+strings.ToLower(title)+".", 500)
+		return
+	}
+	data.Size = sizeLabel(size)
 	data.Pager = web.Pager{Page: page, Pages: max(int(count+23)/24, 1)}
 	if page > 1 {
 		data.Pager.PrevURL = fmt.Sprintf("%s?page=%d", base, page-1)

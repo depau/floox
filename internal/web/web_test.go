@@ -274,7 +274,7 @@ func TestSettingsNavigation(t *testing.T) {
 			r.AddCookie(cookie)
 			var p *Page
 			s.Sessions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				p = s.Page(r, page.label, "settings", map[string]any{"Pager": Pager{Page: 1, Pages: 1}, "Sources": []any{}, "Catalogues": []any{}})
+				p = s.Page(r, page.label, "settings", map[string]any{"Pager": Pager{Page: 1, Pages: 1}, "Sources": []any{}, "Catalogues": []any{}, "Users": []any{}, "Total": 0})
 			})).ServeHTTP(httptest.NewRecorder(), r)
 			w := httptest.NewRecorder()
 			Render(w, 200, page.template, p)

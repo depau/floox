@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -8,12 +9,15 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/depau/floox/internal/opds"
 	"github.com/depau/floox/internal/web"
+	"golang.org/x/text/language"
+	"golang.org/x/text/language/display"
 )
 
 const perPage = 24
@@ -35,12 +39,13 @@ type storeData struct {
 	Pager       web.Pager
 }
 type format struct {
-	Index int
-	Label string
+	Index       int
+	Name, Label string
 }
 type bookData struct {
 	Base, ID, Source, Title, Author, Summary, Cover, Added string
 	Formats                                                []format
+	Kinds                                                  []string
 	AlsoIn                                                 []chip
 	Meta                                                   [][2]string
 	InLibrary                                              bool
@@ -60,6 +65,11 @@ func (s *Service) page(r *http.Request, title string, data any) *web.Page {
 		p.Theme = theme
 		p.CSRF = t.CSRF
 		p.Bare = true
+		// The tablet header names the account the Store adds books to.
+		var name string
+		if s.DB.QueryRowContext(r.Context(), "SELECT name FROM users WHERE id = ?", t.UserID).Scan(&name) == nil {
+			p.User = &web.UserView{ID: t.UserID, Name: name}
+		}
 	}
 	return p
 }
@@ -72,9 +82,19 @@ func year(t time.Time) string {
 func formats(e opds.Entry) string {
 	var out []string
 	for _, a := range e.Acquisitions {
-		out = append(out, a.Format)
+		if !slices.Contains(out, a.Format) {
+			out = append(out, a.Format)
+		}
 	}
 	return strings.Join(out, " · ")
+}
+// languageName turns a feed's language code ("en") into its English name.
+func languageName(code string) string {
+	tag, err := language.Parse(code)
+	if err != nil {
+		return code
+	}
+	return cmp.Or(display.English.Languages().Name(tag), code)
 }
 func series(e opds.Entry) string {
 	if e.Series == "" {
@@ -162,7 +182,7 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Could not load the Store.", 500)
 			return
 		}
-		data.Results = append(data.Results, result{ID: row.ID, Title: f.e.Title, Author: strings.Join(f.e.Authors, ", "), Series: series(f.e), Source: f.p.Name, Formats: formats(f.e), Year: year(f.e.Published), Language: f.e.Language, Pages: f.e.Pages, Cover: cover(base, row.ID, f.e), InLibrary: added > 0})
+		data.Results = append(data.Results, result{ID: row.ID, Title: f.e.Title, Author: strings.Join(f.e.Authors, ", "), Series: series(f.e), Source: f.p.Name, Formats: formats(f.e), Year: year(f.e.Published), Language: languageName(f.e.Language), Pages: f.e.Pages, Cover: cover(base, row.ID, f.e), InLibrary: added > 0})
 	}
 	data.Pager = web.Pager{Page: n, Pages: n}
 	if len(all) > end {
@@ -195,7 +215,10 @@ func (s *Service) bookData(r *http.Request, id string) (bookData, error) {
 		if a.Size > 0 {
 			label += " · " + size(a.Size)
 		}
-		d.Formats = append(d.Formats, format{i, label})
+		d.Formats = append(d.Formats, format{i, a.Format, label})
+		if !slices.Contains(d.Kinds, a.Format) {
+			d.Kinds = append(d.Kinds, a.Format)
+		}
 	}
 	var others []entryRow
 	if err = s.DB.NewSelect().Model(&others).Where("match_key = ? AND id <> ? AND (owner_id = '' OR owner_id = ?)", row.MatchKey, id, userID).Scan(ctx); err != nil {
@@ -215,7 +238,7 @@ func (s *Service) bookData(r *http.Request, id string) (bookData, error) {
 	if !e.Published.IsZero() {
 		add("Published", e.Published.Format("2 January 2006"))
 	}
-	add("Language", e.Language)
+	add("Language", languageName(e.Language))
 	add("Series", series(e))
 	if e.Pages > 0 {
 		add("Pages", strconv.Itoa(e.Pages))
@@ -269,9 +292,9 @@ func (s *Service) coverImage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	u := e.Thumbnail
+	u := e.Cover
 	if u == "" {
-		u = e.Cover
+		u = e.Thumbnail
 	}
 	c, err := s.client(p)
 	if err != nil || u == "" {

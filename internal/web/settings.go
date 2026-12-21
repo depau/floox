@@ -35,8 +35,8 @@ func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, status int,
 			return
 		}
 	}
-	p := s.Page(r, "Account", "", data)
-	p.Crumbs = []Crumb{{Label: "Account"}}
+	p := s.Page(r, "Account", "account", data)
+	p.Crumbs = []Crumb{{Label: "Account"}, {Label: UserFrom(r.Context()).Name}}
 	Render(w, status, "account", p)
 }
 func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request) {
@@ -86,6 +86,7 @@ func (s *Server) saveAccount(w http.ResponseWriter, r *http.Request) {
 
 type usersData struct {
 	Users                  []auth.User
+	Tablets                map[string]int
 	Edit                   *auth.User
 	New, Dex, ManagedAdmin bool
 	Error                  string
@@ -103,6 +104,18 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, status int, m
 	if err != nil {
 		http.Error(w, "Could not load users.", 500)
 		return
+	}
+	var counts []struct {
+		UserID string
+		N      int
+	}
+	if err = s.DB.NewSelect().Table("devices").Column("user_id").ColumnExpr("count(*) AS n").Group("user_id").Scan(r.Context(), &counts); err != nil {
+		http.Error(w, "Could not load users.", 500)
+		return
+	}
+	data.Tablets = map[string]int{}
+	for _, c := range counts {
+		data.Tablets[c.UserID] = c.N
 	}
 	data.Pager = Pager{Page: page, Pages: int((count + 49) / 50)}
 	if data.Pager.Pages == 0 {
@@ -204,7 +217,14 @@ func (s *Server) saveUser(w http.ResponseWriter, r *http.Request) {
 		u.IsAdmin = admin
 		u.UpdatedAt = time.Now().UnixMilli()
 		if s.Dex != nil {
-			if err := s.Dex.UpdatePassword(r.Context(), email, name, ""); err != nil {
+			password := r.PostForm.Get("password")
+			if password != "" {
+				if err := auth.ValidatePassword(password); err != nil {
+					s.usersPage(w, r, 400, err.Error())
+					return
+				}
+			}
+			if err := s.Dex.UpdatePassword(r.Context(), email, name, password); err != nil {
 				s.usersPage(w, r, 400, err.Error())
 				return
 			}

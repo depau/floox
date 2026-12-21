@@ -1,10 +1,11 @@
-{{define "content"}}<header class="page-header"><h1 class="page-title">Store</h1>{{if ne .Theme "eink"}}<a class="button button-secondary" href="/settings/sources">Manage sources</a>{{end}}</header>
-<section class="page stack">
-<form class="toolbar" method="get" action="{{.Data.Base}}" role="search"><label class="field"><span class="sr-only">Search</span><input class="input" type="search" name="q" value="{{.Data.Query}}"></label><button class="button button-secondary{{if eq .Theme "eink"}} button-lg{{end}}" type="submit">{{template "icon" "search"}}Search</button></form>
+{{define "content"}}{{$eink := eq .Theme "eink"}}<header class="page-header">{{template "heading" .}}{{if $eink}}{{with .User}}<p class="meta">Floox · {{.Name}}</p>{{end}}{{else}}<a class="button button-link" href="/settings/sources">Manage sources</a>{{end}}</header>
+<div class="store-bar">
+<form class="search-row" method="get" action="{{.Data.Base}}" role="search"><div class="search">{{template "icon" "search"}}<label class="sr-only" for="store-search">Search</label><input class="input" id="store-search" type="search" name="q" value="{{.Data.Query}}" placeholder="Search title or author"></div><button class="button button-secondary" type="submit">Search</button></form>
 <nav class="filters" aria-label="Sources">{{range .Data.Chips}}<a class="chip" href="{{.URL}}"{{if .Current}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
+</div>
+<section class="page stack">
 {{range .Data.Unavailable}}<p class="error" role="alert">Could not reach {{.}}.</p>{{end}}
-{{if eq .Theme "eink"}}<div class="book-grid">{{range .Data.Results}}<a class="book-card" href="{{$.Data.Base}}/book/{{.ID}}">{{if .Cover}}<img class="cover" src="{{.Cover}}" alt="" loading="lazy">{{else}}{{template "cover" .}}{{end}}<h2 class="book-title">{{.Title}}</h2><p>{{.Author}}</p>{{if .Series}}<p class="meta">{{.Series}}</p>{{end}}<p class="meta">{{.Source}}</p><p class="meta">{{.Formats}}{{if .Pages}} · {{.Pages}} pages{{end}}</p>{{if .InLibrary}}<span class="tag">In library</span>{{end}}</a>{{end}}</div>
-{{else}}<div class="store-results">{{range .Data.Results}}<article class="store-row">{{if .Cover}}<img class="cover" src="{{.Cover}}" alt="" loading="lazy">{{else}}{{template "cover" .}}{{end}}<div><h2 class="book-title"><a href="{{$.Data.Base}}/book/{{.ID}}">{{.Title}}</a></h2><p>{{.Author}}</p>{{if .Series}}<p class="meta">{{.Series}}</p>{{end}}<p class="meta">{{.Source}}</p><p class="meta">{{.Formats}}{{if .Pages}} · {{.Pages}} pages{{end}}</p>{{if or .Year .Language}}<p class="meta">{{.Year}}{{if and .Year .Language}} · {{end}}{{.Language}}</p>{{end}}</div>{{if .InLibrary}}<span class="tag">In library</span>{{end}}</article>{{end}}</div>{{end}}
-{{if not .Data.Results}}<p class="muted">No books found.</p>{{end}}
-{{template "pager" .Data.Pager}}
-</section>{{end}}
+{{if .Data.Results}}<div class="book-grid store-grid">{{range .Data.Results}}<a class="book-card" href="{{$.Data.Base}}/book/{{.ID}}">{{if .Cover}}<img class="cover" src="{{.Cover}}" alt="Cover: {{.Title}}" loading="lazy">{{else}}{{template "cover" .}}{{end}}<h3>{{.Title}}</h3><p class="muted">{{.Author}}</p>{{if .Series}}<p class="series">{{.Series}}</p>{{end}}<p class="meta">{{.Source}}</p><p class="meta">{{.Formats}}{{if .Pages}} · {{.Pages}} pages{{end}}</p>{{if and (not $eink) (or .Year .Language)}}<p class="meta muted">{{.Year}}{{if and .Year .Language}} · {{end}}{{.Language}}</p>{{end}}{{if .InLibrary}}<p class="meta">In library</p>{{end}}</a>{{end}}</div>
+{{else}}<p class="muted">No books found.</p>{{end}}
+</section>
+{{if gt .Data.Pager.Pages 1}}{{template "pager" .Data.Pager}}{{end}}{{end}}

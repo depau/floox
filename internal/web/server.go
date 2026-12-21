@@ -150,7 +150,7 @@ func (s *Server) Page(r *http.Request, title, nav string, data any) *Page {
 				item.Current = item.URL == r.URL.Path
 				p.Settings = append(p.Settings, item)
 			}
-			p.Crumbs = []Crumb{{Label: "Settings", URL: "/settings"}, {Label: title}}
+			p.Crumbs = []Crumb{{Label: "Settings"}, {Label: title}}
 		}
 	}
 	return p

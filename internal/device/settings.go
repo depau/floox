@@ -2,6 +2,7 @@
 package device
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 
@@ -90,6 +91,13 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request) {
 	case "issue":
 		http.Redirect(w, r, "/settings/devices?code=1", 303)
 		return
+	case "cancel":
+		if _, err := s.DB.NewDelete().Model((*EnrollmentCode)(nil)).Where("user_id = ? AND used_at IS NULL", user.ID).Exec(r.Context()); err != nil {
+			s.render(w, r, 500, "Could not cancel the code.")
+			return
+		}
+		http.Redirect(w, r, "/settings/devices", 303)
+		return
 	case "delete":
 		id := r.PostForm.Get("id")
 		if _, err := s.DB.NewDelete().Model((*Device)(nil)).Where("id = ? AND user_id = ?", id, user.ID).Exec(r.Context()); err != nil {
@@ -115,5 +123,31 @@ func (s *Service) save(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "Choose an action.", 400)
 }
 
-// lastSeenFormat renders a device's last activity for list rows.
-func lastSeenFormat(ms int64) string { return time.UnixMilli(ms).UTC().Format("Jan 2, 2006") }
+// Paired is the pairing date shown in the device row.
+func (d Device) Paired() string { return time.UnixMilli(d.CreatedAt).Format("2 Jan 2006") }
+
+// LastSync is the device's last contact, empty when it never synced.
+func (d Device) LastSync() string {
+	if d.LastSeenAt == 0 {
+		return ""
+	}
+	return time.UnixMilli(d.LastSeenAt).Format("2 Jan, 15:04")
+}
+
+// Recency labels the row's status tag: "In sync" within the last hour.
+func (d Device) Recency() string {
+	if d.LastSeenAt == 0 {
+		return "Never synced"
+	}
+	since := time.Since(time.UnixMilli(d.LastSeenAt))
+	switch days := int(since.Hours() / 24); {
+	case since < time.Hour:
+		return "In sync"
+	case days == 0:
+		return "Today"
+	case days == 1:
+		return "Yesterday"
+	default:
+		return fmt.Sprintf("%d days ago", days)
+	}
+}
