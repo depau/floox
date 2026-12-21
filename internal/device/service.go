@@ -196,6 +196,34 @@ func (s *Service) touch(ctx context.Context, deviceID string) error {
 // directReply marks data that must be sent as the response body itself.
 type directReply struct{ body map[string]any }
 
+// replaceStale drops the user's earlier entries for the tablet that just signed
+// in as d, left by a previous pairing, and keeps their custom name and reading
+// history. Other users' entries stay: the MAC is only what the client claims.
+func replaceStale(ctx context.Context, tx bun.Tx, d Device, mac string) error {
+	if mac == "" {
+		return nil
+	}
+	var stale []Device
+	if err := tx.NewSelect().Model(&stale).Where("user_id = ? AND mac = ? AND id <> ?", d.UserID, mac, d.ID).
+		Order("created_at").Scan(ctx); err != nil {
+		return err
+	}
+	for _, old := range stale {
+		if old.Name != DeviceName(old.Model) && d.Name == DeviceName(d.Model) {
+			if _, err := tx.NewUpdate().Model((*Device)(nil)).Set("name = ?", old.Name).Where("id = ?", d.ID).Exec(ctx); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.NewRaw("UPDATE reading_events SET device_id = ? WHERE user_id = ? AND device_id = ?", d.ID, d.UserID, old.ID).Exec(ctx); err != nil {
+			return err
+		}
+		if _, err := tx.NewDelete().Model((*Device)(nil)).Where("id = ?", old.ID).Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // account serves the native CloudAccountService and OnyxSyncService surface.
 func (s *Service) account(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
@@ -263,21 +291,26 @@ func (s *Service) account(w http.ResponseWriter, r *http.Request) {
 			mac = d.Mac
 		}
 		t := token()
-		result, uerr := s.DB.NewUpdate().Model((*Device)(nil)).
-			Set("mac = ?", mac).
-			Set("token_hash = ?", f).
-			Set("bearer_hash = ?", TokenHash(t)).
-			Set("bearer_expires = ?", responseExpiry.UnixMilli()).
-			Set("last_seen_at = ?", nowMillis()).
-			Where("id = ?", d.ID).
-			Where("token_hash IS NULL OR token_hash = ?", f).
-			Exec(r.Context())
+		uerr := s.DB.RunInTx(r.Context(), nil, func(ctx context.Context, tx bun.Tx) error {
+			result, err := tx.NewUpdate().Model((*Device)(nil)).
+				Set("mac = ?", mac).
+				Set("token_hash = ?", f).
+				Set("bearer_hash = ?", TokenHash(t)).
+				Set("bearer_expires = ?", responseExpiry.UnixMilli()).
+				Set("last_seen_at = ?", nowMillis()).
+				Where("id = ?", d.ID).
+				Where("token_hash IS NULL OR token_hash = ?", f).
+				Exec(ctx)
+			if err != nil {
+				return err
+			}
+			if n, _ := result.RowsAffected(); n != 1 {
+				return ErrAuth
+			}
+			return replaceStale(ctx, tx, d, mac)
+		})
 		if uerr != nil {
 			s.failure(w, "account", uerr)
-			return
-		}
-		if n, _ := result.RowsAffected(); n != 1 {
-			s.failure(w, "account", ErrAuth)
 			return
 		}
 		data = map[string]any{"token": t, "tokenExpiredAt": responseExpiry.Unix()}
@@ -341,10 +374,12 @@ func (s *Service) accountEndpoint(r *http.Request, p, uid string, d Device, used
 	case r.Method == http.MethodPost && p == "/users/device":
 		return map[string]any{}, nil
 	case r.Method == http.MethodPost && p == "/devices/logout":
-		_, err = s.DB.NewDelete().Model((*Grant)(nil)).Where("device_id = ?", d.ID).Exec(r.Context())
-		if _, err = s.DB.NewUpdate().Model((*Device)(nil)).Set("bearer_hash = NULL", "bearer_expires = NULL").Where("id = ?", d.ID).Exec(r.Context()); err != nil {
+		if _, err = s.DB.NewDelete().Model((*Grant)(nil)).Where("device_id = ?", d.ID).Exec(r.Context()); err != nil {
 			return nil, err
 		}
+		_, err = s.DB.NewUpdate().Model((*Device)(nil)).
+			Set("bearer_hash = NULL").Set("bearer_expires = NULL").
+			Where("id = ?", d.ID).Exec(r.Context())
 		return map[string]any{}, err
 	case r.Method == http.MethodPost && p == "/notes/version":
 		var v struct {

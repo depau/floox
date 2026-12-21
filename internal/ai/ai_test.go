@@ -93,7 +93,7 @@ func setup(t *testing.T, configured bool) *harness {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d := &device.Device{ID: "dev-" + id, UserID: user.ID, Name: "Note " + id, Mac: "mac-" + id, Account: "acct-" + id, LoginHash: "x", CompanionHash: "y-" + id}
+		d := &device.Device{ID: "dev-" + id, UserID: user.ID, Name: "Note " + id, Mac: "mac-" + id, Account: "acct-" + id, LoginHash: "x", CompanionHash: "y-" + id, BearerHash: "z-" + id}
 		if _, err = db.NewInsert().Model(d).Exec(ctx); err != nil {
 			t.Fatal(err)
 		}

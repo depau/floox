@@ -69,7 +69,7 @@ func setup(t *testing.T) *harness {
 		{ID: "dev-a2", UserID: "alice", Name: "Poke 5", Mac: "mac-a2"},
 		{ID: "dev-b", UserID: "bob", Name: "Bob's Tab", Mac: "mac-b"},
 	} {
-		d.Account, d.LoginHash, d.CompanionHash = "acct-"+d.ID, "x", "y-"+d.ID
+		d.Account, d.LoginHash, d.CompanionHash, d.BearerHash = "acct-"+d.ID, "x", "y-"+d.ID, "z-"+d.ID
 		if _, err := db.NewInsert().Model(&d).Exec(ctx); err != nil {
 			t.Fatal(err)
 		}

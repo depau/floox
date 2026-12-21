@@ -196,10 +196,12 @@ func (s *Service) Authenticate(r *http.Request) (userID, deviceID string, ok boo
 	if mac == "" || len(mac) > 200 {
 		return "", "", false
 	}
-	// Some native endpoints send only the identity bound during sign-in.
+	// Some native endpoints send only the identity bound during sign-in. An
+	// entry that signed out no longer speaks for it, so the tablet can move to
+	// another account.
 	var devices []Device
-	err := s.DB.NewSelect().Model(&devices).
-		Where("mac = ? OR token_hash = ?", mac, TokenHash(mac)).Limit(2).Scan(r.Context())
+	err := s.DB.NewSelect().Model(&devices).Where("bearer_hash IS NOT NULL").
+		Where("(mac = ? OR token_hash = ?)", mac, TokenHash(mac)).Limit(2).Scan(r.Context())
 	if err != nil || len(devices) != 1 {
 		return "", "", false
 	}

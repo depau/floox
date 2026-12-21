@@ -173,6 +173,84 @@ func TestEnrollmentCannotRotateAnotherUsersDevice(t *testing.T) {
 	}
 }
 
+// A tablet paired again (new app, or a reinstall) must not leave an entry with
+// the same MAC behind: requests that carry only the MAC would match both.
+func TestSigninReplacesStaleEntry(t *testing.T) {
+	s, userID := newTestService(t)
+	const mac = "02:00:00:00:00:01"
+	signin := func(profile map[string]any) string {
+		t.Helper()
+		account := profile["account"].(map[string]any)
+		w := request(t, s, "POST", "/api/1/users/signin", []byte("account="+account["account"].(string)+"&code="+account["code"].(string)),
+			map[string]string{"Mac": mac, "Content-Type": "application/x-www-form-urlencoded"})
+		var reply struct{ Data struct{ Token string } }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &reply) != nil {
+			t.Fatalf("signin: HTTP %d %s", w.Code, w.Body)
+		}
+		return reply.Data.Token
+	}
+	byMac := func() (string, string, bool) {
+		r := httptest.NewRequest("GET", "/api/1/shop/modules", nil)
+		r.Header.Set("Mac", mac)
+		return s.Authenticate(r)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := s.DB.NewRaw(query, args...).Exec(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logout := func(token string) {
+		t.Helper()
+		if w := request(t, s, "POST", "/api/1/devices/logout", nil, map[string]string{"Authorization": "Bearer " + token}); w.Code != 200 {
+			t.Fatalf("logout: HTTP %d %s", w.Code, w.Body)
+		}
+	}
+	first := enrollTest(t, s, userID, uuid.NewString())
+	old := signin(first)
+	exec("UPDATE devices SET name = 'Kitchen' WHERE id = ?", first["deviceId"])
+	exec(`INSERT INTO reading_events VALUES (?, ?, 'u1', ?, 1, 'doc', '', 1, 1, 1, '', '', '', '', '', '', '', '', ?, 1)`, userID, mac, first["deviceId"], false)
+
+	// ksync signs out of the old pairing after enrolling, before signing in.
+	second := enrollTest(t, s, userID, uuid.NewString())
+	logout(old)
+	token := signin(second)
+	var devices []Device
+	if err := s.DB.NewSelect().Model(&devices).Where("user_id = ?", userID).Scan(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 1 || devices[0].ID != second["deviceId"] || devices[0].Name != "Kitchen" {
+		t.Fatalf("devices after pairing again: %+v", devices)
+	}
+	var events int
+	if err := s.DB.NewRaw("SELECT count(*) FROM reading_events WHERE device_id = ?", second["deviceId"]).Scan(t.Context(), &events); err != nil || events != 1 {
+		t.Fatalf("reading history not kept: %d %v", events, err)
+	}
+	if user, id, ok := byMac(); !ok || user != userID || id != second["deviceId"] {
+		t.Fatalf("MAC-only request = %q %q %v", user, id, ok)
+	}
+
+	// Another user claiming the MAC cannot remove this entry or act as it; once
+	// this one signs out, the tablet belongs to the other account.
+	added, err := auth.AddUser(t.Context(), s.DB, "other@floox.test", "Other", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := added.ID
+	third := enrollTest(t, s, other, uuid.NewString())
+	signin(third)
+	if user, _, ok := byMac(); ok {
+		t.Fatalf("MAC claimed by two accounts authenticated as %q", user)
+	}
+	if n, err := s.DB.NewSelect().Model((*Device)(nil)).Where("id = ?", second["deviceId"]).Count(t.Context()); err != nil || n != 1 {
+		t.Fatalf("another user's sign-in removed the entry: %d %v", n, err)
+	}
+	logout(token)
+	if user, _, ok := byMac(); !ok || user != other {
+		t.Fatalf("after signing out, MAC-only request = %q %v", user, ok)
+	}
+}
+
 func TestBlipSyncSession(t *testing.T) {
 	s, userID := newTestService(t)
 	var served string

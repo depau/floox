@@ -243,7 +243,7 @@ func TestMirrorPublishesEveryEntry(t *testing.T) {
 func TestTabletBannerOpensEinkStore(t *testing.T) {
 	h := setup(t)
 	now := time.Now().UnixMilli()
-	if _, err := h.store.DB.Exec(`INSERT INTO devices (id, user_id, name, mac, account, login_hash, companion_hash, created_at, last_seen_at) VALUES ('dev1', ?, 'Note Air', 'aa:bb:cc:dd:ee:ff', 'acct', 'x', 'x', ?, ?)`, h.userID, now, now); err != nil {
+	if _, err := h.store.DB.Exec(`INSERT INTO devices (id, user_id, name, mac, account, login_hash, companion_hash, bearer_hash, created_at, last_seen_at) VALUES ('dev1', ?, 'Note Air', 'aa:bb:cc:dd:ee:ff', 'acct', 'x', 'x', 'z', ?, ?)`, h.userID, now, now); err != nil {
 		t.Fatal(err)
 	}
 	if w := h.do("GET", "/api/1/shop/modules/withBanner?cid=10000", nil, nil); !strings.Contains(w.Body.String(), `"adv":{}`) {

@@ -72,7 +72,7 @@ func setup(t *testing.T) *harness {
 		if err = db.NewSelect().Table("sessions").Column("csrf").Where("user_id = ?", id).Scan(ctx, &h.csrf[i]); err != nil {
 			t.Fatal(err)
 		}
-		d := &device.Device{ID: "dev-" + id, UserID: id, Name: "Note " + id, Mac: "mac-" + id, Account: "acct-" + id, LoginHash: "x", CompanionHash: "y-" + id}
+		d := &device.Device{ID: "dev-" + id, UserID: id, Name: "Note " + id, Mac: "mac-" + id, Account: "acct-" + id, LoginHash: "x", CompanionHash: "y-" + id, BearerHash: "z-" + id}
 		if _, err = db.NewInsert().Model(d).Exec(ctx); err != nil {
 			t.Fatal(err)
 		}
