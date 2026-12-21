@@ -19,11 +19,44 @@ services:
       FLOOX_DEX_GRPC_ADDR: dex:5557
       FLOOX_DEX_PROXY_URL: http://dex:5556
       FLOOX_BOOTSTRAP_ADMIN_EMAIL: ${FLOOX_BOOTSTRAP_ADMIN_EMAIL:-}
+      FLOOX_GATEWAY_PUBLIC_URL: ${FLOOX_GATEWAY_PUBLIC_URL:-}
+      FLOOX_GATEWAY_ADMIN_URL: ${FLOOX_GATEWAY_ADMIN_URL:-}
+      FLOOX_GATEWAY_USERNAME: ${FLOOX_GATEWAY_USERNAME:-Administrator}
+      FLOOX_GATEWAY_PASSWORD: ${FLOOX_GATEWAY_PASSWORD:-}
+      FLOOX_GATEWAY_DATABASE: ${FLOOX_GATEWAY_DATABASE:-floox}
     volumes:
       - floox-data:/var/lib/floox
     depends_on:
       dex:
         condition: service_healthy
+  couchbase:
+    image: docker.io/couchbase/server:community-7.6.2
+    restart: unless-stopped
+    profiles: [sg]
+    volumes:
+      - couchbase-data:/opt/couchbase/var
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8091/pools"]
+      interval: 2s
+      timeout: 3s
+      retries: 120
+      start_period: 10s
+  sync-gateway:
+    image: docker.io/couchbase/sync-gateway:3.2.2-community
+    restart: unless-stopped
+    profiles: [sg]
+    command: [/run/secrets/gateway.json]
+    volumes:
+      - ./gateway.json:/run/secrets/gateway.json:ro
+    depends_on:
+      couchbase:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:4984/"]
+      interval: 2s
+      timeout: 3s
+      retries: 90
+      start_period: 5s
   dex:
     image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
     command: ["dex", "serve", "/etc/dex/config.yaml.tmpl"]
@@ -42,3 +75,4 @@ services:
 volumes:
   floox-data:
   dex-data:
+  couchbase-data:

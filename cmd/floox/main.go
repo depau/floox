@@ -7,8 +7,13 @@ import (
 	"flag"
 	"fmt"
 	"github.com/depau/floox/internal/auth"
+	"github.com/depau/floox/internal/blob"
 	"github.com/depau/floox/internal/config"
 	"github.com/depau/floox/internal/db"
+	"github.com/depau/floox/internal/device"
+	"github.com/depau/floox/internal/gateway"
+	"github.com/depau/floox/internal/journal"
+	"github.com/depau/floox/internal/notes"
 	"github.com/depau/floox/internal/web"
 	"io"
 	"log/slog"
@@ -16,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -57,11 +63,57 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		handler, err := web.New(ctx, cfg, database, sealer)
+		webServer, err := web.New(ctx, cfg, database, sealer)
 		if err != nil {
 			return err
 		}
-		defer handler.Close()
+		defer webServer.Close()
+		var journalLoop *journal.Journal
+		var deviceService *device.Service
+		if cfg.GatewayAdminURL != "" {
+			client := gateway.New(gateway.Config{
+				AdminURL: cfg.GatewayAdminURL, Username: cfg.GatewayUsername, Password: cfg.GatewayPassword, Database: cfg.GatewayDatabase,
+			})
+			deviceService = &device.Service{
+				ClusterConfig: device.ClusterConfig{PublicURL: cfg.PublicURL},
+				DB:            database,
+				Objects:       blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")),
+				Gateway: &gateway.Config{
+					AdminURL: cfg.GatewayAdminURL, Username: cfg.GatewayUsername,
+					Password: cfg.GatewayPassword, Database: cfg.GatewayDatabase,
+				},
+				GatewayPublicURL: cfg.GatewayPublicURL,
+				Logger:           slog.Default(),
+			}
+			deviceService.Register(webServer)
+			journalLoop = journal.New(database, client)
+		}
+		noteService := notes.Register(webServer, journalLoop, deviceService, blob.NewLocal(filepath.Join(cfg.DataDir, "blobs")), cfg.DataDir)
+		defer noteService.Close()
+		if journalLoop != nil {
+			go func() {
+				ticker := time.NewTicker(time.Second)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-ticker.C:
+						if _, err := journalLoop.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+							slog.Error("journal run failed", "error", err)
+						}
+					}
+				}
+			}()
+		}
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// OSS bucket operations use the same root path as the browser UI.
+			if deviceService != nil && strings.HasPrefix(r.Header.Get("Authorization"), "OSS ") {
+				deviceService.ServeHTTP(w, r)
+				return
+			}
+			webServer.ServeHTTP(w, r)
+		})
 		server := &http.Server{Addr: cfg.Listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
 		done := make(chan error, 1)
 		go func() { done <- server.ListenAndServe() }()
@@ -76,6 +128,27 @@ func run(args []string) error {
 			defer cancel()
 			return server.Shutdown(shutdown)
 		}
+	case "gateway-setup":
+		fs := flag.NewFlagSet("gateway-setup", flag.ContinueOnError)
+		clusterOnly := fs.Bool("cluster-only", false, "initialize the Couchbase cluster only, before starting Sync Gateway")
+		couchbaseURL := fs.String("couchbase-url", os.Getenv("FLOOX_COUCHBASE_URL"), "Couchbase cluster URL")
+		couchbaseUsername := fs.String("couchbase-username", os.Getenv("FLOOX_COUCHBASE_USERNAME"), "Couchbase cluster username")
+		couchbasePassword := fs.String("couchbase-password", os.Getenv("FLOOX_COUCHBASE_PASSWORD"), "Couchbase cluster password")
+		if err = fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		gatewayConfig := gateway.Config{
+			AdminURL: cfg.GatewayAdminURL, Username: cfg.GatewayUsername,
+			Password: cfg.GatewayPassword, Database: cfg.GatewayDatabase,
+			CouchbaseURL: *couchbaseURL, CouchbaseUsername: *couchbaseUsername, CouchbasePassword: *couchbasePassword,
+		}
+		if gatewayConfig.AdminURL == "" || gatewayConfig.CouchbaseURL == "" {
+			return errors.New("gateway-setup: FLOOX_GATEWAY_ADMIN_URL and a Couchbase URL are required")
+		}
+		if *clusterOnly {
+			return gateway.SetupCouchbase(ctx, gatewayConfig)
+		}
+		return gateway.Setup(ctx, gatewayConfig)
 	case "user":
 		if len(args) < 2 {
 			return errors.New("usage: floox user add|set-password|list")

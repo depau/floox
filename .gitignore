@@ -3,3 +3,4 @@
 *.env
 /deploy/compose/dex.yaml
 coverage.out
+/deploy/compose/gateway.json
