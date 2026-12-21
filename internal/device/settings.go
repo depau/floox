@@ -61,7 +61,15 @@ func (s *Service) ServeLogged(w http.ResponseWriter, r *http.Request) {
 	if sw.status >= 400 {
 		level = slog.LevelWarn
 	}
-	s.logger().Log(r.Context(), level, "tablet request", "method", r.Method, "path", r.URL.Path, "query", r.URL.RawQuery, "status", sw.status, "ms", time.Since(start).Milliseconds())
+	// Presigned OSS URLs carry the tablet's temporary credentials.
+	query := r.URL.RawQuery
+	if q := r.URL.Query(); q.Has("Signature") {
+		for _, k := range []string{"Signature", "security-token", "OSSAccessKeyId"} {
+			q.Set(k, "redacted")
+		}
+		query = q.Encode()
+	}
+	s.logger().Log(r.Context(), level, "tablet request", "method", r.Method, "path", r.URL.Path, "query", query, "status", sw.status, "ms", time.Since(start).Milliseconds())
 }
 
 // statusWriter records the status so failed tablet requests can be logged
