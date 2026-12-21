@@ -67,6 +67,13 @@ public final class PairingMachine {
         /** The server answered 401 to the companion token: the tablet was removed in Floox. */
         public boolean removed;
         public boolean serverUnreachable;
+        /**
+         * The Floox account and this tablet's name as of pairing, from the enrollment reply's
+         * optional "user": {"name", "email"} and "deviceName"; null when the server sent none.
+         */
+        public String accountName, accountEmail, tabletName;
+        /** This tablet's model (Build.MODEL). */
+        public String model;
         public boolean markerReadable = true;
     }
 
@@ -100,13 +107,23 @@ public final class PairingMachine {
         // Without saved state, a selection of or sign-in to a powersync_* server (even a missing one) is undone too.
         st.canUnpair = st.paired || st.flooxEntries || s != null || scope.getJSONArray("ids").length() > 0;
         st.onyxSignedIn = a.loggedIn && !owned(a.clusterId);
+        st.model = nativeIO.model();
         if (profile != null) {
+            JSONObject user = profile.optJSONObject("user");
+            st.accountName = user == null ? null : optText(user, "name");
+            st.accountEmail = user == null ? null : optText(user, "email");
+            st.tabletName = optText(profile, "deviceName");
             st.server = profile.getString("serverURL");
             st.insecure = st.server.startsWith("http:");
             try { st.removed = api.status(st.server, profile.getString("companionToken")) == 401; }
             catch (Exception e) { st.serverUnreachable = true; }
         }
         return st;
+    }
+
+    private static String optText(JSONObject o, String key) {
+        String v = o.optString(key, "");
+        return v.isEmpty() ? null : v;
     }
 
     private static boolean live(JSONObject profile, JSONObject map, NativeBridge.Account a) throws Exception {

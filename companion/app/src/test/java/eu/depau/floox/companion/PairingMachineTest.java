@@ -274,6 +274,25 @@ public class PairingMachineTest {
     }
 
     @Test
+    public void statusShowsAccountAndTabletFromTheEnrollment() throws Exception {
+        World w = new World();
+        PairingMachine m = w.machine();
+        m.pair(SERVER, "ABCD2345");
+        PairingMachine.Status st = m.status();
+        assertNull(st.accountName); // the fixture reply carries none
+        assertNull(st.tabletName);
+        assertEquals("NoteAir2P", st.model);
+        JSONObject s = w.store.read(PairingMachine.STATE);
+        s.getJSONObject("profile").put("deviceName", "Note Air 2 Plus")
+                .put("user", new JSONObject().put("name", "Alice").put("email", "alice@floox.test"));
+        w.store.write(PairingMachine.STATE, s);
+        st = m.status();
+        assertEquals("Alice", st.accountName);
+        assertEquals("alice@floox.test", st.accountEmail);
+        assertEquals("Note Air 2 Plus", st.tabletName);
+    }
+
+    @Test
     public void unpairWithNothingToUndoChangesNothing() throws Exception {
         World w = new World();
         w.machine().unpair();
