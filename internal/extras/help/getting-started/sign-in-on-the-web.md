@@ -7,4 +7,4 @@ order: 2
 2. Choose Sign in.
 3. Enter your email and password.
 
-If sign-in fails, ask your admin to add your email.
+If sign-in fails, ask the person who runs this server.

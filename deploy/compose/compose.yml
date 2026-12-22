@@ -2,7 +2,7 @@ services:
   floox:
     build:
       context: ../..
-    image: ${FLOOX_IMAGE:-floox:local}
+    image: ${FLOOX_IMAGE:-ghcr.io/depau/floox:latest}
     restart: unless-stopped
     ports:
       - "${FLOOX_BIND:-127.0.0.1:8080}:8080"

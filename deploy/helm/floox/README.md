@@ -206,6 +206,13 @@ A user's own key wins over this one.
 
 ## Bundled dex
 
+Create the first user once the pods run; an admin can add others on the web:
+
+```sh
+printf '%s\n' "$PASSWORD" | kubectl exec -i deploy/<fullname> -c app -- floox user add \
+  --email you@example.org --name You --admin --password-stdin
+```
+
 - **Storage:** Floox's PostgreSQL database when `database.type` is `postgres`, otherwise sqlite3
   on its own PVC (`dex.persistence`).
 - **Other storage:** set `dex.storage` to a dex `storage` block, verbatim. Reference secrets as
