@@ -412,6 +412,12 @@ The native variants above (download then adopt, or rewrite the shop record) stay
 - **Send to…** gives another user of the server a copy, straight away and without accepting it
   first. The sender picks them from the list of users. Books go to their Library; notebooks go there
   as a PDF or to their Notes as an editable copy.
+- An editable copy keeps the notebook's ID, because its files name it, so nobody can get the same
+  notebook twice. Its link to a book or day, group and custom cover stay with the sender, like its
+  folder, favourite mark and tags. "Sent by" shows on the web only: tablets drop fields they don't
+  know. Not tried on a real tablet yet.
+- Ending a QR link stops downloads at once; the file goes when it is a day old. Unpairing a tablet
+  doesn't end the links it made.
 - Sending a Store or source book stores a permanent copy for the recipient. This is an exception to
   "Floox keeps no copy of external books".
 - No live or two-way shared notebooks: Notes has no read-only mode, and a member could erase the
