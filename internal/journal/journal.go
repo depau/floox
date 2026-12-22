@@ -198,8 +198,8 @@ func (j *Journal) uidForUser(ctx context.Context, userID string) (string, error)
 		return "", ErrUserNotFound
 	}
 	var uid string
-	err := j.db.QueryRowContext(ctx, `SELECT boox_uid FROM users WHERE id = ?`, userID).Scan(&uid)
-	if errors.Is(err, sql.ErrNoRows) || uid == "" {
+	err := j.db.QueryRowContext(ctx, `SELECT COALESCE(boox_uid, '') FROM users WHERE id = ?`, userID).Scan(&uid)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && uid == "" {
 		return "", ErrUserNotFound
 	}
 	return uid, err

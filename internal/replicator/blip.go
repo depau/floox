@@ -406,9 +406,9 @@ func (c *conn) rev(rq *blip.Message) {
 		return
 	}
 	if stored {
-		// The revision is durable; a projection failure is repaired by the
-		// next revision of the document, so the peer is not made to retry.
-		if err := c.r.ingest(c.ctx, c.userID, docID, revID, deleted, body); err != nil {
+		// The revision is durable, so the peer is not made to retry and must not
+		// cancel its projection by disconnecting. Reproject repairs a failure.
+		if err := c.r.ingest(context.WithoutCancel(c.ctx), c.userID, docID, revID, deleted, body); err != nil {
 			c.r.Logger.Error("replicator ingest", "doc", docID, "error", err)
 		}
 	}

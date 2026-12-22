@@ -150,6 +150,41 @@ func (r *Replicator) ingest(ctx context.Context, userID, docID, revID string, de
 	return r.journal.Ingest(ctx, userID, journal.Doc{DocID: docID, Rev: revID, Body: full})
 }
 
+// Reproject ingests the current revisions the journal doesn't have, for example
+// because the server stopped between storing and projecting one. It returns how
+// many it repaired.
+func (r *Replicator) Reproject(ctx context.Context) (repaired int, err error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT r.user_id, r.doc_id, r.rev_id, r.deleted, COALESCE(r.body, '') FROM revs r
+		LEFT JOIN docs d ON d.user_id = r.user_id AND d.doc_id = r.doc_id
+		WHERE r.seq > 0 AND (d.doc_id IS NULL OR d.rev <> r.rev_id) ORDER BY r.seq`)
+	if err != nil {
+		return 0, err
+	}
+	type missed struct {
+		user string
+		revision
+	}
+	var list []missed
+	for rows.Next() {
+		var m missed
+		if err = rows.Scan(&m.user, &m.DocID, &m.RevID, &m.Deleted, &m.Body); err != nil {
+			break
+		}
+		list = append(list, m)
+	}
+	if err = errors.Join(err, rows.Err(), rows.Close()); err != nil {
+		return 0, err
+	}
+	for _, m := range list {
+		if e := r.ingest(ctx, m.user, m.DocID, m.RevID, m.Deleted, m.Body); e != nil {
+			err = errors.Join(err, fmt.Errorf("replicator: project %s: %w", m.DocID, e))
+			continue
+		}
+		repaired++
+	}
+	return repaired, err
+}
+
 // history walks revID's ancestors, newest first, stopping after a revision
 // the peer already has or at limit entries.
 func (r *Replicator) history(ctx context.Context, userID, docID, revID string, limit int, have map[string]bool) ([]string, error) {

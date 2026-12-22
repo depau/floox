@@ -70,3 +70,46 @@ func TestRevisionRules(t *testing.T) {
 		t.Fatalf("checkpoint update %q: %v", next, err)
 	}
 }
+
+// A stored revision whose projection was lost reaches the journal later.
+func TestReproject(t *testing.T) {
+	ctx := t.Context()
+	db := dbtest.Open(t)
+	if _, err := db.ExecContext(ctx, `INSERT INTO users (id, email, name, is_admin, boox_uid, created_at, updated_at) VALUES ('u1', 'a@floox.test', 'A', FALSE, 'uida', 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	j := journal.New(db)
+	r := New(db, blob.NewLocal(t.TempDir()), j)
+	j.UseRevisions(r)
+	note := func(title string) []byte { return []byte(`{"dbId":"uida-NOTE_TREE","type":1,"title":"` + title + `"}`) }
+	put := func(doc, rev string, history []string, deleted bool, body []byte, project bool) {
+		t.Helper()
+		if _, err := r.put(ctx, "u1", doc, rev, history, deleted, body); err != nil {
+			t.Fatal(err)
+		}
+		if project {
+			if err := r.ingest(ctx, "u1", doc, rev, deleted, body); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	put("new", "1-a", nil, false, note("New"), false)
+	put("edited", "1-a", nil, false, note("Old"), true)
+	put("edited", "2-b", []string{"1-a"}, false, note("Edited"), false)
+	put("gone", "1-a", nil, false, note("Gone"), true)
+	put("gone", "2-b", []string{"1-a"}, true, nil, false)
+	put("fine", "1-a", nil, false, note("Fine"), true)
+	if n, err := r.Reproject(ctx); n != 3 || err != nil {
+		t.Fatalf("repaired %d: %v", n, err)
+	}
+	var got []string
+	if err := db.NewRaw(`SELECT doc_id || ' ' || rev || ' ' || title || CASE WHEN deleted THEN ' deleted' ELSE '' END FROM docs ORDER BY doc_id`).Scan(ctx, &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"edited 2-b Edited", "fine 1-a Fine", "gone 2-b Gone deleted", "new 1-a New"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("docs %q", got)
+	}
+	if n, err := r.Reproject(ctx); n != 0 || err != nil {
+		t.Fatalf("second run repaired %d: %v", n, err)
+	}
+}
