@@ -478,6 +478,8 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
     answers 501 ("error connecting to the server"); Bing in the same list works. **Decided
     2026-12-21:** answer it later with a Mozilla translation model (Firefox Translations /
     Bergamot) behind Floox; not now;
+  - **2026-12-22:** tablets now read the engine list Floox sends (it has to be encoded), so they
+    offer Bing and Google and no longer the "ONYX" engine that Floox can't serve yet;
   - after a "Restart Library sync" in PowerSync, or a server restart, the continuous MESSAGE
     replicator sometimes stays down until the tablet's network changes; pushes wait until then.
 - **Tablet-side workarounds needed with PowerSync** (reversible):
@@ -560,6 +562,13 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
   - BOOX freezes every new app, so the notices say it *will* freeze it. Android blocks an app from
     leaving the freeze list by itself; the USB setup does it through ADB, for good. After pairing
     on the tablet, the app still shows the snowflake steps;
+  - the move was tried on a real tablet on 2026-12-22 with a throwaway notebook: ask, move,
+    upload, confirm, and back again on unpairing. Notes that belong to another user of the same
+    server are never offered for moving;
+  - BOOX turns note sync off at every sign-in, so after pairing the app asks the Notes app to
+    upload, like its Sync button;
+  - switching accounts several times within seconds can hang BOOX's sync service until the tablet
+    restarts;
   - a tablet that pairs again replaces its earlier entry, keeping its name and reading history;
   - the USB setup upgrades an older app and keeps a newer one, since the app works with older
     servers. An app with another signature is only replaced after asking: uninstalling it forgets
