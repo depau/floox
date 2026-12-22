@@ -185,11 +185,15 @@ func TestAddSameFormatOfTwoEditions(t *testing.T) {
 func TestMirrorKeepsAChosenEdition(t *testing.T) {
 	h := setup(t)
 	base := newEditions(t)
-	if _, err := h.store.DB.Exec(`INSERT INTO sources (id, user_id, name, opds_url, username, password_enc, in_library, in_store, kosync_enabled, kosync_url, kosync_username, kosync_password_enc, created_at) VALUES ('src', ?, 'S', ?, '', '', ?, ?, ?, '', '', '', 1)`, h.userID, base+"/opds", true, true, false); err != nil {
+	if _, err := h.store.DB.Exec(`INSERT INTO sources (id, user_id, name, opds_url, username, password_enc, in_library, in_store, kosync_enabled, kosync_url, kosync_username, kosync_password_enc, created_at) VALUES ('src', ?, 'S', ?, '', '', ?, ?, ?, '', '', '', 1)`, h.userID, base+"/opds", false, true, false); err != nil {
 		t.Fatal(err)
 	}
 	h.do("GET", "/store?full=1", nil, h.cookie)
 	h.add("/store/book/"+entryID("src", "urn:w1"), "6")
+	// Only now, or the mirror that runs at startup could add the first edition before.
+	if _, err := h.store.DB.Exec(`UPDATE sources SET in_library = ?`, true); err != nil {
+		t.Fatal(err)
+	}
 	if err := h.store.MirrorSource(context.Background(), "src"); err != nil {
 		t.Fatal(err)
 	}
