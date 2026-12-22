@@ -403,6 +403,12 @@ The native variants above (download then adopt, or rewrite the shop record) stay
   cloud.
 - Remote delivery of books is covered by publishing into `READER_LIBRARY`.
 
+### Destructive actions (decided 2026-12-22)
+
+- Every action must be undoable or ask first, on the web and in the app. The question names the
+  thing and says what is lost. On the web, `data-confirm` on the submit button does it. Deleting a
+  whole account needs its email typed.
+
 ### Settings from the environment (decided 2026-12-21)
 
 - Store catalogues and a server-wide Google Translate key can come from the environment or the
