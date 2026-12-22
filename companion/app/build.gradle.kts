@@ -3,6 +3,7 @@ plugins { id("com.android.application") }
 android {
     namespace = "eu.depau.floox.companion"
     compileSdk = 35
+    sourceSets["main"].assets.srcDir("../font-licenses")
 
     defaultConfig {
         applicationId = "eu.depau.floox.companion"

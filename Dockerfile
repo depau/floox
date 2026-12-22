@@ -13,9 +13,17 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
     -ldflags="-s -w -X github.com/depau/floox/internal/companion.Channel=$COMPANION_CHANNEL -X github.com/depau/floox/internal/companion.Version=$COMPANION_VERSION" \
     -o /floox ./cmd/floox \
  && mkdir /data && chown 65532:65532 /data
+# The licences of everything compiled in.
+RUN mkdir /licenses && cp LICENSE NOTICE /licenses/ \
+ && go list -deps -f '{{with .Module}}{{.Path}} {{.Dir}}{{end}}' ./cmd/floox | sort -u | while read -r mod dir; do \
+      for f in "$dir"/LICEN[CS]E* "$dir"/COPYING* "$dir"/NOTICE*; do \
+        [ "$dir" = /src ] || [ ! -f "$f" ] || install -Dm644 "$f" "/licenses/$mod/$(basename "$f")"; \
+      done; \
+    done
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /floox /usr/local/bin/floox
+COPY --from=build /licenses /licenses
 COPY --from=build --chown=65532:65532 /data /var/lib/floox
 USER 65532
 VOLUME ["/var/lib/floox"]
