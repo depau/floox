@@ -265,6 +265,24 @@ func (f *syncFixture) pull(t *testing.T, device syncTablet) []map[string]any {
 	return docs
 }
 
+// split counts pulled documents and translation engines, all of which must
+// belong to the device's user.
+func split(t *testing.T, docs []map[string]any, device syncTablet) (own, engines int) {
+	t.Helper()
+	for _, doc := range docs {
+		raw, _ := json.Marshal(doc)
+		if !strings.Contains(string(raw), device.UID+"-") {
+			t.Errorf("document of another user: %s", raw)
+		}
+		if strings.Contains(string(raw), `"configType":"translate"`) {
+			engines++
+		} else {
+			own++
+		}
+	}
+	return own, engines
+}
+
 func TestSync(t *testing.T) {
 	f := startSync(t)
 	a, b := f.pair(t, "alice"), f.pair(t, "bob")
@@ -314,11 +332,12 @@ func TestSync(t *testing.T) {
 		map[string]any{"id": "synthetic-note", "body": map[string]any{"user": a.UID, "dbId": a.UID + "-NOTE_TREE", "title": "Synthetic notebook", "type": 1}},
 		map[string]any{"id": "synthetic-book", "body": map[string]any{"user": a.UID, "dbId": a.UID + "-READER_LIBRARY", "title": "Synthetic book"}},
 	})
-	if docs := f.pull(t, a); len(docs) != 2 {
-		t.Fatalf("Alice pulled %d documents, want 2", len(docs))
+	// Each tablet also gets its own two translation engines, sent at sign-in.
+	if own, engines := split(t, f.pull(t, a), a); own != 2 || engines != 2 {
+		t.Fatalf("Alice pulled %d documents and %d engines, want 2 and 2", own, engines)
 	}
-	if docs := f.pull(t, b); len(docs) != 0 {
-		t.Fatalf("Bob saw Alice's documents: %+v", docs)
+	if own, engines := split(t, f.pull(t, b), b); own != 0 || engines != 2 {
+		t.Fatalf("Bob pulled %d documents and %d engines, want 0 and 2", own, engines)
 	}
 	deadline := time.Now().Add(20 * time.Second)
 	for {
@@ -339,7 +358,7 @@ func TestSync(t *testing.T) {
 		}
 	}
 	var leaked int
-	if err := f.DB.QueryRow(`SELECT COUNT(*) FROM docs WHERE user_id = ?`, b.UserID).Scan(&leaked); err != nil {
+	if err := f.DB.QueryRow(`SELECT COUNT(*) FROM docs WHERE user_id = ? AND body NOT LIKE '%"configType":"translate"%'`, b.UserID).Scan(&leaked); err != nil {
 		t.Fatal(err)
 	}
 	if leaked != 0 {
