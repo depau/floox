@@ -361,7 +361,15 @@ public final class MainActivity extends Activity {
             public void check() {
                 data.moving = false;
                 if (last != null && last.operation != null) run(PairingMachine.UNPAIR.equals(last.operation), machine::resume);
-                else { data.error = null; data.page = CompanionScreen.Page.PAIR; refresh(); }
+                else {
+                    data.error = null;
+                    data.page = CompanionScreen.Page.PAIR;
+                    if (!preview) worker.execute(() -> {
+                        try { machine.uploadNotes(); }
+                        catch (Exception e) { Log.w(TAG, "notes upload failed", e); }
+                    });
+                    refresh();
+                }
             }
             public void confirmUnpair() { data.page = CompanionScreen.Page.UNPAIR; render(); }
             public void unpair() { run(true, machine::unpair); }

@@ -98,6 +98,7 @@ public class PairingMachineTest {
         assertTrue(w.floox.lastBody.getBoolean("preserveNativeIdentity"));
         assertEquals("fake-device-1", w.floox.lastBody.getString("nativeDeviceId"));
         assertPaired(w);
+        assertEquals(0, w.tablet.noteSyncs);
         m.unpair();
         assertBaseline(w);
         // The Onyx account was signed out by the switch: only a hint, never a blocking state.
@@ -494,7 +495,7 @@ public class PairingMachineTest {
         assertTrue(st.paired);
         assertEquals(FLOOX_UID, w.tablet.account.uid);
         assertEquals(0, st.hiddenNotebooks);
-        assertEquals("true", w.tablet.noteSyncAtSignIn);
+        assertEquals("true", w.tablet.flagAtNoteSync);
     }
 
     @Test
@@ -796,6 +797,34 @@ public class PairingMachineTest {
         assertEquals(requests, w.floox.noteRequests.size());
         w.floox.notesStatus = 501;
         assertTrue(w.machine().status().paired);
+    }
+
+    @Test
+    public void uploadIsAskedForAgainOnlyWhileIncomplete() throws Exception {
+        World w = withNotes(true);
+        w.machine().uploadNotes(); // not paired
+        w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+        assertEquals(1, w.tablet.noteSyncs);
+        w.machine().status(); // checking alone starts nothing
+        assertEquals(1, w.tablet.noteSyncs);
+        w.machine().uploadNotes();
+        assertEquals(2, w.tablet.noteSyncs);
+        w.floox.live.addAll(Arrays.asList("folder", "note1", "note2"));
+        w.floox.objects.addAll(Arrays.asList("note1/shape/a.zip", "note1/point/b", "note2/shape/c.zip"));
+        assertTrue(w.machine().status().notesUploaded);
+        w.machine().uploadNotes();
+        assertEquals(2, w.tablet.noteSyncs);
+
+        w = withNotes(true);
+        w.tablet.noteSyncFails = true; // only a warning
+        w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
+        assertEquals(MOVED, owners(w));
+        w.machine().uploadNotes();
+        assertTrue(w.machine().status().paired);
+        w.tablet.noteSyncFails = false;
+        w.tablet.account = new NativeBridge.Account(true, ONYX_UID, "en"); // another account since
+        w.machine().uploadNotes();
+        assertEquals(0, w.tablet.noteSyncs);
     }
 
     @Test

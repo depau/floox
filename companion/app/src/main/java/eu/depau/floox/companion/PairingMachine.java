@@ -344,6 +344,14 @@ public final class PairingMachine {
         runPair(s);
     }
 
+    /** Asks BOOX again to upload the moved notes, unless the server has them all. */
+    public void uploadNotes() throws Exception {
+        JSONObject s = store.read(STATE);
+        if (s == null || s.has("op") || !s.has("profile") || !s.has("move") || s.getJSONObject("move").has("uploaded")) return;
+        if (live(s.getJSONObject("profile"), nativeIO.read(CLUSTER), nativeIO.account()))
+            bestEffort("start the notes upload", nativeIO::syncNotes);
+    }
+
     private static final String NOT_ALLOWED = "BOOX does not let Floox Companion change these notes.";
 
     /** The Notes app's list, or null when this firmware doesn't share it. */
@@ -651,8 +659,6 @@ public final class PairingMachine {
                 case SIGN_IN -> {
                     // Enrollment issued fresh credentials: an account signed in with older ones is signed out first.
                     if (nativeIO.account().loggedIn) bestEffort("sign out", nativeIO::logout);
-                    // BOOX uploads the notes it takes over right after sign-in, if sync is on by then.
-                    if (s.has("move")) setFlags("true", "false");
                     JSONObject account = profile.getJSONObject("account");
                     nativeIO.login(account.getString("account"), account.getString("code"));
                     if (!accountMatches(profile, nativeIO.account()))
@@ -665,6 +671,9 @@ public final class PairingMachine {
                     if (moving && !notesTakenOver(s.getJSONObject("move"), profile.getString("nativeUid")) && !op.optBoolean("again")) {
                         op.put("again", true);
                         i = PairStep.RELEASE_NOTES.ordinal() - 1;
+                    } else if (s.has("move")) {
+                        // BOOX's own upload after sign-in is dropped, since signing in turns note sync off.
+                        bestEffort("start the notes upload", nativeIO::syncNotes);
                     }
                 }
             }

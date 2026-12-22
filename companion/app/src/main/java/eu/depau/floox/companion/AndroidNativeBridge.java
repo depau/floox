@@ -11,6 +11,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Binder;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.IBinder;
@@ -45,6 +46,11 @@ final class AndroidNativeBridge implements NativeBridge {
     static final Uri ACCOUNTS = Uri.parse("content://com.onyx.account.database.ContentProvider.KSyncAccountContentProvider/OnyxAccountModel");
     static final Uri NOTES = Uri.parse("content://com.onyx.android.sdk.note.ContentProvider/NoteModel"),
             TAGS = Uri.parse("content://com.onyx.android.sdk.note.ContentProvider/TagModel");
+    private static final ComponentName KSYNC_SERVICE = new ComponentName(KSYNC, "com.onyx.android.ksync.service.KSyncService"),
+            NOTES_SERVICE = new ComponentName("com.onyx.android.note", "com.onyx.android.note.note.NoteService");
+    private static final String NOTES_DESCRIPTOR = "com.onyx.android.sdk.note.INoteContentService";
+    /** INoteContentService.sendMessageAction(Bundle), one-way, on Notes 45508. */
+    private static final int TXN_NOTES_MESSAGE = 1;
     private static final int MARKER_LIMIT = 1 << 20;
     private final Context context;
 
@@ -199,29 +205,31 @@ final class AndroidNativeBridge implements NativeBridge {
         if (f.exists()) throw new IOException("cannot remove the server marker file");
     }
 
-    /** Binds KSyncService (exported, no permission) for the duration of one call. */
+    /** Binds an exported BOOX service that needs no permission. */
     private final class Binding implements AutoCloseable {
+        final String descriptor;
         final Handler main = new Handler(Looper.getMainLooper());
         final CompletableFuture<IBinder> future = new CompletableFuture<>();
         boolean bound;
         final ServiceConnection conn = new ServiceConnection() {
             @Override public void onServiceConnected(ComponentName n, IBinder b) { future.complete(b); }
-            @Override public void onServiceDisconnected(ComponentName n) { future.completeExceptionally(new IOException("ksync disconnected")); }
-            @Override public void onNullBinding(ComponentName n) { future.completeExceptionally(new IOException("ksync returned no binder")); }
+            @Override public void onServiceDisconnected(ComponentName n) { future.completeExceptionally(new IOException("the service disconnected")); }
+            @Override public void onNullBinding(ComponentName n) { future.completeExceptionally(new IOException("the service returned no binder")); }
         };
 
-        Binding() {
+        Binding(ComponentName service, String descriptor) {
+            this.descriptor = descriptor;
             main.post(() -> {
                 try {
-                    bound = context.bindService(new Intent().setComponent(new ComponentName(KSYNC, "com.onyx.android.ksync.service.KSyncService")), conn, Context.BIND_AUTO_CREATE);
-                    if (!bound) future.completeExceptionally(new IOException("ksync refused the binding"));
+                    bound = context.bindService(new Intent().setComponent(service), conn, Context.BIND_AUTO_CREATE);
+                    if (!bound) future.completeExceptionally(new IOException("the service refused the binding"));
                 } catch (Exception e) { future.completeExceptionally(e); }
             });
         }
 
         IBinder get() throws Exception {
             IBinder b = future.get(15, TimeUnit.SECONDS);
-            if (!KsyncParcels.SERVICE.equals(b.getInterfaceDescriptor())) throw new IOException("unexpected ksync interface");
+            if (!descriptor.equals(b.getInterfaceDescriptor())) throw new IOException("unexpected service interface");
             return b;
         }
 
@@ -273,7 +281,7 @@ final class AndroidNativeBridge implements NativeBridge {
         requireKsync();
         CompletableFuture<Integer> done = new CompletableFuture<>();
         Binder cb = callback(descriptor, reader, done);
-        try (Binding b = new Binding()) {
+        try (Binding b = new Binding(KSYNC_SERVICE, KsyncParcels.SERVICE)) {
             Parcel p = Parcel.obtain();
             try {
                 layout.write(sink(p), cb);
@@ -319,6 +327,32 @@ final class AndroidNativeBridge implements NativeBridge {
     }
 
     /**
+     * Stays bound until the next call or the end of our process: the upload runs in the Notes
+     * app's process, which Android may stop once nothing is bound to it.
+     */
+    private static Binding notesBinding;
+
+    @Override
+    public void syncNotes() throws Exception {
+        Bundle message = new Bundle();
+        message.putString("SERVICE_ACTION", "SYNC_ONYX_NOTE");
+        message.putString("note_service_bean", "{\"syncNoteTree\":true}");
+        Binding next = new Binding(NOTES_SERVICE, NOTES_DESCRIPTOR);
+        Parcel p = Parcel.obtain();
+        try {
+            p.writeInterfaceToken(NOTES_DESCRIPTOR);
+            p.writeInt(1); // non-null Bundle
+            message.writeToParcel(p, 0);
+            if (!next.get().transact(TXN_NOTES_MESSAGE, p, null, IBinder.FLAG_ONEWAY)) throw new IOException("BOOX Notes does not take messages");
+        } catch (Exception e) {
+            next.close();
+            throw e;
+        } finally { p.recycle(); }
+        if (notesBinding != null) notesBinding.close();
+        notesBinding = next;
+    }
+
+    /**
      * Restarts ksync's Library replicator through ksync's own client classes, so
      * the method is found by name and its argument uses that build's layout. No
      * transaction number is assumed.
@@ -326,7 +360,7 @@ final class AndroidNativeBridge implements NativeBridge {
     @Override
     public void restartLibraryReplicator() throws Exception {
         requireKsync();
-        try (Binding b = new Binding()) {
+        try (Binding b = new Binding(KSYNC_SERVICE, KsyncParcels.SERVICE)) {
             IBinder remote = b.get();
             ClassLoader loader = context.createPackageContext(KSYNC, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY).getClassLoader();
             Class<?> service = loader.loadClass(KsyncParcels.SERVICE);

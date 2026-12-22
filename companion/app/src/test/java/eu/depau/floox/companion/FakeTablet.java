@@ -40,7 +40,10 @@ final class FakeTablet implements NativeBridge {
     /** Notes of this ID go back to their old owner during the next sign-ins, like an open one that gets saved. */
     final Map<String, String> revert = new HashMap<>();
     int reverts;
-    String noteSyncAtSignIn;
+    /** Uploads asked for, and the note sync flag at the last one. */
+    int noteSyncs;
+    String flagAtNoteSync;
+    boolean noteSyncFails;
     final Map<String, String[]> credentials = new HashMap<>(); // account -> {code, uid}
     int mutations, crashAt;
 
@@ -97,6 +100,13 @@ final class FakeTablet implements NativeBridge {
         }
     }
 
+    @Override public void syncNotes() throws Exception {
+        if (noteSyncFails) throw new IOException("the service refused the binding");
+        noteSyncs++;
+        flagAtNoteSync = system.getJSONObject("configMap").getString(PairingMachine.NOTES);
+        mutated();
+    }
+
     @Override public List<String> noteFiles(String notebook) { return files.getOrDefault(notebook, List.of()); }
 
     @Override public void sleep(long ms) {}
@@ -141,7 +151,7 @@ final class FakeTablet implements NativeBridge {
         String[] c = credentials.get(acct);
         if (c == null || !c[0].equals(code)) throw new IOException("BOOX sign-in failed (-1)");
         account = new Account(true, c[1], cluster.getString("curClusterId"));
-        noteSyncAtSignIn = system.getJSONObject("configMap").getString(PairingMachine.NOTES);
+        system.getJSONObject("configMap").put(PairingMachine.NOTES, "false");
         for (Note n : new ArrayList<>(notes.values()))
             if (n.owner.equals("share_user")) notes.put(n.id, new Note(n.id, c[1], n.type, n.status, n.synced));
         for (String[] tag : tags.values()) if (tag[1].equals("share_user")) tag[1] = c[1];

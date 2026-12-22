@@ -31,6 +31,9 @@ public interface NativeBridge {
      */
     void reassignNotes(Collection<String> ids, String from, String to) throws Exception;
 
+    /** What the Sync button in Notes does: the Notes app uploads all of the signed-in account's notes, in the background. */
+    void syncNotes() throws Exception;
+
     /** The notebook's files that ksync uploads, see {@link NotesMove#files}. */
     List<String> noteFiles(String notebook) throws Exception;
 
