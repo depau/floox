@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="{{.Static}}/floox.css">
 <link rel="icon" href="{{.Static}}/favicon.svg" type="image/svg+xml">
 <script>try{var z=Intl.DateTimeFormat().resolvedOptions().timeZone;if(z&&("; "+document.cookie+";").indexOf("; floox_tz="+z+";")<0)document.cookie="floox_tz="+z+";path=/;max-age=31536000;samesite=lax"}catch(e){}</script>
-<script>addEventListener("submit",function(e){var b=e.submitter,d=b&&b.dataset,m=d&&d.confirm;if(m&&(d.confirmType?(prompt(m)||"").trim().toLowerCase()!==d.confirmType.toLowerCase():!confirm(m)))e.preventDefault()})</script>
+<script>addEventListener("submit",function(e){var b=e.submitter,d=b&&b.dataset,m=d&&d.confirm,t=e.target.elements.to;if(m&&t)m=m.replace("{to}",t.selectedOptions[0].text);if(m&&(d.confirmType?(prompt(m)||"").trim().toLowerCase()!==d.confirmType.toLowerCase():!confirm(m)))e.preventDefault()})</script>
 </head>
 <body>
 <a class="sr-only" href="#main">Skip to content</a>
