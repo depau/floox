@@ -22,10 +22,20 @@ func ClusterLang(uid string) string { return "powersync_" + uid[:min(16, len(uid
 type Revisions interface {
 	Current(ctx context.Context, userID, docID string) (map[string]any, error)
 	Put(ctx context.Context, userID string, doc map[string]any) (string, error)
+	// Atomically runs fn with a context that makes everything it publishes for
+	// the user, and writes through db.Conn, one transaction.
+	Atomically(ctx context.Context, userID string, fn func(ctx context.Context) error) error
 }
 
 // UseRevisions sets the store Publish writes through.
 func (j *Journal) UseRevisions(r Revisions) { j.revs = r }
+
+// Atomically publishes to one user all or nothing: what fn publishes for them
+// with its context, and what it writes through db.Conn, reaches the database and
+// their tablets only if it returns nil. Other writes in fn deadlock on SQLite.
+func (j *Journal) Atomically(ctx context.Context, userID string, fn func(ctx context.Context) error) error {
+	return j.revs.Atomically(ctx, userID, fn)
+}
 
 // Publish writes a server-side document as a new revision under the given
 // Floox user, in the named database scope: scopes[0] is a dbId suffix such

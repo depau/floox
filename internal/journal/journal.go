@@ -63,6 +63,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/depau/floox/internal/db"
 	"github.com/uptrace/bun"
 )
 
@@ -256,7 +257,7 @@ func (j *Journal) Ingest(ctx context.Context, userID string, d Doc) error {
 		return j.ingestTombstone(ctx, p)
 	}
 	p.Body = rawOrEmpty(d.Body, body)
-	if _, err := j.db.ExecContext(ctx, `INSERT INTO docs
+	if _, err := db.Conn(ctx, j.db).ExecContext(ctx, `INSERT INTO docs
 		(user_id, doc_id, db_id, type, rev, deleted, title, parent, fingerprint, path, status, body, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (user_id, doc_id) DO UPDATE SET

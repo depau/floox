@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"github.com/depau/floox/internal/blob"
+	"github.com/depau/floox/internal/db"
 	"github.com/depau/floox/internal/journal"
 	"github.com/uptrace/bun"
 )
@@ -85,8 +86,7 @@ func (r *Replicator) known(ctx context.Context, userID, docID, revID string) (bo
 // already known, and ErrConflict unless history contains the current
 // revision, the document is new, or a tombstone is recreated from scratch.
 func (r *Replicator) put(ctx context.Context, userID, docID, revID string, history []string, deleted bool, body []byte) (stored bool, err error) {
-	r.mu.Lock()
-	err = r.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+	write := func(ctx context.Context, tx bun.Tx) error {
 		var n int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM revs WHERE user_id = ? AND doc_id = ? AND rev_id = ?`, userID, docID, revID).Scan(&n); err != nil || n > 0 {
 			return err
@@ -130,12 +130,32 @@ func (r *Replicator) put(ctx context.Context, userID, docID, revID string, histo
 		}
 		stored = true
 		return nil
-	})
+	}
+	if tx, ok := db.Tx(ctx); ok { // Atomically holds the lock and notifies
+		err = write(ctx, tx)
+		return stored && err == nil, err
+	}
+	r.mu.Lock()
+	err = r.db.RunInTx(ctx, nil, write)
 	r.mu.Unlock()
 	if stored && err == nil {
 		r.notify(userID)
 	}
 	return stored && err == nil, err
+}
+
+// Atomically implements journal.Revisions. It takes the writer lock before the
+// transaction, like put, so the two can't wait for each other.
+func (r *Replicator) Atomically(ctx context.Context, userID string, fn func(ctx context.Context) error) error {
+	r.mu.Lock()
+	err := func() error {
+		defer r.mu.Unlock()
+		return r.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error { return fn(db.WithTx(ctx, tx)) })
+	}()
+	if err == nil {
+		r.notify(userID)
+	}
+	return err
 }
 
 // ingest projects a stored revision into the journal.
@@ -269,7 +289,7 @@ func (r *Replicator) notify(userID string) {
 // Current implements journal.Revisions: the live current revision as a
 // native document with _id and _rev, or nil when missing or deleted.
 func (r *Replicator) Current(ctx context.Context, userID, docID string) (map[string]any, error) {
-	cur, exists, err := r.current(ctx, r.db, userID, docID)
+	cur, exists, err := r.current(ctx, db.Conn(ctx, r.db), userID, docID)
 	if err != nil || !exists || cur.Deleted {
 		return nil, err
 	}
@@ -302,7 +322,7 @@ func (r *Replicator) Put(ctx context.Context, userID string, doc map[string]any)
 	var history []string
 	if parent != "" {
 		history = []string{parent}
-	} else if cur, exists, err := r.current(ctx, r.db, userID, docID); err != nil {
+	} else if cur, exists, err := r.current(ctx, db.Conn(ctx, r.db), userID, docID); err != nil {
 		return "", err
 	} else if exists && !cur.Deleted {
 		return "", ErrConflict

@@ -49,6 +49,10 @@ func (f *fakeRevisions) Current(_ context.Context, _, id string) (map[string]any
 	return f.docs[id], nil
 }
 
+func (f *fakeRevisions) Atomically(ctx context.Context, _ string, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
 func (f *fakeRevisions) Put(_ context.Context, _ string, doc map[string]any) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

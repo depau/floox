@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/depau/floox/internal/db"
 	"github.com/uptrace/bun"
 	"slices"
 	"sort"
@@ -89,24 +90,10 @@ func ossError(w http.ResponseWriter, status int, code string) {
 // PutObject stores object bytes for a user; it is also the path the book
 // upload flow uses for tablet files.
 func (s *Service) PutObject(ctx context.Context, userID, key, contentType string, raw []byte) error {
-	sum := md5.Sum(raw)
-	digest := hashBytes(raw)
-	if contentType == "" {
-		contentType = "application/octet-stream"
+	b, err := s.PutBlob(ctx, raw)
+	if err == nil {
+		err = s.AddObject(ctx, userID, key, contentType, b)
 	}
-	if _, err := s.Objects.Put(ctx, objectKey(userID, digest), bytes.NewReader(raw)); err != nil {
-		return err
-	}
-	_, err := s.DB.NewInsert().Model(&objectRow{
-		UserID: userID, NativeKey: key, SHA256: digest, MD5: hex.EncodeToString(sum[:]),
-		Bytes: int64(len(raw)), ContentType: contentType, UpdatedAt: nowMillis(),
-	}).On("CONFLICT (user_id, native_key) DO UPDATE").
-		Set("sha256 = EXCLUDED.sha256").
-		Set("md5 = EXCLUDED.md5").
-		Set("bytes = EXCLUDED.bytes").
-		Set("content_type = EXCLUDED.content_type").
-		Set("updated_at = EXCLUDED.updated_at").
-		Exec(ctx)
 	if err != nil {
 		return err
 	}
@@ -114,6 +101,40 @@ func (s *Service) PutObject(ctx context.Context, userID, key, contentType string
 		fn(ctx, userID, key)
 	}
 	return nil
+}
+
+// Blob is stored content that AddObject can put under a user's key.
+type Blob struct {
+	sha256, md5 string
+	bytes       int64
+}
+
+// PutBlob stores content nobody owns yet; the GC deletes it unless AddObject
+// follows.
+func (s *Service) PutBlob(ctx context.Context, raw []byte) (Blob, error) {
+	sum := md5.Sum(raw)
+	b := Blob{sha256: hashBytes(raw), md5: hex.EncodeToString(sum[:]), bytes: int64(len(raw))}
+	_, err := s.Objects.Put(ctx, objectKey("", b.sha256), bytes.NewReader(raw))
+	return b, err
+}
+
+// AddObject makes stored content a user's native object, in the transaction
+// ctx carries, if any.
+func (s *Service) AddObject(ctx context.Context, userID, key, contentType string, b Blob) error {
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	_, err := db.Conn(ctx, s.DB).NewInsert().Model(&objectRow{
+		UserID: userID, NativeKey: key, SHA256: b.sha256, MD5: b.md5,
+		Bytes: b.bytes, ContentType: contentType, UpdatedAt: nowMillis(),
+	}).On("CONFLICT (user_id, native_key) DO UPDATE").
+		Set("sha256 = EXCLUDED.sha256").
+		Set("md5 = EXCLUDED.md5").
+		Set("bytes = EXCLUDED.bytes").
+		Set("content_type = EXCLUDED.content_type").
+		Set("updated_at = EXCLUDED.updated_at").
+		Exec(ctx)
+	return err
 }
 
 func objectKey(userID, digest string) string { return "boox/" + digest }

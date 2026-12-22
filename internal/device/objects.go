@@ -9,17 +9,18 @@ import (
 	"unicode/utf8"
 
 	"github.com/depau/floox/internal/blob"
+	"github.com/depau/floox/internal/db"
 )
 
 // Object describes a user's current native object without exposing its blob key.
 type Object struct {
-	Key, Version string
-	UpdatedAt    int64
+	Key, Version     string
+	Bytes, UpdatedAt int64
 }
 
 // List returns objects under a native-key prefix, ordered by key.
 func (s *Service) List(ctx context.Context, userID, prefix string) ([]Object, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT native_key, sha256, updated_at FROM objects WHERE user_id = ? AND substr(native_key, 1, ?) = ? ORDER BY native_key`, userID, utf8.RuneCountInString(prefix), prefix)
+	rows, err := db.Conn(ctx, s.DB).QueryContext(ctx, `SELECT native_key, sha256, bytes, updated_at FROM objects WHERE user_id = ? AND substr(native_key, 1, ?) = ? ORDER BY native_key`, userID, utf8.RuneCountInString(prefix), prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -27,12 +28,26 @@ func (s *Service) List(ctx context.Context, userID, prefix string) ([]Object, er
 	var out []Object
 	for rows.Next() {
 		var o Object
-		if err := rows.Scan(&o.Key, &o.Version, &o.UpdatedAt); err != nil {
+		if err := rows.Scan(&o.Key, &o.Version, &o.Bytes, &o.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, o)
 	}
 	return out, rows.Err()
+}
+
+// CopyObjects gives the user to every object the user from has under a
+// native-key prefix, with toPrefix in its place, and returns how many. Both
+// share the stored content. It runs in the transaction ctx carries, if any.
+func (s *Service) CopyObjects(ctx context.Context, from, prefix, to, toPrefix string) (int64, error) {
+	n := utf8.RuneCountInString(prefix)
+	res, err := db.Conn(ctx, s.DB).ExecContext(ctx, `INSERT INTO objects (user_id, native_key, sha256, md5, bytes, content_type, updated_at)
+		SELECT ?, ? || substr(native_key, ?), sha256, md5, bytes, content_type, updated_at FROM objects WHERE user_id = ? AND substr(native_key, 1, ?) = ?`,
+		to, toPrefix, n+1, from, n, prefix)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // Open reads a native object owned by userID.
