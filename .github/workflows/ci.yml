@@ -359,4 +359,9 @@ jobs:
           helm dependency build deploy/helm/floox
           helm package deploy/helm/floox --version "$CHART_VERSION" --app-version "$APP_VERSION"
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
-          helm push "floox-$CHART_VERSION.tgz" oci://ghcr.io/depau/charts
+          # ghcr.io sometimes can't find what it was just sent.
+          for wait in 10 30 0; do
+            helm push "floox-$CHART_VERSION.tgz" oci://ghcr.io/depau/charts && exit 0
+            sleep "$wait"
+          done
+          exit 1
