@@ -1,11 +1,13 @@
 package books
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/url"
@@ -104,6 +106,8 @@ type bookView struct {
 	Highlights, Bookmarks         []mark
 	HighlightCount, BookmarkCount int
 	HighlightPager, BookmarkPager web.Pager
+	People                        []web.Person
+	SentBy                        string
 }
 
 const markPage = 50
@@ -115,7 +119,15 @@ func (s *Service) book(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	v := bookView{Book: b, Notice: map[string]string{"moved": "Moved.", "unavailable": ErrUnavailable.Error()}[r.URL.Query().Get("notice")]}
+	notice := r.URL.Query().Get("notice")
+	v := bookView{Book: b, Notice: cmp.Or(sendNotices[notice], map[string]string{"moved": "Moved.", "unavailable": ErrUnavailable.Error()}[notice])}
+	if v.People, err = web.People(ctx, s.db, user); err == nil {
+		v.SentBy, err = web.SentBy(ctx, s.db, user, b.ID)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if v.Shelves, err = s.Shelves(ctx, user); err != nil {
 		s.fail(w, r, err)
 		return
@@ -297,6 +309,17 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) {
 	case "remove":
 		err = s.Remove(ctx, user, id)
 		target = "/library?notice=removed"
+	case "send":
+		// A slow source can outlast the browser's patience: the book is sent anyway.
+		err = s.Send(context.WithoutCancel(ctx), user, r.PostForm.Get("to"), id)
+		if errors.Is(err, sql.ErrNoRows) {
+			break
+		}
+		notice := sendNotice(err)
+		if notice == "failed" || notice == "source" {
+			slog.Warn("sending a book failed", "error", err)
+		}
+		target, err = "/library/"+url.PathEscape(id)+"?notice="+notice, nil
 	default:
 		http.Error(w, "Unknown action.", 400)
 		return
