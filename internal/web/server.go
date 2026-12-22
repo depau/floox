@@ -11,6 +11,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"slices"
+	"time"
 )
 
 type Server struct {
@@ -26,6 +27,10 @@ type Server struct {
 	settings []Setting
 	landing  string
 	handler  http.Handler
+
+	// Shares, set by the device service, lists the account's live share links;
+	// their Stop sharing buttons post the link ID to /settings/account/shares.
+	Shares func(ctx context.Context, userID string, loc *time.Location) ([]Share, error)
 }
 
 func New(ctx context.Context, cfg config.Config, database *bun.DB, sealer *config.Sealer) (*Server, error) {

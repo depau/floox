@@ -33,6 +33,7 @@ type Backup struct {
 // browser UI; a request that owns none falls through to 404.
 func (s *Service) Register(srv *web.Server) {
 	s.server = srv
+	srv.Shares = s.shares
 	srv.RegisterSetting(web.Setting{Label: "Devices", URL: "/settings/devices", Order: 10})
 	srv.Register(web.RailItem{},
 		web.Route{Pattern: "/api/", Handler: http.HandlerFunc(s.route)},
@@ -45,6 +46,8 @@ func (s *Service) Register(srv *web.Server) {
 		web.Route{Pattern: "GET /settings/devices/pair/tablet", Handler: srv.Require(http.HandlerFunc(s.pairOnTablet))},
 		web.Route{Pattern: "GET /settings/devices/pair/usb", Handler: srv.Require(http.HandlerFunc(s.usbPage))},
 		web.Route{Pattern: "GET /p/{code}", Handler: http.HandlerFunc(s.pairLink)},
+		web.Route{Pattern: "GET /s/{token}", Handler: http.HandlerFunc(s.sharedFile)},
+		web.Route{Pattern: "POST /settings/account/shares", Handler: srv.Require(http.HandlerFunc(s.stopSharing))},
 	)
 }
 

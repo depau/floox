@@ -16,6 +16,7 @@ var uidColumns = map[string][]string{
 	"objects":        {"native_key"},
 	"external_books": {"doc_id", "oss_key"},
 	"extras_assets":  {"oss_key"},
+	"share_links":    {"native_key"},
 	"reading_events": {"doc_id"},
 }
 

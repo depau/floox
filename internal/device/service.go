@@ -353,10 +353,10 @@ func (s *Service) account(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		switch {
-		case errors.Is(err, errNoteVersion), errors.Is(err, errInvalidChannels):
+		case errors.Is(err, errNoteVersion), errors.Is(err, errInvalidChannels), errors.Is(err, errInvalidShare):
 			reply(w, 400, map[string]any{"code": -1, "result_code": -1, "error": err.Error()})
-		case errors.Is(err, errSnapshotMissing):
-			reply(w, 404, map[string]any{"code": -1, "result_code": -1, "error": "note tree snapshot not stored"})
+		case errors.Is(err, errSnapshotMissing), errors.Is(err, errShareMissing):
+			reply(w, 404, map[string]any{"code": -1, "result_code": -1, "error": err.Error()})
 		case errors.Is(err, errUnsupported):
 			reply(w, 501, map[string]any{"code": -1, "result_code": -1, "error": "unsupported native service"})
 		default:
@@ -409,6 +409,8 @@ func (s *Service) accountEndpoint(r *http.Request, p, uid string, d Device, used
 			return nil, errSnapshotMissing
 		}
 		return map[string]any{}, nil
+	case r.Method == http.MethodPost && p == "/url":
+		return s.share(r, d.UserID, uid)
 	case r.Method == http.MethodPost && p == "/users/updateSyncChannels":
 		raw, readErr := io.ReadAll(io.LimitReader(r.Body, 65537))
 		if readErr != nil || len(raw) > 65536 {

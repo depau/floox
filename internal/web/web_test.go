@@ -325,6 +325,23 @@ func TestUsersDexEmailChange(t *testing.T) {
 	}
 }
 
+func TestAccountShares(t *testing.T) {
+	s, cookie, _ := testServer(t, false)
+	s.Mux.Handle("GET /settings/account", s.Require(http.HandlerFunc(s.account)))
+	var shares []Share
+	s.Shares = func(context.Context, string, *time.Location) ([]Share, error) { return shares, nil }
+	if w := request(s, "GET", "/settings/account", nil, cookie); w.Code != 200 || strings.Contains(w.Body.String(), "Shared files") {
+		t.Fatalf("no shares: %d", w.Code)
+	}
+	shares = []Share{{ID: "link-id", Name: "plan.pdf", Expires: "3 Jan, 10:00"}}
+	body := request(s, "GET", "/settings/account", nil, cookie).Body.String()
+	for _, want := range []string{"plan.pdf", "Expires 3 Jan, 10:00", `value="link-id"`, `data-confirm="Stop sharing plan.pdf?`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("account page lacks %q", want)
+		}
+	}
+}
+
 func TestAccountDelete(t *testing.T) {
 	s, cookie, csrf := testServer(t, true)
 	fixture := newDexFixture(t)

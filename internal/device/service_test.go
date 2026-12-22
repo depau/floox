@@ -396,7 +396,7 @@ func getSTS(t *testing.T, s *Service, profile map[string]any) ossCredentials {
 
 func signed(t *testing.T, s *Service, c ossCredentials, uid, method, key string, raw []byte, bad bool) *httptest.ResponseRecorder {
 	t.Helper()
-	r := httptest.NewRequest(method, "/"+key, bytes.NewReader(raw))
+	r := httptest.NewRequest(method, (&url.URL{Path: "/" + key}).EscapedPath(), bytes.NewReader(raw))
 	r.Header.Set("Date", time.Now().UTC().Format(http.TimeFormat))
 	r.Header.Set("X-Oss-Security-Token", c.Security)
 	if method == "PUT" {

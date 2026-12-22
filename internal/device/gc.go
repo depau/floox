@@ -9,12 +9,16 @@ import (
 // committed (PutObject writes the blob first), so nothing younger is swept.
 const GCGrace = time.Hour
 
-// GCSweep deletes "boox/<sha256>" blobs no objects row references any more
+// GCSweep ends expired shares, then deletes "boox/<sha256>" blobs no objects
+// or share_links row references any more
 // and "replicator/<user>/<digest>" attachment blobs no stored revision of
 // that user references any more, across all users, and returns how many it
 // deleted. Older-than-grace only: blob writes happen before their rows, so
 // a fresh blob may be unreferenced for a moment.
 func (s *Service) GCSweep(ctx context.Context) (int, error) {
+	if err := s.sweepShares(ctx); err != nil {
+		return 0, err
+	}
 	deleted := 0
 	if s.AttachmentGC != nil {
 		n, err := s.AttachmentGC(ctx, GCGrace)
@@ -33,12 +37,11 @@ func (s *Service) GCSweep(ctx context.Context) (int, error) {
 		digest := key[5:]
 		// ponytail: check-then-delete races an upload of the same bytes;
 		// refcount blobs if a sweep ever runs under sustained load.
-		exists, err := s.DB.NewSelect().Table("objects").Where("sha256 = ?", digest).Limit(1).Exists(ctx)
-		if err != nil {
-			return err
-		}
-		if exists {
-			return nil
+		for _, table := range []string{"objects", "share_links"} {
+			exists, err := s.DB.NewSelect().Table(table).Where("sha256 = ?", digest).Limit(1).Exists(ctx)
+			if err != nil || exists {
+				return err
+			}
 		}
 		if err := s.Objects.Delete(ctx, key); err != nil {
 			return err

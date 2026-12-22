@@ -16,10 +16,14 @@ type accountData struct {
 	Dex, LastAdmin bool
 	Error          string
 	Apps           []App
+	Shares         []Share
 }
 
 // App is an MCP client holding live tokens for the account.
 type App struct{ ID, Name string }
+
+// Share is a live public link to a file shared from a tablet.
+type Share struct{ ID, Name, Expires string }
 
 // AuthorisedApps, when set by the MCP server, lists the account's apps;
 // their Revoke buttons post the app ID to /settings/account/apps.
@@ -35,6 +39,12 @@ func (s *Server) accountPage(w http.ResponseWriter, r *http.Request, status int,
 	}
 	if AuthorisedApps != nil {
 		if data.Apps, err = AuthorisedApps(r.Context(), UserFrom(r.Context()).ID); err != nil {
+			http.Error(w, "Could not load account.", 500)
+			return
+		}
+	}
+	if s.Shares != nil {
+		if data.Shares, err = s.Shares(r.Context(), UserFrom(r.Context()).ID, Location(r)); err != nil {
 			http.Error(w, "Could not load account.", 500)
 			return
 		}
