@@ -107,8 +107,8 @@ func run(args []string) error {
 		defer store.Register(webServer, bookService, journalLoop, deviceService, sealer).Close()
 		extrasService := extras.Register(webServer, deviceService, blobs, sealer, journalLoop)
 		go func() {
-			if err := extrasService.SyncServerKey(ctx); err != nil {
-				slog.Error("sending the Google Translate key to tablets failed", "error", err)
+			if err := extrasService.SyncTranslate(ctx); err != nil {
+				slog.Error("updating the tablets' translation engines failed", "error", err)
 			}
 		}()
 		ai.Register(webServer, deviceService)

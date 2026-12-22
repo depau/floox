@@ -83,7 +83,7 @@ func translateDoc(userID, key string, active bool, secret string) (string, map[s
 	content, _ := json.Marshal(map[string]string{"AppId": "", "SecretKey": secret})
 	return id, map[string]any{"uniqueId": id, "msgType": 4, "msgStatus": 0, "type": 4,
 		"configType": "translate", "key": key, "configStatus": status, "active": status,
-		"content": string(content), "createdAt": now()}
+		"content": encodeConfig(string(content)), "createdAt": now()}
 }
 
 var errNoSync = errors.New("extras: sync is not configured")
@@ -94,8 +94,9 @@ func (s *Service) googleOn(p prefs) bool {
 	return p.TranslateGoogle || s.googleKey != "" && !p.GoogleOff
 }
 
-// publishTranslate publishes both engine docs from the user's settings. Bing
-// needs no key: the firmware sends its own built-in key (ksync BingService).
+// publishTranslate publishes the engine docs from the user's settings that
+// tablets don't have like that yet. Bing needs no key: the firmware sends its
+// own built-in key (ksync BingService).
 func (s *Service) publishTranslate(ctx context.Context, p prefs) error {
 	if s.publish == nil {
 		return errNoSync
@@ -116,7 +117,11 @@ func (s *Service) publishTranslate(ctx context.Context, p prefs) error {
 		on           bool
 	}{{"bing", "", p.TranslateBing}, {"google", key, key != ""}} {
 		id, body := translateDoc(p.ID, engine.name, engine.on, engine.secret)
-		if _, err := s.publish(ctx, p.ID, id, body, "MESSAGE"); err != nil {
+		same, err := s.published(ctx, p.ID, id, body)
+		if err == nil && !same {
+			_, err = s.publish(ctx, p.ID, id, body, "MESSAGE")
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -124,46 +129,35 @@ func (s *Service) publishTranslate(ctx context.Context, p prefs) error {
 	return err
 }
 
+// published reports whether the user's engine doc already says what body does.
+func (s *Service) published(ctx context.Context, userID, id string, body map[string]any) (bool, error) {
+	var raw string
+	err := s.db.NewRaw("SELECT body FROM docs WHERE user_id = ? AND doc_id = ? AND NOT deleted", userID, id).Scan(ctx, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	var got struct {
+		Content      string
+		ConfigStatus int
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(raw), &got)
+	}
+	return got.Content == body["content"] && got.ConfigStatus == body["configStatus"], err
+}
+
+// ensureTranslate brings the user's engine docs up to date.
 func (s *Service) ensureTranslate(ctx context.Context, userID string) error {
 	p, err := s.prefs(ctx, userID)
 	if err != nil || s.publish == nil {
 		return err
 	}
-	if p.TranslateSynced {
-		changed, err := s.serverKeyChanged(ctx, p)
-		if err != nil || !changed {
-			return err
-		}
-	}
 	return s.publishTranslate(ctx, p)
 }
 
-// serverKeyChanged reports whether the tablets of a user who relies on the
-// server's Google key still have another one: it changes with the environment.
-func (s *Service) serverKeyChanged(ctx context.Context, p prefs) (bool, error) {
-	if p.GoogleKeyEnc != "" {
-		return false, nil
-	}
-	key := ""
-	if s.googleOn(p) {
-		key = s.googleKey
-	}
-	id, want := translateDoc(p.ID, "google", key != "", key)
-	var raw string
-	err := s.db.NewRaw("SELECT body FROM docs WHERE user_id = ? AND doc_id = ?", p.ID, id).Scan(ctx, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return key != "", nil
-	}
-	var got struct{ Content string }
-	if err == nil {
-		err = json.Unmarshal([]byte(raw), &got)
-	}
-	return got.Content != want["content"], err
-}
-
-// SyncServerKey sends a new, changed or removed server key to the tablets that
-// already have their engines; others get it with them.
-func (s *Service) SyncServerKey(ctx context.Context) error {
+// SyncTranslate updates the engines of the tablets that already have them, after
+// the server's key changed; others get them at their first quota check.
+func (s *Service) SyncTranslate(ctx context.Context) error {
 	var ids []string
 	if err := s.db.NewSelect().Table("users").Column("id").Where("translate_synced").Scan(ctx, &ids); err != nil {
 		return err

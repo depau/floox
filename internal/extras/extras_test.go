@@ -4,7 +4,10 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/md5"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
@@ -83,7 +86,9 @@ func setup(t *testing.T) *harness {
 			t.Errorf("scopes = %v", scopes)
 		}
 		h.sent = append(h.sent, published{userID, docID, body})
-		return "1-a", nil
+		raw, _ := json.Marshal(body)
+		_, err := db.NewRaw(`INSERT INTO docs VALUES (?, ?, '', '', '', FALSE, '', '', '', '', '', ?, 1) ON CONFLICT (user_id, doc_id) DO UPDATE SET body = excluded.body`, userID, docID, string(raw)).Exec(ctx)
+		return "1-a", err
 	}
 	h.handler = web.Gzip(srv.Sessions(srv.Mux))
 	return h
@@ -195,6 +200,39 @@ func TestUserPowers(t *testing.T) {
 	}
 }
 
+// decodeConfig reads a cloud config the way tablets do.
+func decodeConfig(t *testing.T, s string) string {
+	t.Helper()
+	raw, err := hex.DecodeString(s)
+	if err != nil || len(raw)%36 != 4 {
+		t.Fatalf("%d bytes: %v", len(raw), err)
+	}
+	blocks := map[uint32][]byte{}
+	for b := raw[4:]; len(b) > 0; b = b[36:] {
+		blocks[binary.LittleEndian.Uint32(b)] = b[4:36]
+	}
+	var data []byte
+	for i := range len(blocks) {
+		data = append(data, blocks[uint32(i)]...)
+	}
+	text := data[48 : len(data)-int(binary.LittleEndian.Uint32(raw))]
+	block, err := aes.NewCipher(data[:32])
+	if err != nil {
+		t.Fatal(err)
+	}
+	cipher.NewCBCDecrypter(block, data[32:48]).CryptBlocks(text, text)
+	return string(text)
+}
+
+func TestEncodeConfig(t *testing.T) {
+	for n := range 70 {
+		content := `{"SecretKey":"` + strings.Repeat("k", n) + `"}`
+		if got := decodeConfig(t, encodeConfig(content)); strings.TrimRight(got, " ") != content {
+			t.Fatalf("%d: %q", n, got)
+		}
+	}
+}
+
 func TestTranslateDocShape(t *testing.T) {
 	id, body := translateDoc("alice", "google", true, "k3y")
 	_, again := translateDoc("alice", "google", false, "")
@@ -202,7 +240,7 @@ func TestTranslateDocShape(t *testing.T) {
 	if again["uniqueId"] != id || other == id {
 		t.Fatal("doc ids must be stable per user and engine")
 	}
-	want := map[string]any{"uniqueId": id, "msgType": 4, "msgStatus": 0, "type": 4, "configType": "translate", "key": "google", "configStatus": 1, "active": 1, "content": `{"AppId":"","SecretKey":"k3y"}`}
+	want := map[string]any{"uniqueId": id, "msgType": 4, "msgStatus": 0, "type": 4, "configType": "translate", "key": "google", "configStatus": 1, "active": 1, "content": encodeConfig(`{"AppId":"","SecretKey":"k3y"}`)}
 	for k, v := range want {
 		if body[k] != v {
 			t.Errorf("%s = %v, want %v", k, body[k], v)
@@ -231,7 +269,7 @@ func TestDictionarySettings(t *testing.T) {
 	if p.TranslateBing || !p.TranslateGoogle || !p.OnyxDictionary || p.GoogleKeyEnc == "" || strings.Contains(p.GoogleKeyEnc, "secret-google-key") {
 		t.Fatalf("prefs %+v", p)
 	}
-	if len(h.sent) != 2 || h.sent[0].body["configStatus"] != 0 || h.sent[1].body["content"] != `{"AppId":"","SecretKey":"secret-google-key"}` || h.sent[1].user != "alice" {
+	if len(h.sent) != 2 || h.sent[0].body["configStatus"] != 0 || h.sent[1].body["content"] != encodeConfig(`{"AppId":"","SecretKey":"secret-google-key"}`) || h.sent[1].user != "alice" {
 		t.Fatalf("published %+v", h.sent)
 	}
 	if b, _ := h.s.prefs(context.Background(), "bob"); !b.TranslateBing || b.TranslateGoogle || b.OnyxDictionary {
@@ -243,12 +281,6 @@ func TestServerGoogleKey(t *testing.T) {
 	h := setup(t)
 	ctx := t.Context()
 	h.s.googleKey = "server-key"
-	h.s.publish = func(ctx context.Context, userID, docID string, body map[string]any, _ ...string) (string, error) {
-		h.sent = append(h.sent, published{userID, docID, body})
-		raw, _ := json.Marshal(body)
-		_, err := h.s.db.NewRaw(`INSERT INTO docs VALUES (?, ?, '', '', '', FALSE, '', '', '', '', '', ?, 1) ON CONFLICT (user_id, doc_id) DO UPDATE SET body = excluded.body`, userID, docID, string(raw)).Exec(ctx)
-		return "1-a", err
-	}
 	// sent returns the Google key published since the last call, "-" for none.
 	sent := func() string {
 		key := "-"
@@ -260,7 +292,7 @@ func TestServerGoogleKey(t *testing.T) {
 		h.sent = nil
 		return key
 	}
-	content := func(key string) string { return `{"AppId":"","SecretKey":"` + key + `"}` }
+	content := func(key string) string { return encodeConfig(`{"AppId":"","SecretKey":"` + key + `"}`) }
 	check := func(want string) {
 		t.Helper()
 		if err := h.s.ensureTranslate(ctx, "alice"); err != nil {
@@ -290,7 +322,7 @@ func TestServerGoogleKey(t *testing.T) {
 	}
 	check("-")
 	h.s.googleKey = "rotated"
-	if err := h.s.SyncServerKey(ctx); err != nil {
+	if err := h.s.SyncTranslate(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := sent(); got != content("rotated") {
