@@ -17,6 +17,7 @@ import (
 
 	"github.com/depau/floox/internal/device"
 	"github.com/depau/floox/internal/journal"
+	"github.com/depau/floox/internal/thumb"
 	"github.com/depau/floox/internal/web"
 )
 
@@ -370,25 +371,17 @@ func (s *Service) coverImage(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		err = s.cover(ctx, user, &b)
 	}
-	if err == nil && (b.coverKey == "" || s.device == nil) {
+	if err == nil && (b.coverVersion == "" || s.device == nil) {
 		err = sql.ErrNoRows
 	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if s.redirectDownloads(w, r, b.coverKey, b.coverType, "") {
-		return
-	}
-	body, err := s.device.Open(ctx, user, b.coverKey)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	defer body.Close()
-	w.Header().Set("Content-Type", b.coverType)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	io.Copy(w, body)
+	thumb.Serve(w, r, s.server.Config.DataDir, thumb.Image{UserID: user, Version: b.coverVersion, ContentType: b.coverType,
+		Open: func(ctx context.Context) (io.ReadCloser, error) {
+			return s.device.OpenVersion(ctx, user, b.coverVersion)
+		}})
 }
 
 func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {

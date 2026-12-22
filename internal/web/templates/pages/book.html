@@ -2,7 +2,7 @@
 <header class="page-header">{{template "heading" .}}</header>
 {{if $d.Notice}}<div class="flash" role="status">{{$d.Notice}}</div>{{end}}
 <div class="page book-layout">
-<div class="book-cover">{{if $d.CoverURL}}<img class="cover" src="{{$d.CoverURL}}" alt="Cover: {{$d.Title}}">{{else}}{{template "cover" $d.Cover}}{{end}}</div>
+<div class="book-cover">{{if $d.CoverURL}}<img class="cover" src="{{$d.CoverURL}}&amp;size=large" alt="Cover: {{$d.Title}}">{{else}}{{template "cover" $d.Cover}}{{end}}</div>
 <div class="stack book-head"><p class="book-title">{{$d.Title}}</p>{{if $d.Author}}<p class="book-author">{{$d.Author}}</p>{{end}}
 <div class="actions">{{if $d.Format}}<span class="tag">{{$d.Format}}</span>{{end}}<span class="tag">{{$d.SizeLabel}}</span>{{if $d.ShelfName}}<span class="tag">Shelf: {{$d.ShelfName}}</span>{{end}}</div></div>
 <section class="field book-reading"><h2 class="section-label">Reading progress</h2><p class="actions"><span class="stat-value stat-value-lg">{{$d.Percent}}%</span><strong class="tag tag-solid">{{$d.Status}}</strong></p><div class="book-progress"><progress class="progress" value="{{$d.Percent}}" max="100" aria-label="Reading progress">{{$d.Percent}}%</progress><span class="meta">{{$d.Percent}}%</span></div>

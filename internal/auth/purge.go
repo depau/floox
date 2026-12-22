@@ -21,7 +21,7 @@ func LastAdmin(ctx context.Context, db bun.IDB, u *User) (bool, error) {
 }
 
 // Purge deletes the account with every row it owns, its replicator
-// attachments and rendered pages, and its dex password entry when dex is
+// attachments, rendered pages and previews, and its dex password entry when dex is
 // set. Content-addressed "boox/<sha256>" blobs may be shared with other
 // accounts: dropping the account's objects rows leaves them to the device GC.
 func Purge(ctx context.Context, db *bun.DB, blobs blob.Store, dataDir string, dex *Dex, u *User) error {
@@ -48,5 +48,6 @@ func Purge(ctx context.Context, db *bun.DB, blobs blob.Store, dataDir string, de
 	err = blobs.List(ctx, "replicator/"+u.ID+"/", func(key string, _ int64, _ time.Time) error {
 		return blobs.Delete(ctx, key)
 	})
-	return errors.Join(err, os.RemoveAll(filepath.Join(dataDir, "cache", "pages", u.ID)))
+	return errors.Join(err, os.RemoveAll(filepath.Join(dataDir, "cache", "pages", u.ID)),
+		os.RemoveAll(filepath.Join(dataDir, "cache", "thumbs", u.ID)))
 }

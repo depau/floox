@@ -55,7 +55,7 @@ func setup(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &web.Server{DB: db, Config: config.Config{PublicURL: "https://floox.test"}, Mux: http.NewServeMux()}
+	srv := &web.Server{DB: db, Config: config.Config{PublicURL: "https://floox.test", DataDir: dir}, Mux: http.NewServeMux()}
 	h := &harness{}
 	ctx := context.Background()
 	for i, id := range users {
@@ -810,5 +810,47 @@ func TestManual(t *testing.T) {
 		if !strings.Contains(text, template.HTMLEscapeString(a.Title)) {
 			t.Errorf("EPUB lacks %q", a.Title)
 		}
+	}
+}
+
+func TestAssetPreviews(t *testing.T) {
+	h := setup(t)
+	raw := pngBytes(t, 1404, 1872)
+	if w := h.upload("/settings/screensavers", 0, "file", "Ridge.png", raw, map[string]string{"action": "upload"}, ""); w.Code != 303 {
+		t.Fatalf("upload: %d", w.Code)
+	}
+	var a asset
+	if err := h.s.db.NewSelect().Model(&a).Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	original := "/settings/assets/" + a.ID + "?v=" + a.MD5
+	page := h.do("GET", "/settings/screensavers?preview="+a.ID, nil, "", 0, "").Body.String()
+	for _, want := range []string{`src="` + original + `&amp;size=small"`, `srcset="` + original + `&amp;size=large 2x"`, `src="` + original + `"`} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("page misses %s", want)
+		}
+	}
+	for size, width := range map[string]int{"": 1404, "&size=small": 304, "&size=large": 608} {
+		w := h.do("GET", original+size, nil, "", 0, "")
+		cfg, _, err := image.DecodeConfig(w.Body)
+		if w.Code != 200 || cfg.Width != width || w.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" || w.Header().Get("ETag") == "" {
+			t.Fatalf("%q: %d %dpx %v, %v", size, w.Code, cfg.Width, w.Header(), err)
+		}
+		if w := h.do("GET", original+size, nil, "", 1, ""); w.Code != 404 {
+			t.Fatalf("bob %q: %d", size, w.Code)
+		}
+	}
+	if w := h.do("GET", "/settings/assets/"+a.ID, nil, "", 0, ""); w.Code != 200 || w.Header().Get("Cache-Control") != "private, no-cache" {
+		t.Fatalf("no version: %d %q", w.Code, w.Header().Get("Cache-Control"))
+	}
+	kept := filepath.Join(h.s.server.Config.DataDir, "cache", "thumbs", "alice", "*.jpg")
+	if files, _ := filepath.Glob(kept); len(files) != 2 {
+		t.Fatalf("kept previews %v", files)
+	}
+	if w := h.form("/settings/screensavers", 0, url.Values{"action": {"delete"}, "id": {a.ID}}); w.Code != 303 {
+		t.Fatalf("delete: %d", w.Code)
+	}
+	if files, _ := filepath.Glob(kept); len(files) != 0 {
+		t.Fatalf("previews left after the delete: %v", files)
 	}
 }

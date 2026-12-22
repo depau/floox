@@ -102,6 +102,9 @@ func TestPurge(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(dir, "cache", "pages", u.ID, "notebook"), 0o755); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.MkdirAll(filepath.Join(dir, "cache", "thumbs", u.ID), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	gone, kept := users[0], users[1]
 
@@ -126,8 +129,9 @@ func TestPurge(t *testing.T) {
 	for _, u := range users {
 		_, blobErr := blobs.Stat(ctx, "replicator/"+u.ID+"/attachment")
 		_, cacheErr := os.Stat(filepath.Join(dir, "cache", "pages", u.ID))
-		if want := u == kept; (blobErr == nil) != want || (cacheErr == nil) != want {
-			t.Errorf("%s: attachment %v, cache %v", u.Email, blobErr, cacheErr)
+		_, thumbErr := os.Stat(filepath.Join(dir, "cache", "thumbs", u.ID))
+		if want := u == kept; (blobErr == nil) != want || (cacheErr == nil) != want || (thumbErr == nil) != want {
+			t.Errorf("%s: attachment %v, cache %v, previews %v", u.Email, blobErr, cacheErr, thumbErr)
 		}
 	}
 }

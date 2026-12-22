@@ -51,6 +51,12 @@ func (s *Service) Open(ctx context.Context, userID, key string) (io.ReadCloser, 
 	return s.Objects.Open(ctx, objectKey(userID, digest))
 }
 
+// OpenVersion reads content by the digest of an objects row the caller has
+// already checked belongs to the user.
+func (s *Service) OpenVersion(ctx context.Context, userID, digest string) (io.ReadCloser, error) {
+	return s.Objects.Open(ctx, objectKey(userID, digest))
+}
+
 // Delete removes a user's native object; deleting a missing key is not an error.
 func (s *Service) Delete(ctx context.Context, userID, key string) error {
 	_, err := s.DB.NewDelete().Model((*objectRow)(nil)).Where("user_id = ? AND native_key = ?", userID, key).Exec(ctx)

@@ -11,6 +11,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -80,7 +82,7 @@ func setup(t *testing.T) *harness {
 		devices: &device.Service{DB: db, Objects: blob.NewLocal(filepath.Join(t.TempDir(), "blobs"))},
 		journal: journal.New(db)}
 	h.journal.UseRevisions(h.revs)
-	srv := &web.Server{DB: db, Config: config.Config{PublicURL: "https://floox.test"}, Mux: http.NewServeMux()}
+	srv := &web.Server{DB: db, Config: config.Config{PublicURL: "https://floox.test", DataDir: t.TempDir()}, Mux: http.NewServeMux()}
 	for i, name := range []string{"alice", "bob"} {
 		user, err := auth.AddUser(context.Background(), db, name+"@floox.test", name, false)
 		if err != nil {
@@ -328,7 +330,10 @@ func TestUploadReadsEPUBMetadata(t *testing.T) {
 		t.Fatal("library page does not show the title")
 	}
 	// Non-EPUB and broken files keep the filename behaviour.
-	for _, bad := range []struct{ name string; raw []byte }{
+	for _, bad := range []struct {
+		name string
+		raw  []byte
+	}{
 		{"notes.txt", epub(300, 't')},
 		{"broken.epub", epub(300, 'b')},
 	} {
@@ -524,5 +529,75 @@ func TestAnnotationsMarkdown(t *testing.T) {
 	}
 	if got := h.get(1, "/library/w1/annotations.md"); got.Code != 404 {
 		t.Fatalf("bob: %d", got.Code)
+	}
+}
+
+func TestCoverPreviews(t *testing.T) {
+	h := setup(t)
+	// Previews come from the server even when downloads redirect.
+	h.devices.Objects = presigning{h.devices.Objects}
+	h.books.server.Config.S3DownloadsRedirect = true
+	id := "0123456789abcdef0123456789abcdef"
+	h.ingest(id, map[string]any{"modeType": 4, "title": "Walden", "name": "Walden.epub", "type": "epub", "status": 0})
+	put := func(raw []byte) string {
+		t.Helper()
+		if err := h.devices.PutObject(context.Background(), "alice", uidA+"/reader/"+id+"/thumbnail/a.png", "image/png", raw); err != nil {
+			t.Fatal(err)
+		}
+		l, err := h.books.List(context.Background(), "alice", Filter{})
+		if err != nil || len(l.Books) != 1 || l.Books[0].CoverURL == "" {
+			t.Fatalf("listing %+v, %v", l.Books, err)
+		}
+		return l.Books[0].CoverURL
+	}
+	cover := func(shade uint8) []byte {
+		img := image.NewGray(image.Rect(0, 0, 384, 512))
+		img.Pix[0] = shade
+		var out bytes.Buffer
+		if err := png.Encode(&out, img); err != nil {
+			t.Fatal(err)
+		}
+		return out.Bytes()
+	}
+	const long, short = "private, max-age=31536000, immutable", "private, no-cache"
+
+	first := put(cover(1))
+	if page := h.get(0, "/library/"+id); !strings.Contains(page.Body.String(), first+"&amp;size=large") {
+		t.Fatalf("book page misses %s", first)
+	}
+	for _, c := range []struct {
+		target, cache string
+		width         int
+	}{{first, long, 304}, {first + "&size=large", long, 384}, {"/library/" + id + "/cover", short, 304}, {"/library/" + id + "/cover?v=0", short, 304}} {
+		w := h.get(0, c.target)
+		cfg, format, err := image.DecodeConfig(w.Body)
+		if w.Code != 200 || w.Header().Get("Content-Type") != "image/jpeg" || format != "jpeg" || cfg.Width != c.width || w.Header().Get("Cache-Control") != c.cache {
+			t.Fatalf("%s: %d %s %dpx %q, %v", c.target, w.Code, format, cfg.Width, w.Header().Get("Cache-Control"), err)
+		}
+		r := httptest.NewRequest("GET", c.target, nil)
+		r.Header.Set("If-None-Match", w.Header().Get("ETag"))
+		if again := h.do(0, r); again.Code != 304 || again.Body.Len() != 0 {
+			t.Fatalf("%s revalidated: %d", c.target, again.Code)
+		}
+		if bob := h.get(1, c.target); bob.Code != 404 || strings.Contains(bob.Header().Get("Cache-Control"), "max-age") {
+			t.Fatalf("bob: %d %q", bob.Code, bob.Header().Get("Cache-Control"))
+		}
+	}
+	if kept, _ := filepath.Glob(filepath.Join(h.books.server.Config.DataDir, "cache", "thumbs", "alice", "*.jpg")); len(kept) != 2 {
+		t.Fatalf("kept previews %v", kept)
+	}
+
+	second := put(cover(200))
+	if second == first {
+		t.Fatal("a new cover kept its URL")
+	}
+	if w := h.get(0, first); w.Code != 200 || w.Header().Get("Cache-Control") != short {
+		t.Fatalf("stale URL: %d %q", w.Code, w.Header().Get("Cache-Control"))
+	}
+
+	broken := []byte("\x89PNG\r\n\x1a\nnot really")
+	w := h.get(0, put(broken))
+	if w.Code != 200 || !bytes.Equal(w.Body.Bytes(), broken) || w.Header().Get("Content-Type") != "image/png" || w.Header().Get("Cache-Control") != "private, max-age=300" || w.Header().Get("ETag") != "" {
+		t.Fatalf("broken cover: %d %v", w.Code, w.Header())
 	}
 }

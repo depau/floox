@@ -24,7 +24,7 @@ type Book struct {
 	Percent                                                 int
 	AddedAt, LastAccess                                     int64
 	body                                                    map[string]any
-	key, coverKey, coverType                                string
+	key, coverVersion, coverType                            string
 }
 
 func (b Book) live() bool       { s := text(b.body, "status"); return s == "" || s == "0" }
@@ -339,14 +339,14 @@ func (s *Service) cover(ctx context.Context, userID string, b *Book) error {
 	if err != nil {
 		return err
 	}
-	err = s.db.QueryRowContext(ctx, `SELECT native_key, content_type FROM objects WHERE user_id = ? AND substr(native_key, 1, ?) = ?
+	err = s.db.QueryRowContext(ctx, `SELECT sha256, content_type FROM objects WHERE user_id = ? AND substr(native_key, 1, ?) = ?
 		AND content_type IN ('image/png','image/jpeg','image/webp') AND bytes BETWEEN 1 AND 4194304 ORDER BY native_key LIMIT 1`,
-		userID, len(prefix), prefix).Scan(&b.coverKey, &b.coverType)
+		userID, len(prefix), prefix).Scan(&b.coverVersion, &b.coverType)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err == nil {
-		b.CoverURL = b.URL + "/cover"
+		b.CoverURL = b.URL + "/cover?v=" + b.coverVersion[:16]
 	}
 	return err
 }

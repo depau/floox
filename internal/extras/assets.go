@@ -12,6 +12,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"log/slog"
 	"net/http"
 	"path"
 	"strconv"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/depau/floox/internal/device"
+	"github.com/depau/floox/internal/thumb"
 	"github.com/depau/floox/internal/web"
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
@@ -228,6 +230,9 @@ func (s *Service) saveAssets(w http.ResponseWriter, r *http.Request, kind, title
 			http.Error(w, "Could not delete.", 500)
 			return
 		}
+		if err := thumb.Delete(r.Context(), s.server.Config.DataDir, user.ID, a.MD5); err != nil {
+			slog.Warn("could not delete a preview", "error", err)
+		}
 	default:
 		http.Error(w, "Choose an action.", 400)
 		return
@@ -238,6 +243,8 @@ func (s *Service) saveAssets(w http.ResponseWriter, r *http.Request, kind, title
 func (s *Service) serveAsset(w http.ResponseWriter, r *http.Request, a asset) {
 	body, err := s.devices.Open(r.Context(), a.UserID, a.OSSKey)
 	if err != nil {
+		w.Header().Del("ETag")
+		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
 		return
 	}
@@ -254,6 +261,11 @@ func (s *Service) assetFile(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if r.URL.Query().Get("size") != "" && a.Image() {
+		thumb.Serve(w, r, s.server.Config.DataDir, thumb.Image{UserID: a.UserID, Version: a.MD5, ContentType: a.ContentType,
+			Open: func(ctx context.Context) (io.ReadCloser, error) { return s.devices.Open(ctx, a.UserID, a.OSSKey) }})
+		return
+	}
 	// Browser downloads may 302 to a presigned URL; the tablet's own file
 	// endpoint below never redirects, because its OSS SDK follows none.
 	if s.server != nil && s.server.Config.S3DownloadsRedirect && s.devices != nil {
@@ -261,9 +273,15 @@ func (s *Service) assetFile(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Could not load the file.", 500)
 			return
 		} else if ok {
+			// Reusing the signed URL while it works lets the browser reuse the file.
+			w.Header().Set("Cache-Control", "private, max-age=600")
+			w.Header().Add("Vary", "Cookie")
 			http.Redirect(w, r, url, http.StatusFound)
 			return
 		}
+	}
+	if thumb.NotModified(w, r, a.MD5, "") {
+		return
 	}
 	s.serveAsset(w, r, a)
 }
