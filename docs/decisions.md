@@ -415,7 +415,9 @@ The native variants above (download then adopt, or rewrite the shop record) stay
 - An editable copy keeps the notebook's ID, because its files name it, so nobody can get the same
   notebook twice. Its link to a book or day, group and custom cover stay with the sender, like its
   folder, favourite mark and tags. "Sent by" shows on the web only: tablets drop fields they don't
-  know. Not tried on a real tablet yet.
+  know. Tried on a real tablet on 2026-12-22 with a throwaway notebook: the copy arrives with its
+  ink, and editing it leaves the sender's notebook as it was. QR codes work there too, as PDF and
+  as BOOX's `.note` file.
 - Ending a QR link stops downloads at once; the file goes when it is a day old. Unpairing a tablet
   doesn't end the links it made.
 - Sending a Store or source book stores a permanent copy for the recipient. This is an exception to
