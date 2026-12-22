@@ -671,7 +671,7 @@ public final class PairingMachine {
                     if (moving && !notesTakenOver(s.getJSONObject("move"), profile.getString("nativeUid")) && !op.optBoolean("again")) {
                         op.put("again", true);
                         i = PairStep.RELEASE_NOTES.ordinal() - 1;
-                    } else if (s.has("move")) {
+                    } else {
                         // BOOX's own upload after sign-in is dropped, since signing in turns note sync off.
                         bestEffort("start the notes upload", nativeIO::syncNotes);
                     }

@@ -23,7 +23,7 @@ public class PairingMachineTest {
     static final String SERVER = "http://floox.test:18080";
     static final String ONYX_UID = "aaaaaaaaaaaaaaaaaaaaaaaa";
     /** Native changes of a pairing that moves no notes. */
-    static final int PAIR_CHANGES = 8;
+    static final int PAIR_CHANGES = 9;
     static final String FLOOX_UID = "bbbbbbbbbbbbbbbbbbbbbbbb", OTHER_UID = "cccccccccccccccccccccccc";
     static final String FLOOX_CLUSTER = "powersync_aaaaaaaaaaaaaaaa";
     /** An unrelated marker entry with odd formatting: unpairing must restore these exact bytes. */
@@ -98,7 +98,8 @@ public class PairingMachineTest {
         assertTrue(w.floox.lastBody.getBoolean("preserveNativeIdentity"));
         assertEquals("fake-device-1", w.floox.lastBody.getString("nativeDeviceId"));
         assertPaired(w);
-        assertEquals(0, w.tablet.noteSyncs);
+        assertEquals(1, w.tablet.noteSyncs);
+        assertEquals("true", w.tablet.flagAtNoteSync);
         m.unpair();
         assertBaseline(w);
         // The Onyx account was signed out by the switch: only a hint, never a blocking state.
@@ -815,8 +816,13 @@ public class PairingMachineTest {
         w.machine().uploadNotes();
         assertEquals(2, w.tablet.noteSyncs);
 
-        w = withNotes(true);
+        w = new World();
         w.tablet.noteSyncFails = true; // only a warning
+        w.machine().pair(SERVER, "ABCD2345", Notes.ASK);
+        assertPaired(w);
+
+        w = withNotes(true);
+        w.tablet.noteSyncFails = true;
         w.machine().pair(SERVER, "ABCD2345", Notes.MOVE);
         assertEquals(MOVED, owners(w));
         w.machine().uploadNotes();
