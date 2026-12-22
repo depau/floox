@@ -102,6 +102,7 @@ func run(args []string) error {
 		noteService := notes.Register(webServer, journalLoop, deviceService, blobs, cfg.DataDir)
 		defer noteService.Close()
 		bookService := books.Register(webServer, journalLoop, deviceService)
+		noteService.Books = bookService
 		mcp.Register(webServer, bookService, noteService)
 		stats.Register(webServer, deviceService)
 		defer store.Register(webServer, bookService, journalLoop, deviceService, sealer).Close()

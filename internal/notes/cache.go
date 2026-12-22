@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/depau/floox/internal/books"
 	"github.com/depau/floox/internal/device"
 	"github.com/depau/floox/internal/journal"
 	"github.com/depau/floox/internal/page"
@@ -24,8 +25,11 @@ import (
 )
 
 type Service struct {
+	// Books takes the PDFs people send each other; without it nothing can be sent.
+	Books   *books.Service
 	server  *web.Server
 	device  *device.Service
+	journal *journal.Journal
 	root    string
 	mu      sync.Mutex
 	pending map[string]*time.Timer
@@ -41,8 +45,10 @@ type Service struct {
 
 type snapshot struct {
 	id, user, prefix, version string
+	uid, raw                  string // the owner's native UID, the record
 	meta                      page.Metadata
 	ids, keys                 []string
+	objects                   []device.Object
 	load                      page.Load
 }
 
@@ -68,11 +74,12 @@ func (s *Service) snapshot(ctx context.Context, user, id string) (snapshot, erro
 	if !safeSegment(n.id) || !safeSegment(user) || !safeSegment(n.meta.UniqueID) {
 		return n, sql.ErrNoRows
 	}
-	n.prefix = uid + "/note/" + n.meta.UniqueID + "/"
+	n.uid, n.raw, n.prefix = uid, raw, uid+"/note/"+n.meta.UniqueID+"/"
 	objects, err := s.device.List(ctx, user, n.prefix)
 	if err != nil {
 		return n, err
 	}
+	n.objects = objects
 	h := sha256.New()
 	io.WriteString(h, raw+"\x00"+rev)
 	versions := make(map[string]string, len(objects))

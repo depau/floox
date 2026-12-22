@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/depau/floox/internal/blob"
 	"github.com/depau/floox/internal/device"
@@ -28,7 +29,7 @@ func Register(srv *web.Server, j *journal.Journal, devices *device.Service, blob
 	if devices == nil {
 		devices = &device.Service{DB: srv.DB, Objects: blobs}
 	}
-	s := &Service{server: srv, device: devices, root: filepath.Join(dataDir, "cache", "pages"), pending: make(map[string]*time.Timer)}
+	s := &Service{server: srv, device: devices, journal: j, root: filepath.Join(dataDir, "cache", "pages"), pending: make(map[string]*time.Timer)}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	if j != nil {
 		j.OnChange(s.changed)
@@ -37,6 +38,7 @@ func Register(srv *web.Server, j *journal.Journal, devices *device.Service, blob
 	srv.Register(web.RailItem{Key: "notes", Label: "Notes", URL: "/notes"},
 		web.Route{Pattern: "GET /notes", Handler: srv.Require(http.HandlerFunc(s.list))},
 		web.Route{Pattern: "GET /notes/{id}", Handler: srv.Require(http.HandlerFunc(s.viewer))},
+		web.Route{Pattern: "POST /notes/{id}", Handler: srv.Require(http.HandlerFunc(s.send))},
 		web.Route{Pattern: "GET /notes/{id}/download.pdf", Handler: srv.Require(http.HandlerFunc(s.download))},
 		web.Route{Pattern: "GET /notes/{id}/pages/{file}", Handler: srv.Require(http.HandlerFunc(s.image))})
 	return s
@@ -57,10 +59,12 @@ type thumb struct {
 	Current    bool
 }
 type notebook struct {
-	Title, Image, Download string
-	Thumbs                 []thumb
-	Pager                  web.Pager
-	PDFBackground          bool
+	Title, URL, Image, Download string
+	Thumbs                      []thumb
+	Pager                       web.Pager
+	PDFBackground               bool
+	Notice, SentBy              string
+	People                      []web.Person
 }
 
 func pageNumber(r *http.Request) int {
@@ -213,7 +217,8 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) viewer(w http.ResponseWriter, r *http.Request) {
-	n, err := s.snapshot(r.Context(), web.UserFrom(r.Context()).ID, r.PathValue("id"))
+	ctx, user := r.Context(), web.UserFrom(r.Context()).ID
+	n, err := s.snapshot(ctx, user, r.PathValue("id"))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -223,8 +228,17 @@ func (s *Service) viewer(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data := notebook{Title: n.meta.Title, Pager: web.Pager{Page: current, Pages: len(n.ids)}}
 	base := "/notes/" + url.PathEscape(n.id)
+	data := notebook{Title: n.meta.Title, URL: base, Pager: web.Pager{Page: current, Pages: len(n.ids)}, Notice: sendNotices[r.URL.Query().Get("notice")]}
+	if s.Books != nil {
+		if data.People, err = web.People(ctx, s.server.DB, user); err == nil {
+			data.SentBy, err = web.SentBy(ctx, s.server.DB, user, n.meta.UniqueID)
+		}
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	if current > 1 {
 		data.Pager.PrevURL = base + "?page=" + strconv.Itoa(current-1)
 	}
@@ -289,6 +303,36 @@ func (s *Service) image(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, file, info.ModTime(), f)
 }
 
+// pdf writes the notebook as one PDF to a temporary file, for closeTemp, and
+// returns it with its size, ready to read.
+func (s *Service) pdf(n snapshot, background bool) (f *os.File, size int64, err error) {
+	if err = os.MkdirAll(s.root, 0700); err != nil {
+		return nil, 0, err
+	}
+	if f, err = os.CreateTemp(s.root, ".export-*.pdf"); err != nil {
+		return nil, 0, err
+	}
+	s.renderMu.Lock()
+	err = page.WritePDF(f, n.meta, n.ids, n.keys, n.load, background)
+	s.renderMu.Unlock()
+	if err == nil {
+		size, err = f.Seek(0, io.SeekCurrent)
+	}
+	if err == nil {
+		_, err = f.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		closeTemp(f)
+		return nil, 0, err
+	}
+	return f, size, nil
+}
+
+func closeTemp(f *os.File) {
+	f.Close()
+	os.Remove(f.Name())
+}
+
 // download answers the notebook as one PDF; background=0 leaves out page
 // backgrounds. The PDF is written to a temporary file so the renderer is
 // free again before a slow client has read it.
@@ -301,31 +345,12 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if err = os.MkdirAll(s.root, 0700); err != nil {
-		http.Error(w, "Could not create the PDF.", 500)
-		return
-	}
-	f, err := os.CreateTemp(s.root, ".export-*.pdf")
-	if err != nil {
-		http.Error(w, "Could not create the PDF.", 500)
-		return
-	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	s.renderMu.Lock()
-	err = page.WritePDF(f, n.meta, n.ids, n.keys, n.load, r.URL.Query().Get("background") != "0")
-	s.renderMu.Unlock()
-	var size int64
-	if err == nil {
-		size, err = f.Seek(0, io.SeekCurrent)
-	}
-	if err == nil {
-		_, err = f.Seek(0, io.SeekStart)
-	}
+	f, size, err := s.pdf(n, r.URL.Query().Get("background") != "0")
 	if err != nil {
 		http.Error(w, "Could not create the PDF.", 503)
 		return
 	}
+	defer closeTemp(f)
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename(n.meta.Title) + ".pdf"}))
@@ -336,7 +361,7 @@ func (s *Service) download(w http.ResponseWriter, r *http.Request) {
 // filename keeps a title usable as a file name on any system.
 func filename(title string) string {
 	name := strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || strings.ContainsRune(`/\:*?"<>|`, r) {
+		if unicode.IsControl(r) || strings.ContainsRune(`/\:*?"<>|`, r) {
 			return '_'
 		}
 		return r
