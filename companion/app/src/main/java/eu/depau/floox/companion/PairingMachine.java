@@ -95,6 +95,8 @@ public final class PairingMachine {
         public boolean paired;
         /** "pair" or "unpair" when an operation was interrupted, else null. */
         public String operation;
+        /** A finished pairing exists, or did before the interrupted operation: undoing that operation loses it. */
+        public boolean pairedBefore;
         /** Entries unpairing would remove (see {@link #scope}) are in ksync's server list or the marker file. */
         public boolean flooxEntries;
         public boolean canUnpair;
@@ -153,6 +155,7 @@ public final class PairingMachine {
         try { marker = parseMarker(nativeIO.readMarker()); }
         catch (Exception e) { st.markerReadable = false; }
         st.operation = op == null ? null : op.getString("kind");
+        st.pairedBefore = pairedBefore(s);
         st.paired = op == null && profile != null && live(profile, map, a);
         JSONObject scope = scope(profile, map, marker, a);
         st.flooxEntries = !present(map, marker, scope).isEmpty();
@@ -177,6 +180,11 @@ public final class PairingMachine {
             catch (Exception e) { listener.warning("Could not check the notes: " + e.getMessage(), e); }
         }
         return st;
+    }
+
+    private static boolean pairedBefore(JSONObject s) throws Exception {
+        if (s == null) return false;
+        return s.has("op") ? s.getJSONObject("op").optBoolean("paired", true) : s.has("profile");
     }
 
     private void notesStatus(Status st, JSONObject s, JSONObject profile) throws Exception {
@@ -339,7 +347,7 @@ public final class PairingMachine {
             move = NotesMove.add(move, toMove(profile, rows, from), from, uid);
         } else if (move == null || NotesMove.left(rows, move, uid).isEmpty()) return;
         move.remove("uploaded");
-        s.put("move", move).put("op", new JSONObject().put("kind", PAIR).put("step", PairStep.RELEASE_NOTES.ordinal()).put("move", true));
+        s.put("move", move).put("op", new JSONObject().put("kind", PAIR).put("step", PairStep.RELEASE_NOTES.ordinal()).put("move", true).put("paired", true));
         store.write(STATE, s);
         runPair(s);
     }
@@ -439,7 +447,7 @@ public final class PairingMachine {
         JSONObject baseline = s == null ? null : s.optJSONObject("baseline");
         if (baseline == null) baseline = captureBaseline(profile, a);
         JSONObject next = new JSONObject().put("profile", profile).put("baseline", baseline)
-                .put("op", new JSONObject().put("kind", PAIR).put("step", 0).put("move", moving));
+                .put("op", new JSONObject().put("kind", PAIR).put("step", 0).put("move", moving).put("paired", pairedBefore(s)));
         if (move != null) {
             move.remove("uploaded");
             next.put("move", move);

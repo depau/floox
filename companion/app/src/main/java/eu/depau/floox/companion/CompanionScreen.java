@@ -437,7 +437,9 @@ final class CompanionScreen extends LinearLayout {
         LinearLayout buttons = row();
         buttons.addView(button("Cancel", false, 0, actions::cancel));
         buttons.addView(new View(getContext()), new LayoutParams(0, 1, 1));
-        buttons.addView(button("Unpair", true, 0, actions::unpair));
+        Button unpair = button("Unpair", true, 0, actions::unpair);
+        ignoreDoubleTap(unpair);
+        buttons.addView(unpair);
         dialog.addView(buttons);
         content.addView(dialog);
     }
@@ -446,10 +448,18 @@ final class CompanionScreen extends LinearLayout {
         LinearLayout row = row();
         Button action = button(primary, true, icon, first);
         action.setEnabled(!data.interrupted || data.storageAccess);
+        if (data.page == Page.ONYX || data.page == Page.MOVE || data.page == Page.NOTES) ignoreDoubleTap(action);
         row.addView(action);
         row.addView(new View(getContext()), new LayoutParams(0, 1, 1));
         if (secondary != null) row.addView(button(secondary, false, 0, second));
         content.addView(row);
+    }
+
+    /** The second tap on the button that opened a question must not answer it. */
+    private static void ignoreDoubleTap(Button button) {
+        if (!button.isEnabled()) return;
+        button.setEnabled(false);
+        button.postDelayed(() -> button.setEnabled(true), 500);
     }
 
     private Button button(String title, boolean primary, int icon, Runnable click) {

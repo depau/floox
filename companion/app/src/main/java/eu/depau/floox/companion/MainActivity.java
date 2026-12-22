@@ -53,7 +53,7 @@ public final class MainActivity extends Activity {
                     if (isFinishing() || isDestroyed()) return;
                     data.progress = progress(operation, step);
                     if ("RELEASE_NOTES".equals(step) || "CONFIRM_NOTES".equals(step)) data.moving = true;
-                    render();
+                    if (data.page == CompanionScreen.Page.PROGRESS) render(); // not under the unpair question
                 });
             }
             @Override public void warning(String text, Exception cause) { Log.w(TAG, text, cause); }
@@ -103,14 +103,14 @@ public final class MainActivity extends Activity {
         rememberFields();
         out.putString("server", data.server);
         out.putString("code", data.code);
-        out.putString("page", data.page.name());
+        out.putString("page", (busy ? CompanionScreen.Page.PROGRESS : data.page).name());
         out.putString("error", data.error);
         super.onSaveInstanceState(out);
     }
 
 
     @Override public void onBackPressed() {
-        if (busy) return;
+        if (busy && data.page != CompanionScreen.Page.UNPAIR) return;
         if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.MOVE
                 || data.page == CompanionScreen.Page.UNPAIR) cancel();
         else super.onBackPressed();
@@ -219,6 +219,11 @@ public final class MainActivity extends Activity {
             Exception result = failure;
             main.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
+                if (data.page == CompanionScreen.Page.UNPAIR) { // too late to stop: the result comes next
+                    data.page = CompanionScreen.Page.PROGRESS;
+                    render();
+                }
+                if (stopping) pending = null;
                 busy = false;
                 stopping = false;
                 data.stopping = false;
@@ -334,6 +339,11 @@ public final class MainActivity extends Activity {
     }
 
     private void cancel() {
+        if (busy) { // the operation went on behind the unpair question
+            data.page = CompanionScreen.Page.PROGRESS;
+            render();
+            return;
+        }
         pending = null;
         launchWaiting = false;
         data.page = last != null && last.paired ? CompanionScreen.Page.PAIRED : CompanionScreen.Page.PAIR;
@@ -372,14 +382,28 @@ public final class MainActivity extends Activity {
                 }
             }
             public void confirmUnpair() { data.page = CompanionScreen.Page.UNPAIR; render(); }
-            public void unpair() { run(true, machine::unpair); }
+            public void unpair() {
+                if (busy) stopNow();
+                else run(true, machine::unpair);
+            }
             public void stop() {
-                if (busy) { stopping = true; data.stopping = true; render(); }
+                // Stopping a first pairing only undoes what it did; otherwise the earlier pairing goes too.
+                if (busy && last != null && last.pairedBefore) {
+                    data.notesMoved |= data.moving;
+                    confirmUnpair();
+                } else if (busy) stopNow();
                 else if (launchWaiting) cancel();
             }
             public void storage() { startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); }
         });
         setContentView(screen);
+    }
+
+    private void stopNow() {
+        stopping = true;
+        data.stopping = true;
+        data.page = CompanionScreen.Page.PROGRESS;
+        render();
     }
 
     private static int progress(String operation, String step) {

@@ -904,4 +904,33 @@ public class PairingMachineTest {
                 new java.util.HashSet<>(NotesMove.files(root, "n1")));
         assertThrows(IllegalArgumentException.class, () -> NotesMove.files(root, "../n1"));
     }
+
+    @Test
+    public void stoppingAnOperationOfAPairedTabletIsKnownToLoseThePairing() throws Exception {
+        World w = withNotes(true);
+        assertFalse(w.machine().status().pairedBefore);
+        w.tablet.crashAt = 3;
+        assertThrows(FakeTablet.Crash.class, () -> w.machine().pair(SERVER, "ABCD2345", Notes.HIDE));
+        assertFalse(w.machine().status().pairedBefore); // a first pairing
+        w.tablet.crashAt = w.tablet.mutations + 2;
+        assertThrows(FakeTablet.Crash.class, () -> w.machine().pair(SERVER, "WXYZ7892", Notes.HIDE));
+        assertFalse(w.machine().status().pairedBefore); // still the first one
+        w.tablet.crashAt = 0;
+        w.machine().resume();
+        assertTrue(w.machine().status().pairedBefore);
+
+        w.tablet.crashAt = w.tablet.mutations + 2;
+        assertThrows(FakeTablet.Crash.class, () -> w.machine().moveNotes());
+        assertTrue(w.machine().status().pairedBefore);
+        w.tablet.crashAt = 0;
+        w.machine().resume();
+
+        w.tablet.crashAt = w.tablet.mutations + 2;
+        assertThrows(FakeTablet.Crash.class, () -> w.machine().pair(SERVER, "HJKM3456", Notes.ASK));
+        assertTrue(w.machine().status().pairedBefore);
+        w.tablet.crashAt = 0;
+        w.machine().unpair();
+        assertFalse(w.machine().status().pairedBefore);
+        assertEquals(ORIGINAL, owners(w));
+    }
 }
