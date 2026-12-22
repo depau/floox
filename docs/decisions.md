@@ -403,6 +403,28 @@ The native variants above (download then adopt, or rewrite the shop record) stay
   cloud.
 - Remote delivery of books is covered by publishing into `READER_LIBRARY`.
 
+### Sharing (decided 2026-12-22)
+
+- BOOX's shared note groups are switched off inside current firmware, and no server setting enables
+  them, so Floox doesn't implement them.
+- **QR code sharing** works like BOOX's: anyone with the link can download that one file for 24
+  hours. Links can be ended earlier on the Account page.
+- **Send to…** gives another user of the server a copy, straight away and without accepting it
+  first. The sender picks them from the list of users. Books go to their Library; notebooks go there
+  as a PDF or to their Notes as an editable copy.
+- Sending a Store or source book stores a permanent copy for the recipient. This is an exception to
+  "Floox keeps no copy of external books".
+- No live or two-way shared notebooks: Notes has no read-only mode, and a member could erase the
+  owner's ink.
+
+### Account changes from the tablet (decided 2026-12-22)
+
+- Nickname and email changes are refused: the name is always "Floox" and an admin manages emails.
+- Deleting the account from the tablet is refused too, because BOOX then wipes the local notes.
+- Not implemented: PushRead, BOOXDrop's cloud push, sending by email.
+- Own translation with Mozilla's models was measured and works inside Floox, at up to 600 MB of
+  memory. Not built for now.
+
 ### Destructive actions (decided 2026-12-22)
 
 - Every action must be undoable or ask first, on the web and in the app. The question names the
