@@ -16,7 +16,8 @@ helm install floox oci://ghcr.io/depau/charts/floox --version <version> \
 ```
 
 Every push to `main` that passes CI publishes a nightly chart, `0.0.0-nightly.<n>`, which runs the
-`nightly` image. `<n>` is the last part of the nightly's Floox version (`26.12.345`: `345`):
+`nightly` image. The [nightly release](https://github.com/depau/floox/releases/tag/nightly) names the
+current version:
 
 ```sh
 helm install floox oci://ghcr.io/depau/charts/floox --version 0.0.0-nightly.<n> \

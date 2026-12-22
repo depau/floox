@@ -2,7 +2,7 @@ name: CI
 
 # Every push and pull request builds and tests. A main push then publishes the nightly: the
 # `nightly` prerelease with its floox-companion.apk, the edge/nightly images and the Helm
-# chart as 0.0.0-nightly.<commits>. A vYY.M.N tag on a tested nightly's commit publishes the
+# chart as 0.0.0-nightly.<commits>. A vX.Y.Z tag on a tested nightly's commit publishes the
 # release: the GitHub release with its floox-companion.apk, the <version>/latest images and
 # the Helm chart as <version>.
 on:
@@ -20,7 +20,7 @@ env:
   GO_VERSION: '1.27'
 
 jobs:
-  # The CalVer version, versionCode and channel (.github/scripts/version.sh). On a release
+  # The version, versionCode and channel (.github/scripts/version.sh). On a release
   # tag it also checks the commit is a nightly that passed on main, so nothing else starts
   # otherwise, and the release skips the tests that already ran there.
   version:
@@ -32,7 +32,6 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       code: ${{ steps.version.outputs.code }}
       channel: ${{ steps.version.outputs.channel }}
-      chart: ${{ steps.version.outputs.chart }}
       app: ${{ steps.version.outputs.app }}
     steps:
       - uses: actions/checkout@v7
@@ -344,7 +343,7 @@ jobs:
       contents: read
       packages: write
     env:
-      CHART_VERSION: ${{ needs.version.outputs.chart }}
+      VERSION: ${{ needs.version.outputs.version }}
       APP_VERSION: ${{ needs.version.outputs.app }}
     steps:
       - uses: actions/checkout@v7
@@ -357,11 +356,11 @@ jobs:
         run: |
           set -euo pipefail
           helm dependency build deploy/helm/floox
-          helm package deploy/helm/floox --version "$CHART_VERSION" --app-version "$APP_VERSION"
+          helm package deploy/helm/floox --version "$VERSION" --app-version "$APP_VERSION"
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
           # ghcr.io sometimes can't find what it was just sent.
           for wait in 10 30 0; do
-            helm push "floox-$CHART_VERSION.tgz" oci://ghcr.io/depau/charts && exit 0
+            helm push "floox-$VERSION.tgz" oci://ghcr.io/depau/charts && exit 0
             sleep "$wait"
           done
           exit 1

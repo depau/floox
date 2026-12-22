@@ -583,6 +583,11 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
   - tagged releases also publish the Helm chart as an OCI artifact on ghcr.io, versioned like the
     app. **Approved 2026-12-21:** `main` publishes a nightly chart too, `0.0.0-nightly.<commits>`,
     which runs the nightly image and sorts below every release.
+- **2026-12-22, versions:** SemVer instead of dates, starting at `1.0.0`: `vX.Y.Z` tags, one version
+  for the image, the app and the chart. A major version is one whose upgrade needs changes to the
+  setup (settings, chart values, manual steps). Nightlies of the app are `0.0.0-nightly.<commits>`
+  too. Android orders the app by its versionCode, the commit time, so the change of scheme doesn't
+  affect updates.
 - **2026-12-21, findings while building the pairing pages:**
   - browsers offer WebUSB only over HTTPS (or on localhost), so an `http://` server can pair only
     on the tablet, and the USB page says so;
