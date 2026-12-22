@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # nightly versions count main's commits
+          fetch-depth: 0 # versions count main's commits
       - name: Compute version
         id: version
         run: .github/scripts/version.sh | tee -a "$GITHUB_OUTPUT"

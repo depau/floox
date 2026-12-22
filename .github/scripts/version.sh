@@ -6,20 +6,28 @@
 #            a main push (nightly): 0.0.0-nightly.<commits on main>, a prerelease below every
 #            release, which Helm skips by default
 #            anything else: 0.1.0
-#   code     the companion's Android versionCode: the commit time in minutes for tags and
-#            nightlies, so a release (always a tested nightly's commit) installs over its
-#            nightly and later nightlies install over it; 1 otherwise
+#   code     the companion's Android versionCode: the commits on main for tags and nightlies,
+#            so a release (always a tested nightly's commit) installs over its nightly and
+#            later nightlies install over it; 1 otherwise
 #   channel  release | nightly | dev
 #   app      the chart's appVersion, its default image tag: nightly for nightlies, version
 #            otherwise
 #
 # Reads GITHUB_EVENT_NAME, GITHUB_REF and GITHUB_REF_NAME, and the checked-out commit (a full
-# clone on main).
+# clone for tags and main).
 set -euo pipefail
 
 event="${GITHUB_EVENT_NAME:-}"
 ref="${GITHUB_REF:-}"
-ts="$(git show -s --format=%ct HEAD)"
+
+# commits prints how many commits HEAD has; a shallow clone would undercount them.
+commits() {
+	if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+		echo "::error::versions count main's commits: check out with fetch-depth: 0" >&2
+		exit 1
+	fi
+	git rev-list --count HEAD
+}
 
 if [[ "$event" == push && "$ref" == refs/tags/v* ]]; then
 	tag="${GITHUB_REF_NAME:?}"
@@ -28,15 +36,11 @@ if [[ "$event" == push && "$ref" == refs/tags/v* ]]; then
 		exit 1
 	fi
 	version="${tag#v}"
-	code="$((ts / 60))"
+	code="$(commits)"
 	channel=release
 elif [[ "$event" == push && "$ref" == refs/heads/main ]]; then
-	if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
-		echo "::error::nightly versions count main's commits: check out with fetch-depth: 0" >&2
-		exit 1
-	fi
-	version="0.0.0-nightly.$(git rev-list --count HEAD)"
-	code="$((ts / 60))"
+	code="$(commits)"
+	version="0.0.0-nightly.$code"
 	channel=nightly
 	app=nightly
 else
