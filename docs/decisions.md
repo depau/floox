@@ -408,6 +408,8 @@ The native variants above (download then adopt, or rewrite the shop record) stay
 - Every action must be undoable or ask first, on the web and in the app. The question names the
   thing and says what is lost. On the web, `data-confirm` on the submit button does it. Deleting a
   whole account needs its email typed.
+- The app also asks before replacing a pairing with another server or user, over USB too. Pairing
+  again with the same account doesn't ask.
 
 ### Settings from the environment (decided 2026-12-21)
 
@@ -423,6 +425,9 @@ The native variants above (download then adopt, or rewrite the shop record) stay
 
 Recommended yes: native, cheap (4 metadata endpoints; the zip already arrives through OSS), and
 a point-in-time snapshot is a different safety net from live note sync.
+
+**Finding 2026-12-22:** current BOOX firmware (Notes 4.x) can only make local backups. It still
+lists and restores cloud backups made by older firmware, so nothing new reaches Floox this way.
 
 **Decided 2026-12-21:** Settings → Devices lists the backups with download and delete; creating and
 restoring stay on the tablet. Floox keeps the last 3 per tablet, which is what the tablet's own
