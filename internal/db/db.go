@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 func Open(ctx context.Context, address string) (*bun.DB, error) {
@@ -42,7 +43,13 @@ func Open(ctx context.Context, address string) (*bun.DB, error) {
 		}
 		database = bun.NewDB(raw, sqlitedialect.New())
 	case strings.HasPrefix(address, "postgres://"):
-		database = bun.NewDB(sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(address))), pgdialect.New())
+		raw := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(address)))
+		// A tablet's first sync would otherwise open a connection per document at
+		// once. Keeping them saves the handshakes.
+		raw.SetMaxOpenConns(16)
+		raw.SetMaxIdleConns(16)
+		raw.SetConnMaxIdleTime(5 * time.Minute)
+		database = bun.NewDB(raw, pgdialect.New())
 	default:
 		return nil, fmt.Errorf("db: URL must use sqlite:// or postgres://")
 	}
