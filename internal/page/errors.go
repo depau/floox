@@ -8,9 +8,14 @@ import "errors"
 // preview error is a property of the page's data and won't change by waiting.
 var ErrUnavailable = errors.New("page files are not all available")
 
-type unavailableError string
+// unavailableError is worded for the reader; its cause is for the log.
+type unavailableError struct {
+	msg   string
+	cause error
+}
 
-func (e unavailableError) Error() string        { return string(e) }
+func (e unavailableError) Error() string        { return e.msg }
 func (e unavailableError) Is(target error) bool { return target == ErrUnavailable }
+func (e unavailableError) Unwrap() error        { return e.cause }
 
-func unavailable(msg string) error { return unavailableError(msg) }
+func unavailable(msg string, cause error) error { return unavailableError{msg, cause} }

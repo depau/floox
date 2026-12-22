@@ -22,7 +22,7 @@ func ResolvePages(meta Metadata, keys []string, load Load) (Metadata, error) {
 		}
 		b, e := load(key)
 		if e != nil {
-			return meta, unavailable("Page index resources are unavailable.")
+			return meta, unavailable("Page index resources are unavailable.", e)
 		}
 		var list pb.VirtualPageList
 		if proto.Unmarshal(b, &list) != nil {
@@ -92,7 +92,7 @@ func ResolvePages(meta Metadata, keys []string, load Load) (Metadata, error) {
 		}
 		b, e := load(key)
 		if e != nil {
-			return meta, unavailable("Page layer metadata is unavailable.")
+			return meta, unavailable("Page layer metadata is unavailable.", e)
 		}
 		var list pb.NotePageModelList
 		if proto.Unmarshal(b, &list) != nil {

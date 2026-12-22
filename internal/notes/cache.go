@@ -31,8 +31,12 @@ type Service struct {
 	pending map[string]*time.Timer
 	// ponytail: serialize raster work to bound native canvas memory; use a small worker pool if throughput requires it.
 	renderMu sync.Mutex
-	closed   bool
-	jobs     sync.WaitGroup
+	// queueMu runs background jobs one by one, so waiting doesn't use up their time.
+	queueMu sync.Mutex
+	ctx     context.Context
+	cancel  context.CancelFunc
+	closed  bool
+	jobs    sync.WaitGroup
 }
 
 type snapshot struct {
@@ -198,7 +202,9 @@ func (s *Service) schedule(user, notebook, id string) {
 		s.jobs.Add(1)
 		s.mu.Unlock()
 		defer s.jobs.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		s.queueMu.Lock()
+		defer s.queueMu.Unlock()
+		ctx, cancel := context.WithTimeout(s.ctx, 2*time.Minute)
 		defer cancel()
 		n, err := s.snapshot(ctx, user, notebook)
 		if err == nil {
@@ -210,8 +216,8 @@ func (s *Service) schedule(user, notebook, id string) {
 				}
 			}
 		}
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			slog.Warn("note render failed", "notebook", notebook, "error", err)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) && s.ctx.Err() == nil {
+			slog.Warn("note render failed", "notebook", notebook, "error", err, "cause", errors.Unwrap(err))
 		}
 	})
 	s.pending[key] = timer
@@ -255,6 +261,7 @@ func (s *Service) uploaded(_ context.Context, user, key string) {
 func (s *Service) Close() {
 	s.mu.Lock()
 	s.closed = true
+	s.cancel()
 	for _, t := range s.pending {
 		t.Stop()
 	}

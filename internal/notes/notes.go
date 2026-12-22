@@ -29,6 +29,7 @@ func Register(srv *web.Server, j *journal.Journal, devices *device.Service, blob
 		devices = &device.Service{DB: srv.DB, Objects: blobs}
 	}
 	s := &Service{server: srv, device: devices, root: filepath.Join(dataDir, "cache", "pages"), pending: make(map[string]*time.Timer)}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
 	if j != nil {
 		j.OnChange(s.changed)
 	}
