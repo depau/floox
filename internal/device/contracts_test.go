@@ -159,17 +159,28 @@ func TestEnrollmentCannotRotateAnotherUsersDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := map[string]any{"code": code, "installationId": installation, "nativeDeviceId": "hint"}
+	// Another tablet claiming this installation is refused, and keeps its code.
+	input := map[string]any{"code": code, "installationId": installation, "nativeDeviceId": "another tablet"}
 	if response := request(t, s, "POST", "/api/v1/boox/enroll", input, nil); response.Code != 401 {
 		t.Fatalf("foreign installation enrollment HTTP %d", response.Code)
 	}
-	// Refusal must not rotate the first user's native account credentials.
+	// The tablet itself may move to another user, with an entry of its own.
+	input["nativeDeviceId"] = "hint"
+	response := request(t, s, "POST", "/api/v1/boox/enroll", input, nil)
+	var moved map[string]any
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &moved) != nil {
+		t.Fatalf("moving the tablet to another user: HTTP %d", response.Code)
+	}
+	if moved["deviceId"] == profile["deviceId"] || moved["libraryId"] != other.ID || moved["nativeUid"] == profile["nativeUid"] {
+		t.Fatalf("second user got the first user's device: %v", moved)
+	}
+	// The first user's entry and its credentials stay as they were.
 	if token := signinTest(t, s, profile, "original-device"); token == "" {
 		t.Fatal("original device account was changed")
 	}
-	input["installationId"] = uuid.NewString()
-	if response := request(t, s, "POST", "/api/v1/boox/enroll", input, nil); response.Code != 200 {
-		t.Fatalf("code was consumed by refused enrollment: HTTP %d", response.Code)
+	// Coming back also works.
+	if again := enrollTest(t, s, userID, installation); again["libraryId"] != userID {
+		t.Fatalf("back to the first user: %v", again)
 	}
 }
 

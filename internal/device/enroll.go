@@ -4,6 +4,7 @@ package device
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"errors"
 	"io"
 	"net/http"
@@ -176,10 +177,17 @@ func (s *Service) redeem(r *http.Request, input enrollInput) (map[string]any, er
 func upsertDevice(ctx context.Context, tx bun.Tx, userID string, input enrollInput, uid string) (Device, string, string, error) {
 	device := new(Device)
 	err := tx.NewSelect().Model(device).Where("installation_id = ?", input.InstallationID).Limit(1).Scan(ctx)
-	if err == nil {
-		if device.UserID != userID || (device.IdentityHint != "" && device.IdentityHint != TokenHash(input.NativeDeviceID)) {
-			return Device{}, "", "", ErrAuth
+	if err == nil && device.IdentityHint != "" && device.IdentityHint != TokenHash(input.NativeDeviceID) {
+		return Device{}, "", "", ErrAuth
+	}
+	if err == nil && device.UserID != userID {
+		// The tablet moves to another user, who gets an entry of their own.
+		if _, err = tx.NewUpdate().Model((*Device)(nil)).Set("installation_id = NULL").Where("id = ?", device.ID).Exec(ctx); err != nil {
+			return Device{}, "", "", err
 		}
+		err = sql.ErrNoRows
+	}
+	if err == nil {
 		login, companion := token(), token()
 		device.Model, device.Name = input.Model, DeviceName(input.Model)
 		device.LoginHash, device.CompanionHash = TokenHash(login), TokenHash(companion)
