@@ -44,7 +44,8 @@ adb shell am start -n eu.depau.floox.companion/.AdbPair --es server https://floo
 ```
 
 Started through `.AdbPair`, the app pairs straight away without showing the code. If a
-BOOX account is signed in, it first asks to confirm leaving the BOOX cloud. `.AdbPair` is
+BOOX account is signed in, it first asks to confirm leaving the BOOX cloud. On a tablet that is
+paired with another Floox server or user, it asks before replacing that pairing. `.AdbPair` is
 an activity alias that needs `android.permission.DUMP`: the ADB shell holds it and other
 apps can't get it, so no other app can start a pairing this way.
 

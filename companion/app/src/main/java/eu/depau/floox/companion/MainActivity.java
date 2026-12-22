@@ -66,7 +66,8 @@ public final class MainActivity extends Activity {
             if (data.page == CompanionScreen.Page.ONYX) {
                 try { pending = PairingRequest.of(data.server, data.code); }
                 catch (Exception e) { data.page = CompanionScreen.Page.PAIR; }
-            } else if (data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.MOVE) data.page = CompanionScreen.Page.PAIR;
+            } else if (data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.MOVE
+                    || data.page == CompanionScreen.Page.REPLACE) data.page = CompanionScreen.Page.PAIR;
         } else {
             readLaunch(getIntent());
         }
@@ -112,7 +113,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (busy && data.page != CompanionScreen.Page.UNPAIR) return;
         if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.MOVE
-                || data.page == CompanionScreen.Page.UNPAIR) cancel();
+                || data.page == CompanionScreen.Page.REPLACE || data.page == CompanionScreen.Page.UNPAIR) cancel();
         else super.onBackPressed();
     }
 
@@ -171,21 +172,21 @@ public final class MainActivity extends Activity {
         if (last.onyxSignedIn) {
             data.page = CompanionScreen.Page.ONYX;
             render();
-        } else startPair(PairingMachine.Notes.ASK);
+        } else startPair(PairingMachine.Answer.ASK);
     }
 
-    private void startPair(PairingMachine.Notes choice) {
+    private void startPair(PairingMachine.Answer answer) {
         if (pending == null || busy || preview) return;
         PairingRequest request = pending;
         pending = null;
         data.server = request.server;
         data.code = "";
         data.paired = false;
-        data.moving = choice == PairingMachine.Notes.MOVE;
+        data.moving = answer == PairingMachine.Answer.MOVE;
         run(false, () -> {
-            try { machine.pair(request.server, request.code, choice); }
-            catch (PairingMachine.NotesWouldHide e) {
-                main.post(() -> pending = request); // asked again with the user's choice
+            try { machine.pair(request.server, request.code, answer); }
+            catch (PairingMachine.NotesWouldHide | PairingMachine.ReplacesPairing e) {
+                main.post(() -> pending = request); // asked again with the user's answer
                 throw e;
             }
         });
@@ -234,7 +235,12 @@ public final class MainActivity extends Activity {
                         data.askedNotebooks = n.notebooks;
                         data.notesProblem = n.problem;
                     }
-                    data.page = result instanceof PairingMachine.NotesWouldHide n && (pending != null || n.canMove)
+                    if (result instanceof PairingMachine.ReplacesPairing r) {
+                        data.currentServer = r.current;
+                        data.otherUser = r.otherUser;
+                    }
+                    data.page = result instanceof PairingMachine.ReplacesPairing ? CompanionScreen.Page.REPLACE
+                            : result instanceof PairingMachine.NotesWouldHide n && (pending != null || n.canMove)
                             ? n.canMove ? CompanionScreen.Page.MOVE : CompanionScreen.Page.NOTES
                             : result instanceof PairingMachine.NotesNotReturned ? CompanionScreen.Page.PAIR
                             : result instanceof PairingMachine.FreshCodeRequired
@@ -244,7 +250,7 @@ public final class MainActivity extends Activity {
                             || result instanceof java.net.SocketTimeoutException || result instanceof javax.net.ssl.SSLException
                             ? CompanionScreen.Page.UNREACHABLE : CompanionScreen.Page.ERROR;
                     // These pages say it themselves.
-                    if (data.page == CompanionScreen.Page.MOVE || data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.PAIR) data.error = null;
+                    if (data.page == CompanionScreen.Page.REPLACE || data.page == CompanionScreen.Page.MOVE || data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.PAIR) data.error = null;
                 }
                 refresh();
             });
@@ -311,7 +317,8 @@ public final class MainActivity extends Activity {
                 data.checked = checked == 0 ? "Not checked yet" : DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(checked));
                 if (launchWaiting) { confirmOnyx(); return; }
                 if (pending != null && !pending.isAutomatic()) { render(); return; }
-                if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.MOVE || data.page == CompanionScreen.Page.UNPAIR
+                if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.MOVE
+                        || data.page == CompanionScreen.Page.REPLACE || data.page == CompanionScreen.Page.UNPAIR
                         || data.page == CompanionScreen.Page.CODE || data.page == CompanionScreen.Page.ERROR
                         || data.page == CompanionScreen.Page.UNREACHABLE && data.error != null) { render(); return; }
                 if (result.removed) {
@@ -346,6 +353,7 @@ public final class MainActivity extends Activity {
         }
         pending = null;
         launchWaiting = false;
+        if (last != null && last.paired) data.server = last.server; // not the one that was asked about
         data.page = last != null && last.paired ? CompanionScreen.Page.PAIRED : CompanionScreen.Page.PAIR;
         render();
     }
@@ -353,7 +361,8 @@ public final class MainActivity extends Activity {
     private void render() {
         screen = new CompanionScreen(this, data, new CompanionScreen.Actions() {
             public void connect(String server, String code, boolean acceptedHttp) { MainActivity.this.connect(server, code, acceptedHttp); }
-            public void continuePair() { startPair(PairingMachine.Notes.ASK); }
+            public void continuePair() { startPair(PairingMachine.Answer.ASK); }
+            public void replacePairing() { startPair(PairingMachine.Answer.REPLACE); }
             public void askNotes() {
                 data.paired = true;
                 data.askedNotebooks = data.hiddenNotebooks;
@@ -362,11 +371,11 @@ public final class MainActivity extends Activity {
                 render();
             }
             public void moveNotes() {
-                if (pending != null) { startPair(PairingMachine.Notes.MOVE); return; }
+                if (pending != null) { startPair(PairingMachine.Answer.MOVE); return; }
                 data.moving = true;
                 run(false, machine::moveNotes);
             }
-            public void hideNotes() { startPair(PairingMachine.Notes.HIDE); }
+            public void hideNotes() { startPair(PairingMachine.Answer.HIDE); }
             public void cancel() { MainActivity.this.cancel(); }
             public void check() {
                 data.moving = false;
@@ -436,6 +445,8 @@ public final class MainActivity extends Activity {
         data.accountEmail = "avery@example.org";
         data.checked = "Today, 14:32";
         data.canUnpair = true;
+        data.otherUser = intent.getBooleanExtra("previewOtherUser", false);
+        data.currentServer = data.otherUser ? data.server : "https://old.example.org";
         data.askedNotebooks = 12;
         data.paired = data.page == CompanionScreen.Page.PAIRED;
         data.movedNotebooks = intent.getIntExtra("previewMoved", 0);

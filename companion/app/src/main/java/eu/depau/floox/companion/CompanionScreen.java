@@ -23,7 +23,7 @@ import java.util.Locale;
 
 /** The Companion mockups, in native Views. All sizes are dp; text still follows font scaling. */
 final class CompanionScreen extends LinearLayout {
-    enum Page { PAIR, HTTP, PROGRESS, PAIRED, FROZEN, UNREACHABLE, CODE, ONYX, MOVE, NOTES, UNPAIR, ERROR }
+    enum Page { PAIR, HTTP, PROGRESS, PAIRED, FROZEN, UNREACHABLE, CODE, ONYX, REPLACE, MOVE, NOTES, UNPAIR, ERROR }
 
     static final class Data {
         Page page = Page.PAIR;
@@ -34,6 +34,9 @@ final class CompanionScreen extends LinearLayout {
         boolean moving;
         /** The tablet is paired already: the notes question comes from the status page. */
         boolean paired;
+        /** The server a new pairing would replace, and whether it is the same one with another user. */
+        String currentServer;
+        boolean otherUser;
         /** Notebooks the notes question is about; -1 when unknown. */
         int askedNotebooks = -1;
         /** Why the notes did not move, on the pages that ask about them. */
@@ -45,6 +48,7 @@ final class CompanionScreen extends LinearLayout {
     interface Actions {
         void connect(String server, String code, boolean acceptedHttp);
         void continuePair();
+        void replacePairing();
         void askNotes();
         void moveNotes();
         void hideNotes();
@@ -107,7 +111,7 @@ final class CompanionScreen extends LinearLayout {
         row.addView(title, new LayoutParams(0, -2, 1));
         TextView tag = label(switch (data.page) {
             case PROGRESS -> data.unpairing ? "Unpairing" : "Pairing";
-            case PAIRED, UNPAIR -> "Paired";
+            case PAIRED, UNPAIR, REPLACE -> "Paired";
             case FROZEN, UNREACHABLE, CODE, ERROR -> "Needs attention";
             case ONYX, NOTES -> "Before you connect";
             case MOVE -> data.paired ? "Paired" : "Before you connect";
@@ -130,6 +134,7 @@ final class CompanionScreen extends LinearLayout {
             case UNREACHABLE -> hero("Can’t reach your server.", data.server, R.drawable.art_server);
             case CODE -> hero("Use a new code.", "This code has expired, was used, or is not valid.", R.drawable.art_code);
             case ONYX -> hero("Switch from Onyx?", "This tablet is signed in to an Onyx account.", R.drawable.art_onyx);
+            case REPLACE -> hero("Replace the current pairing?", "This tablet is already paired.", R.drawable.art_onyx);
             case MOVE -> hero("Move your notes to Floox?", (data.askedNotebooks > 0 ? notebooks(data.askedNotebooks) + " on this tablet " + (data.askedNotebooks == 1 ? "belongs" : "belong")
                     : "Notes on this tablet belong") + " to another account. Move them to use them with Floox.", R.drawable.art_onyx);
             case NOTES -> hero("Your notes will be hidden.", "Notes on this tablet belong to another account.", R.drawable.art_onyx);
@@ -157,6 +162,22 @@ final class CompanionScreen extends LinearLayout {
             content.addView(text("Download any cloud-only books you want to keep before you continue.", 22, body));
             gap(content, 48);
             actions("Continue", R.drawable.ic_right, actions::continuePair, "Cancel", actions::cancel);
+            return;
+        }
+        if (data.page == Page.REPLACE) {
+            gap(content, 48);
+            line(content, 2);
+            detail(data.currentServer, data.otherUser ? "Server" : "Current server", R.drawable.ic_link);
+            if (!data.otherUser) detail(data.server, "New server", R.drawable.ic_link);
+            gap(content, 48);
+            content.addView(notice("Syncing will change", (data.otherUser
+                    ? "The new code is for another Floox account on this server. The tablet stops syncing with the current account"
+                    : "The tablet stops syncing with the current server and starts syncing with the new one")
+                    + ". Nothing is deleted."));
+            gap(content, 48);
+            content.addView(text("To go back, you need a new pairing code from the current " + (data.otherUser ? "account." : "server."), 22, body));
+            gap(content, 48);
+            actions("Replace pairing", R.drawable.ic_right, actions::replacePairing, "Cancel", actions::cancel);
             return;
         }
         if (data.page == Page.MOVE) {
@@ -448,7 +469,7 @@ final class CompanionScreen extends LinearLayout {
         LinearLayout row = row();
         Button action = button(primary, true, icon, first);
         action.setEnabled(!data.interrupted || data.storageAccess);
-        if (data.page == Page.ONYX || data.page == Page.MOVE || data.page == Page.NOTES) ignoreDoubleTap(action);
+        if (data.page == Page.ONYX || data.page == Page.REPLACE || data.page == Page.MOVE || data.page == Page.NOTES) ignoreDoubleTap(action);
         row.addView(action);
         row.addView(new View(getContext()), new LayoutParams(0, 1, 1));
         if (secondary != null) row.addView(button(secondary, false, 0, second));

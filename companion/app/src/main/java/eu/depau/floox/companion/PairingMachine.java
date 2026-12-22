@@ -43,8 +43,12 @@ public final class PairingMachine {
     static final String NOTES = "key_enable_sync_note_data", READER = "key_enable_sync_reader_data";
     static final String PAIR = "pair", UNPAIR = "unpair";
 
-    /** What to do with notes of another account than the Floox user's, which BOOX would hide. */
-    public enum Notes { ASK, MOVE, HIDE }
+    /**
+     * What the user answered so far. ASK: nothing yet. REPLACE: give up the current pairing. MOVE,
+     * HIDE: that too, and what to do with notes of another account than the Floox user's, which
+     * BOOX would hide.
+     */
+    public enum Answer { ASK, REPLACE, MOVE, HIDE }
 
     // Stored by number. An operation saved by a version without the notes steps resumes one or two
     // steps early, which is harmless: every step checks the live state.
@@ -66,7 +70,7 @@ public final class PairingMachine {
     /**
      * The tablet's notes belong to another BOOX account than the one the Floox user has, so BOOX
      * would hide them after pairing. Nothing on the tablet has changed yet, and pairing again with
-     * the same code and another {@link Notes} choice goes on.
+     * the same code and another {@link Answer} goes on.
      */
     public static final class NotesWouldHide extends IOException {
         /** How many notebooks, or -1 when unknown. */
@@ -80,6 +84,23 @@ public final class PairingMachine {
             this.notebooks = notebooks;
             this.canMove = canMove;
             this.problem = problem;
+        }
+    }
+
+    /**
+     * The tablet is paired already, with another server or another user of this one. Nothing has
+     * changed and the code is still good: pair again with {@link Answer#REPLACE} to go on.
+     */
+    public static final class ReplacesPairing extends IOException {
+        /** The server the tablet is paired with. */
+        public final String current;
+        /** The new code is for another user of that same server. */
+        public final boolean otherUser;
+
+        ReplacesPairing(String current, boolean otherUser) {
+            super("This tablet is already paired with " + current + ".");
+            this.current = current;
+            this.otherUser = otherUser;
         }
     }
 
@@ -392,9 +413,10 @@ public final class PairingMachine {
 
     /**
      * Enrolls with Floox using a single-use code, then switches ksync to it. Throws
-     * {@link NotesWouldHide} before any change unless {@code choice} settles that.
+     * {@link ReplacesPairing}, then {@link NotesWouldHide}, before any change unless
+     * {@code answer} settles that.
      */
-    public void pair(String server, String code, Notes choice) throws Exception {
+    public void pair(String server, String code, Answer answer) throws Exception {
         PairingRequest req = PairingRequest.of(server, code);
         JSONObject s = store.read(STATE);
         if (s != null && s.has("op") && UNPAIR.equals(s.getJSONObject("op").getString("kind"))) {
@@ -404,30 +426,36 @@ public final class PairingMachine {
         NativeBridge.Account a = nativeIO.account();
         // Floox adopts this identity when the user has none yet, which keeps the tablet's notes
         // visible: the signed-in account's, else that of the account the notes came from.
-        List<NativeBridge.Note> rows = choice == Notes.HIDE ? null : notes();
-        String owner = choice == Notes.HIDE ? null : a.loggedIn ? a.uid
+        List<NativeBridge.Note> rows = answer == Answer.HIDE ? null : notes();
+        String owner = answer == Answer.HIDE ? null : a.loggedIn ? a.uid
                 : rows == null ? nativeIO.notesAccountByFiles() : NotesMove.owner(rows, movableOwners(s), null);
         if (!NotesMove.account(owner)) owner = "";
         int notebooks = rows == null ? -1 : NotesMove.notebooks(rows, owner);
-        if (choice == Notes.MOVE) {
+        if (answer == Answer.MOVE) {
             if (rows == null || owner.isEmpty()) throw new NotesWouldHide(notebooks, false, NOT_ALLOWED);
             requireWritable(rows, owner);
         }
+        String current = answer == Answer.ASK ? pairedServer(s, a) : null;
+        boolean sameServer = current != null && origin(current).equals(origin(req.server));
+        if (current != null && !sameServer && !removed(s, current)) throw new ReplacesPairing(current, false);
         // A consumed or ambiguously consumed code is never redeemed twice.
         String digest = sha256(req.server + "\n" + req.code);
         JSONObject profile = digest.equals(enrolledDigest) ? enrolled : null;
         // Nothing to hide when the account has no notes here.
-        boolean mayHide = choice == Notes.ASK && !owner.isEmpty() && (rows == null || !NotesMove.movable(rows, owner).isEmpty());
+        boolean ask = answer == Answer.ASK || answer == Answer.REPLACE;
+        boolean mayHide = ask && !owner.isEmpty() && (rows == null || !NotesMove.movable(rows, owner).isEmpty());
         if (profile == null) {
             JSONObject guard = store.read(REDEEM);
             if (guard != null && digest.equals(guard.optString("digest"))) throw new FreshCodeRequired();
             store.write(REDEEM, new JSONObject().put("digest", digest));
-            try { profile = enroll(req, choice == Notes.ASK ? owner : ""); }
+            try { profile = enroll(req, ask ? owner : ""); }
             catch (FlooxApi.HttpStatus e) {
-                if (e.status != 409 || choice != Notes.ASK || owner.isEmpty()) throw e;
+                if (e.status != 409 || !ask || owner.isEmpty()) throw e;
                 store.delete(REDEEM); // a refused identity leaves the code unused
+                // The tablet offered the ID of the user it is paired as, which the server refuses for any other.
+                if (sameServer && a.loggedIn && !removed(s, current)) throw new ReplacesPairing(current, true);
                 if (mayHide) throw new NotesWouldHide(notebooks, e.canMoveNotes && rows != null, null);
-                pair(server, code, Notes.HIDE);
+                pair(server, code, Answer.HIDE);
                 return;
             }
             enrolled = profile;
@@ -438,7 +466,7 @@ public final class PairingMachine {
 
         String uid = profile.getString("nativeUid");
         JSONObject move = s == null ? null : s.optJSONObject("move"); // an earlier pairing's undo list
-        boolean moving = choice == Notes.MOVE && !owner.equals(uid);
+        boolean moving = answer == Answer.MOVE && !owner.equals(uid);
         if (moving) {
             move = NotesMove.add(move, toMove(profile, rows, owner), owner, uid);
         } else if (move != null) NotesMove.via(move, uid);
@@ -457,6 +485,26 @@ public final class PairingMachine {
         enrolled = null;
         enrolledDigest = null;
         runPair(next);
+    }
+
+    /**
+     * The server the tablet syncs with, whether or not this app remembers pairing it, or the one it
+     * was paired with before an interrupted operation; null when there is none to lose.
+     */
+    private String pairedServer(JSONObject s, NativeBridge.Account a) throws Exception {
+        if (s != null && s.has("op")) return pairedBefore(s) ? s.getJSONObject("profile").getString("serverURL") : null;
+        JSONObject map = nativeIO.read(CLUSTER);
+        String id = map.optString("curClusterId");
+        return a.loggedIn && owned(id) && id.equals(a.clusterId) ? origin(hostOf(id, map, null)) : null;
+    }
+
+    /** The server says it removed this tablet: there is no pairing left to lose. */
+    private boolean removed(JSONObject s, String server) {
+        try {
+            JSONObject profile = s == null ? null : s.optJSONObject("profile");
+            return profile != null && origin(server).equals(origin(profile.getString("serverURL")))
+                    && api.status(profile.getString("serverURL"), profile.getString("companionToken")) == 401;
+        } catch (Exception e) { return false; }
     }
 
     private JSONObject enroll(PairingRequest req, String nativeUid) throws Exception {
