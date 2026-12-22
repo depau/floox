@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -47,6 +48,12 @@ func Register(srv *web.Server, devices *device.Service, blobs blob.Store, sealer
 	}
 	s := &Service{db: srv.DB, server: srv, devices: devices, sealer: sealer, ai: srv.Config.AIBaseURL != "", googleKey: srv.Config.GoogleTranslateKey}
 	devices.Backups = s.listBackups
+	// Tablets offer only the engines they know about, before asking for any quota.
+	devices.SignedIn = func(ctx context.Context, userID string) {
+		if err := s.ensureTranslate(ctx, userID); err != nil {
+			slog.Error("sending a tablet its translation engines failed", "user", userID, "error", err)
+		}
+	}
 	if j != nil {
 		s.publish = j.Publish
 	}

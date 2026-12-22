@@ -156,7 +156,7 @@ func (s *Service) ensureTranslate(ctx context.Context, userID string) error {
 }
 
 // SyncTranslate updates the engines of the tablets that already have them, after
-// the server's key changed; others get them at their first quota check.
+// the server's key changed; others get them when they sign in.
 func (s *Service) SyncTranslate(ctx context.Context) error {
 	var ids []string
 	if err := s.db.NewSelect().Table("users").Column("id").Where("translate_synced").Scan(ctx, &ids); err != nil {

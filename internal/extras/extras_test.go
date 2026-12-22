@@ -183,13 +183,18 @@ func TestUserPowers(t *testing.T) {
 			}
 		}
 	}
-	// The first translation quota check publishes the engine configs once.
+	// The first translation quota check publishes the engine configs once; so
+	// does signing in, for tablets that show their engines before asking.
 	if len(h.sent) != 2 || h.sent[0].body["key"] != "bing" || h.sent[0].body["configStatus"] != 1 || h.sent[1].body["configStatus"] != 0 {
 		t.Fatalf("published %+v", h.sent)
 	}
 	h.do("POST", "/api/1/userPowers/useinfo", strings.NewReader("tag=FY"), "application/x-www-form-urlencoded", -1, "mac-alice")
+	h.s.devices.SignedIn(t.Context(), "alice")
 	if len(h.sent) != 2 {
 		t.Fatalf("republished: %d", len(h.sent))
+	}
+	if h.s.devices.SignedIn(t.Context(), "bob"); len(h.sent) != 4 || h.sent[3].user != "bob" {
+		t.Fatalf("not sent at sign-in: %+v", h.sent)
 	}
 	w := h.do("POST", "/api/1/userPowers/uselimit", strings.NewReader("targets=bing&targets=google"), "application/x-www-form-urlencoded", -1, "mac-alice")
 	if data := decode(t, w)["data"].([]any); len(data) != 2 || data[1].(map[string]any)["login"].(float64) != unlimited {

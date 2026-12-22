@@ -29,6 +29,8 @@ type Service struct {
 	// CommitNotes tells the user's other tablets that notebooks are complete,
 	// given the time of each one's newest file.
 	CommitNotes func(ctx context.Context, userID string, notebooks map[string]int64) error
+	// SignedIn runs after a tablet signed in as the user.
+	SignedIn func(ctx context.Context, userID string)
 	// Backups lists the user's note backups for the Devices page; nil hides them.
 	Backups func(ctx context.Context, userID string, loc *time.Location) ([]Backup, error)
 	// AttachmentGC sweeps the replicator's per-user attachment blobs
@@ -319,6 +321,9 @@ func (s *Service) account(w http.ResponseWriter, r *http.Request) {
 		if uerr != nil {
 			s.failure(w, "account", uerr)
 			return
+		}
+		if s.SignedIn != nil {
+			s.SignedIn(r.Context(), d.UserID)
 		}
 		data = map[string]any{"token": t, "tokenExpiredAt": responseExpiry.Unix()}
 	default:
