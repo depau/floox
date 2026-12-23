@@ -496,7 +496,7 @@ func TestTemplatePassThrough(t *testing.T) {
 	onyx := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/1/writeTemplates":
-			w.Write([]byte(`{"data":[{"id":"onyx1","title":"Onyx grid"}]}`))
+			w.Write([]byte(`{"data":[{"id":"onyx1","_id":"5c6b","title":"Onyx grid ","dpiW":1404,"file":{"url":"http://static.onyx.test/grid.png","md5":"97a8","size":17694}},{"_id":"nofile","title":"Broken"}]}`))
 		case "/api/v2/boox/resource/layout":
 			w.Write([]byte(`{"result_code":0,"data":{"version":7}}`))
 		}
@@ -512,7 +512,17 @@ func TestTemplatePassThrough(t *testing.T) {
 	if w := h.form("/settings/templates", 0, url.Values{"action": {"onyx"}, "onyx_templates": {"on"}}); w.Code != 303 {
 		t.Fatalf("save: %d", w.Code)
 	}
-	if l := decode(t, h.do("GET", "/api/1/writeTemplates", nil, "", -1, "mac-alice"))["data"].([]any); len(l) != 1 || l[0].(map[string]any)["id"] != "onyx1" {
+	const hub = "/api/v1/boox/template-hub/templates"
+	list := h.do("GET", hub, nil, "", -1, "mac-alice").Body.String()
+	for _, want := range []string{`"name":"Onyx grid"`, `"id":"5c6b"`, `"value":"https://static.onyx.test/grid.png"`, `"md5":"97a8"`, `"name":"Onyx grid.png"`, "Onyx · 18 KB"} {
+		if !strings.Contains(list, want) {
+			t.Errorf("no %s in the hub's list %s", want, list)
+		}
+	}
+	if strings.Contains(list, "Broken") || strings.Contains(h.do("GET", hub, nil, "", -1, "mac-bob").Body.String(), "Onyx") {
+		t.Error("the hub lists a template without a file, or Onyx's for someone who didn't ask")
+	}
+	if l := decode(t, h.do("GET", "/api/1/writeTemplates", nil, "", -1, "mac-alice"))["data"].([]any); len(l) != 2 || l[0].(map[string]any)["id"] != "onyx1" {
 		t.Fatalf("merged %v", l)
 	}
 	if v := decode(t, h.do("GET", "/api/v2/boox/resource/layout", nil, "", -1, "mac-alice"))["data"].(map[string]any)["version"]; v != 7.0 {
@@ -520,6 +530,10 @@ func TestTemplatePassThrough(t *testing.T) {
 	}
 	if l := decode(t, h.do("GET", "/api/1/writeTemplates", nil, "", -1, "mac-bob"))["data"].([]any); len(l) != 0 {
 		t.Fatalf("bob merged %v", l)
+	}
+	onyx.Close()
+	if w := h.do("GET", hub, nil, "", -1, "mac-alice"); w.Code != 200 || !strings.Contains(w.Body.String(), "Could not load Onyx's templates.") && !strings.Contains(w.Body.String(), `Onyx\u0027s`) {
+		t.Errorf("Onyx down: %d %s", w.Code, w.Body)
 	}
 }
 

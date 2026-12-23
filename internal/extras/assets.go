@@ -133,13 +133,7 @@ func (s *Service) assetsPage(w http.ResponseWriter, r *http.Request, kind, title
 		return
 	}
 	data.Size = sizeLabel(size)
-	data.Pager = web.Pager{Page: page, Pages: max(int(count+23)/24, 1)}
-	if page > 1 {
-		data.Pager.PrevURL = fmt.Sprintf("%s?page=%d", base, page-1)
-	}
-	if page < data.Pager.Pages {
-		data.Pager.NextURL = fmt.Sprintf("%s?page=%d", base, page+1)
-	}
+	data.Pager = web.Pager{Page: page, Pages: max(int(count+23)/24, 1), URL: base}
 	if id := r.URL.Query().Get("preview"); id != "" {
 		data.Preview = new(asset)
 		if err = s.db.NewSelect().Model(data.Preview).Where("id = ? AND user_id = ? AND kind = ?", id, user.ID, kind).Scan(r.Context()); err != nil {
@@ -362,7 +356,11 @@ func (s *Service) writeTemplates(w http.ResponseWriter, r *http.Request) {
 			"file": map[string]any{"url": s.server.Config.PublicURL + "/api/v1/boox/files/" + a.ID, "md5": a.MD5, "minetype": a.ContentType, "size": a.Bytes}})
 	}
 	if p, err := s.prefs(r.Context(), userID); err == nil && p.OnyxTemplates {
-		data = append(data, s.onyxTemplates(r.Context(), r.URL.RawQuery)...)
+		var onyx []any
+		if err := s.onyxTemplates(r.Context(), r.URL.RawQuery, &onyx); err != nil {
+			slog.Warn("Onyx's templates are unavailable", "error", err)
+		}
+		data = append(data, onyx...)
 	}
 	reply(w, 200, map[string]any{"data": data})
 }
@@ -374,26 +372,48 @@ func dim(n int) string {
 	return strconv.Itoa(n)
 }
 
-// onyxTemplates fetches Onyx's catalogue; a failure just leaves it out.
-func (s *Service) onyxTemplates(ctx context.Context, rawQuery string) []any {
+// onyxTemplates decodes Onyx's public templates into out. Its newer hub lists
+// more, but gives their files only to Onyx accounts.
+func (s *Service) onyxTemplates(ctx context.Context, rawQuery string, out any) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	u := s.onyx.JoinPath("/api/1/writeTemplates")
 	u.RawQuery = rawQuery
 	req, err := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
 	if err != nil {
-		return nil
+		return err
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil
+		return err
 	}
 	defer resp.Body.Close()
-	var body struct {
-		Data []any `json:"data"`
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("%s answered %s", u.Host, resp.Status)
 	}
-	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&body) != nil {
-		return nil
+	return json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&struct{ Data any }{out})
+}
+
+// onyxTemplate is one of Onyx's public templates.
+type onyxTemplate struct {
+	ID    string `json:"_id"`
+	Title string
+	File  struct {
+		URL, MD5 string
+		Size     int64
 	}
-	return body.Data
+}
+
+// hubItem describes a template to the Template Hub page's script.
+func hubItem(id, name, format, file, md5 string, size int64, preview, meta string) map[string]any {
+	title := []map[string]string{{"locale": "en", "value": name}}
+	// Type 2 is a paper template; the app imports only TEMPLATE libraries of
+	// type 2 or 3. The attachment name is the downloaded file's name, and the
+	// md5 is checked after the download.
+	return map[string]any{"name": name, "meta": meta, "preview": preview, "format": format,
+		"library": map[string]any{"id": id, "name": name, "type": 2, "resourceType": "TEMPLATE", "version": 1, "groupName": title,
+			"attachments": []any{map[string]any{"uniqueId": id, "name": strings.ReplaceAll(name, "/", "-") + "." + format, "format": format,
+				"value": file, "md5": md5, "size": size, "displayName": title}}}}
 }
 
 func (s *Service) onyxTemplatesOn(r *http.Request) bool {
@@ -422,8 +442,8 @@ func (s *Service) resourceItems(w http.ResponseWriter, r *http.Request) {
 	reply(w, 200, map[string]any{"result_code": 0, "data": map[string]any{"items": []any{}}})
 }
 
-// hubTemplates lists the user's templates for the Template Hub page's script,
-// each with the notes app's LibraryBean payload for native.downloadLibrary.
+// hubTemplates lists the user's templates, and Onyx's when the user wants
+// them, for the Template Hub page's script, each with the notes app's LibraryBean payload for native.downloadLibrary.
 // The page loads without credentials, so the script sends the bearer it reads
 // from native.getHeaders().
 func (s *Service) hubTemplates(w http.ResponseWriter, r *http.Request) {
@@ -444,16 +464,27 @@ func (s *Service) hubTemplates(w http.ResponseWriter, r *http.Request) {
 		if a.Image() {
 			preview = file
 		}
-		title := []map[string]string{{"locale": "en", "value": a.Name}}
-		// Type 2 is a paper template; the app imports only TEMPLATE libraries of
-		// type 2 or 3. The attachment name is the downloaded file's name, and the
-		// md5 is checked after the download.
-		data = append(data, map[string]any{"name": a.Name, "meta": a.Meta(), "preview": preview, "format": a.Format,
-			"library": map[string]any{"id": a.ID, "name": a.Name, "type": 2, "resourceType": "TEMPLATE", "version": 1, "groupName": title,
-				"attachments": []any{map[string]any{"uniqueId": a.ID, "name": a.Name + "." + a.Format, "format": a.Format,
-					"value": file, "md5": a.MD5, "size": a.Bytes, "displayName": title}}}})
+		data = append(data, hubItem(a.ID, a.Name, a.Format, file, a.MD5, a.Bytes, preview, a.Meta()))
 	}
-	reply(w, 200, map[string]any{"data": data})
+	answer := map[string]any{}
+	if p, err := s.prefs(r.Context(), userID); err == nil && p.OnyxTemplates {
+		var onyx []onyxTemplate
+		if err := s.onyxTemplates(r.Context(), "", &onyx); err != nil {
+			slog.Warn("Onyx's templates are unavailable", "error", err)
+			answer["error"] = "Could not load Onyx's templates."
+		}
+		for _, t := range onyx {
+			// The files are served over HTTPS too, which the page needs for the previews.
+			file := strings.Replace(t.File.URL, "http://", "https://", 1)
+			format := strings.TrimPrefix(path.Ext(file), ".")
+			if t.ID == "" || t.File.MD5 == "" || format != "png" {
+				continue
+			}
+			data = append(data, hubItem(t.ID, strings.TrimSpace(t.Title), format, file, t.File.MD5, t.File.Size, file, "Onyx · "+sizeLabel(t.File.Size)))
+		}
+	}
+	answer["data"] = data
+	reply(w, 200, answer)
 }
 
 // templateHub is the notes app's Template Hub page, shown on the tablet.

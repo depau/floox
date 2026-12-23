@@ -13,7 +13,7 @@
     p.className = "error";
     p.setAttribute("role", "alert");
     p.textContent = text;
-    list.replaceChildren(p);
+    list.prepend(p);
   }
 
   // Status values are the app's download states: 0 not started, 1 downloading,
@@ -93,8 +93,10 @@
     })
     .then(function (body) {
       render(body.data || []);
+      if (body.error) message(body.error);
     })
     .catch(function () {
+      list.replaceChildren();
       message("Could not load your templates.");
     });
 })();
