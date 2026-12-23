@@ -143,14 +143,8 @@ func (s *Service) book(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	link := func(key string) func(int) string {
-		return func(n int) string {
-			q := r.URL.Query()
-			q.Set(key, strconv.Itoa(n))
-			q.Del("notice")
-			return b.URL + "?" + q.Encode()
-		}
-	}
+	q := r.URL.Query()
+	q.Del("notice")
 	for _, list := range []struct {
 		mode, key  string
 		out        *[]mark
@@ -164,7 +158,7 @@ func (s *Service) book(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-		*list.pagerField = pager(number, *list.count, markPage, link(list.key))
+		*list.pagerField = pager(number, *list.count, markPage, b.URL+"?"+q.Encode()+"#"+list.key, list.key)
 	}
 	p := s.server.Page(r, b.Title, "library", v)
 	p.Crumbs = []web.Crumb{{Label: "Library", URL: "/library"}, {Label: b.Title}}

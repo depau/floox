@@ -23,7 +23,7 @@
 <div class="page">
 <div class="book-grid">{{range $d.Books}}<a class="book-card" href="{{.URL}}">{{if .CoverURL}}<img class="cover" src="{{.CoverURL}}" alt="Cover: {{.Title}}" loading="lazy">{{else}}{{template "cover" .Cover}}{{end}}<h3>{{.Title}}</h3><p class="muted">{{.Author}}</p><div class="book-progress"><span class="meta">{{.Status}}</span><progress class="progress" value="{{.Percent}}" max="100" aria-label="Reading progress">{{.Percent}}%</progress><span class="meta">{{.Percent}}%</span></div></a>{{else}}<p>No books.</p>{{end}}</div>
 </div>
-<footer class="list-footer"><p class="meta">Showing {{len $d.Books}} of {{$d.Total}} books</p>{{if gt $d.Pager.Pages 1}}{{template "pager" $d.Pager}}{{end}}</footer>
+<footer class="list-footer"><p class="meta">{{if $d.Books}}{{$d.First}}–{{$d.Last}} of {{end}}{{$d.Total}} books</p>{{if gt $d.Pager.Pages 1}}{{template "pager" $d.Pager}}{{end}}</footer>
 <script>
 document.querySelector("#upload input[type=file]").addEventListener("change", function () {
   var form = this.form, bar = form.querySelector("progress"), x = new XMLHttpRequest();

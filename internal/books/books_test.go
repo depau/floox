@@ -437,7 +437,7 @@ func TestLibraryFiltersSortSearchShelvesPages(t *testing.T) {
 	for i := range 8 {
 		h.ingest(fmt.Sprintf("s%d", i), map[string]any{"modeType": 3, "name": fmt.Sprintf("Shelf %d", i), "status": 0})
 	}
-	if body := h.get(0, "/library?status=reading").Body.String(); !strings.Contains(body, `id="library-shelf"`) || !strings.Contains(body, "Showing 10 of 10 books") {
+	if body := h.get(0, "/library?status=reading").Body.String(); !strings.Contains(body, `id="library-shelf"`) || !strings.Contains(body, "1–10 of 10 books") {
 		t.Fatal("many shelves not shown as a dropdown")
 	}
 	if strings.Contains(h.get(0, "/library").Body.String(), "Statistics") {

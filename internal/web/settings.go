@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"fmt"
 	"github.com/depau/floox/internal/auth"
 	"github.com/uptrace/bun"
 	"net/http"
@@ -176,16 +175,7 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, status int, m
 	for _, c := range counts {
 		data.Tablets[c.UserID] = c.N
 	}
-	data.Pager = Pager{Page: page, Pages: int((count + 49) / 50)}
-	if data.Pager.Pages == 0 {
-		data.Pager.Pages = 1
-	}
-	if page > 1 {
-		data.Pager.PrevURL = fmt.Sprintf("/settings/users?page=%d", page-1)
-	}
-	if page < data.Pager.Pages {
-		data.Pager.NextURL = fmt.Sprintf("/settings/users?page=%d", page+1)
-	}
+	data.Pager = Pager{Page: page, Pages: max(int((count+49)/50), 1), URL: "/settings/users"}
 	if id := r.URL.Query().Get("edit"); id != "" {
 		data.Edit = new(auth.User)
 		if err = s.DB.NewSelect().Model(data.Edit).Where("id = ?", id).Scan(r.Context()); err != nil {

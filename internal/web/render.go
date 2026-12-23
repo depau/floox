@@ -52,10 +52,6 @@ func (p *Page) Heading() string {
 	}
 	return p.Crumbs[len(p.Crumbs)-1].Label
 }
-type Pager struct {
-	Page, Pages      int
-	PrevURL, NextURL string
-}
 type Cover struct{ Title, Author string }
 
 //go:embed templates static

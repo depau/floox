@@ -292,6 +292,8 @@ func (s *Service) List(ctx context.Context, userID string, f Filter) (Listing, e
 		out.Filter.Status, f.Status = "", ""
 		out.Total = out.Counts[""]
 	}
+	f.Page = min(f.Page, max((out.Total+pageSize-1)/pageSize, 1))
+	out.Filter.Page = f.Page
 	order := sorts[f.Sort]
 	switch f.Sort {
 	case "author":
@@ -311,22 +313,18 @@ func (s *Service) List(ctx context.Context, userID string, f Filter) (Listing, e
 			return out, err
 		}
 	}
-	out.Pager = pager(f.Page, out.Total, pageSize, func(n int) string { return f.Link("page", strconv.Itoa(n)) })
+	out.Pager = pager(f.Page, out.Total, pageSize, f.Link("page", ""), "")
 	out.Shelves, err = s.Shelves(ctx, userID)
 	return out, err
 }
 
-func pager(number, total, size int, link func(int) string) web.Pager {
-	pages := max((total+size-1)/size, 1)
-	p := web.Pager{Page: number, Pages: pages}
-	if number > 1 {
-		p.PrevURL = link(number - 1)
-	}
-	if number < pages {
-		p.NextURL = link(number + 1)
-	}
-	return p
+func pager(number, total, size int, address, key string) web.Pager {
+	return web.Pager{Page: number, Pages: max((total+size-1)/size, 1), URL: address, Key: key}
 }
+
+// First and Last are the positions of the page's books in the whole list.
+func (l Listing) First() int { return (l.Filter.Page-1)*pageSize + 1 }
+func (l Listing) Last() int  { return l.First() + len(l.Books) - 1 }
 
 func (s *Service) prefix(ctx context.Context, userID string, b *Book, kind string) (string, error) {
 	uid, err := device.EnsureUID(ctx, s.db, userID)

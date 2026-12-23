@@ -299,13 +299,10 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Results = append(data.Results, res)
 	}
-	data.Pager = web.Pager{Page: n, Pages: n}
+	// Catalogues don't say how many books they have.
+	data.Pager = web.Pager{Page: n, Pages: n, URL: link(selected, 1)}
 	if len(all) > end {
-		data.Pager.Pages = n + 1
-		data.Pager.NextURL = link(selected, n+1)
-	}
-	if n > 1 {
-		data.Pager.PrevURL = link(selected, n-1)
+		data.Pager.Pages, data.Pager.Open = n+1, true
 	}
 	page := s.page(r, "Store", data)
 	if fragment {

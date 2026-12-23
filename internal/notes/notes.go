@@ -190,18 +190,9 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	if pages < 1 {
 		pages = 1
 	}
-	data.Pager = web.Pager{Page: number, Pages: pages}
-	values := url.Values{}
+	data.Pager = web.Pager{Page: number, Pages: pages, URL: "/notes"}
 	if folder != "" {
-		values.Set("folder", folder)
-	}
-	if number > 1 {
-		values.Set("page", strconv.Itoa(number-1))
-		data.Pager.PrevURL = "/notes?" + values.Encode()
-	}
-	if number < pages {
-		values.Set("page", strconv.Itoa(number+1))
-		data.Pager.NextURL = "/notes?" + values.Encode()
+		data.Pager.URL += "?folder=" + url.QueryEscape(folder)
 	}
 	p := s.server.Page(r, "Notes", "notes", data)
 	p.Crumbs = []web.Crumb{{Label: "Notes"}, {Label: "Notebooks"}}
@@ -229,7 +220,7 @@ func (s *Service) viewer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := "/notes/" + url.PathEscape(n.id)
-	data := notebook{Title: n.meta.Title, URL: base, Pager: web.Pager{Page: current, Pages: len(n.ids)}, Notice: sendNotices[r.URL.Query().Get("notice")]}
+	data := notebook{Title: n.meta.Title, URL: base, Pager: web.Pager{Page: current, Pages: len(n.ids), URL: base}, Notice: sendNotices[r.URL.Query().Get("notice")]}
 	if s.Books != nil {
 		if data.People, err = web.People(ctx, s.server.DB, user); err == nil {
 			data.SentBy, err = web.SentBy(ctx, s.server.DB, user, n.meta.UniqueID)
@@ -238,12 +229,6 @@ func (s *Service) viewer(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
-	}
-	if current > 1 {
-		data.Pager.PrevURL = base + "?page=" + strconv.Itoa(current-1)
-	}
-	if current < len(n.ids) {
-		data.Pager.NextURL = base + "?page=" + strconv.Itoa(current+1)
 	}
 	if len(n.ids) > 0 {
 		data.Image = imageURL(n.id, current, 936, n.version)
