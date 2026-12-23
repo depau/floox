@@ -588,6 +588,16 @@ Note Air 2 Plus, ksync 32128, paired through PowerSync.
   setup (settings, chart values, manual steps). Nightlies of the app are `0.0.0-nightly.<commits>`
   too. Android orders the app by its versionCode, the number of commits on `main` (it was the
   commit time). Nightlies from before this have higher codes and must be uninstalled first.
+- **2026-12-23, lists and catalogues:**
+  - every list has page numbers with the first and last page; beyond seven pages also "Go to
+    page". The Store links only the pages found so far: catalogues don't say how many there are,
+    and a far page needs all the ones before it;
+  - "All sources" lets the catalogues take turns;
+  - browsing stays on a catalogue's host. A catalogue whose sections live on another host shows
+    only what is on its own.
+- **2026-12-23, Onyx Template Hub pass-through:** the Hub page lists Onyx's public templates (15)
+  after the user's own. Onyx's newer hub lists more, but answers their downloads only for an Onyx
+  account, which a paired tablet doesn't have; Floox would need the user's Onyx login.
 - **2026-12-21, findings while building the pairing pages:**
   - browsers offer WebUSB only over HTTPS (or on localhost), so an `http://` server can pair only
     on the tablet, and the USB page says so;
