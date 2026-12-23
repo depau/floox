@@ -51,6 +51,8 @@ type Client struct {
 	Refresh bool
 	// Offline serves cached feeds only and returns ErrNotCached for the rest.
 	Offline bool
+	// Wait, when set, bounds how long each feed may take.
+	Wait time.Duration
 }
 
 // New returns a client for a catalog. catalogURL is used as given: a trailing
@@ -81,6 +83,12 @@ func (c *Client) get(ctx context.Context, u string, kind Kind) ([]byte, string, 
 	if err := ctx.Err(); err != nil {
 		return nil, "", err
 	}
+	caller := ctx
+	if c.Wait > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.Wait)
+		defer cancel()
+	}
 	if c.Cache == nil {
 		if c.Offline {
 			return nil, "", ErrNotCached
@@ -104,7 +112,7 @@ func (c *Client) get(ctx context.Context, u string, kind Kind) ([]byte, string, 
 	}
 	e, err := c.Cache.join(ctx, key, func() (*cacheEntry, error) { return c.fetch(ctx, u, kind, old) })
 	if err != nil {
-		if old != nil && ctx.Err() == nil {
+		if old != nil && caller.Err() == nil {
 			// A refresh that fails keeps the copy we have.
 			return old.body, old.base, nil
 		}

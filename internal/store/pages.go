@@ -25,8 +25,13 @@ import (
 
 const perPage = 24
 
-// feedTimeout bounds what a page waits for one catalogue.
-const feedTimeout = 20 * time.Second
+// feedTimeout bounds what a page waits for one feed. A page can need several
+// from a catalogue; pageTimeout bounds them together, below the 60 seconds
+// many reverse proxies allow.
+var (
+	feedTimeout = 20 * time.Second
+	pageTimeout = 55 * time.Second
+)
 
 type chip struct {
 	Label, URL string
@@ -245,8 +250,8 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 		wg.Go(func() {
 			c, err := s.client(p)
 			if err == nil {
-				c.Refresh = refresh
-				tctx, cancel := context.WithTimeout(ctx, feedTimeout)
+				c.Refresh, c.Wait = refresh, feedTimeout
+				tctx, cancel := context.WithTimeout(ctx, pageTimeout)
 				defer cancel()
 				err = walk(tctx, c, q, shallow, func(e opds.Entry) (bool, error) {
 					lists[i] = append(lists[i], found{p, e})

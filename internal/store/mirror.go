@@ -177,6 +177,7 @@ func fileOf(e opds.Entry, b ExternalBook) int {
 // A shallow walk does not download book feeds missing from the cache: it
 // visits the navigation entry linking to it instead, a stub without
 // acquisitions, so the Store can show the page before the books' details.
+// A feed that ran out of time is reported once nothing else is left to visit.
 func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit func(opds.Entry) (bool, error)) error {
 	var root *opds.Feed
 	var err error
@@ -202,6 +203,7 @@ func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit
 	entries := map[string]bool{}
 	queue := []step{{feed: root}}
 	var links []link
+	var late error
 	for len(queue) > 0 || len(links) > 0 {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -232,7 +234,7 @@ func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit
 			if len(batch) == 0 {
 				pick(func(link) bool { return true })
 			}
-			ok := make([]bool, len(batch))
+			ok, errs := make([]bool, len(batch)), make([]error, len(batch))
 			var wg sync.WaitGroup
 			for i := range batch {
 				wg.Go(func() {
@@ -246,13 +248,15 @@ func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit
 					} else {
 						b.feed, err = c.GetFeed(ctx, b.url)
 					}
-					ok[i] = err == nil
+					ok[i], errs[i] = err == nil, err
 				})
 			}
 			wg.Wait()
 			for i, b := range batch {
 				if ok[i] {
 					queue = append(queue, b)
+				} else if errors.Is(errs[i], context.DeadlineExceeded) {
+					late = errs[i]
 				}
 			}
 			continue
@@ -302,7 +306,7 @@ func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit
 			links = append([]link{{url: st.feed.NextURL}}, links...)
 		}
 	}
-	return nil
+	return late
 }
 
 // Add publishes a selected OPDS format. Its bytes are kept for a day, so the

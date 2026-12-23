@@ -260,3 +260,43 @@ func TestWarmFillsLandingPage(t *testing.T) {
 		t.Fatalf("warmed entry = %+v %v", e, err)
 	}
 }
+
+// A page may need several slow feeds; only one that stays silent is given up on.
+func TestStoreWaitsPerFeed(t *testing.T) {
+	defer func(d time.Duration) { feedTimeout = d }(feedTimeout)
+	feedTimeout = time.Second
+	for _, hang := range []bool{false, true} {
+		t.Run(fmt.Sprintf("hang=%v", hang), func(t *testing.T) {
+			h := setup(t)
+			release := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := 1
+				fmt.Sscanf(r.URL.Path, "/opds/%d", &n)
+				if hang && n == 2 {
+					<-release
+					return
+				}
+				time.Sleep(400 * time.Millisecond)
+				body := fmt.Sprintf(`<link rel="next" type="application/atom+xml" href="/opds/%d"/>`, n+1)
+				for i := range 8 {
+					body += fmt.Sprintf(`<entry><id>b%[1]d-%[2]d</id><title>Book %[1]d-%[2]d</title><link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/files/%[1]d-%[2]d.epub"/></entry>`, n, i)
+				}
+				fmt.Fprintf(w, acquisition, "list", body)
+			}))
+			t.Cleanup(srv.Close)
+			t.Cleanup(func() { close(release) })
+			if _, err := h.store.DB.Exec(`INSERT INTO catalogues (id, name, url, username, password_enc, created_at) VALUES ('slow', 'Slow books', ?, '', '', 1)`, srv.URL+"/opds"); err != nil {
+				t.Fatal(err)
+			}
+			body := h.within(10*time.Second, "/store?fragment=1&details=1").Body.String()
+			books, failed, next := strings.Count(body, `href="/store/book/`), strings.Contains(body, "Could not reach Slow books"), strings.Contains(body, `rel="next"`)
+			if hang {
+				if books < 8 || !failed {
+					t.Fatalf("silent feed: books=%d failed=%v", books, failed)
+				}
+			} else if books < perPage || failed || !next {
+				t.Fatalf("slow feeds: books=%d failed=%v next=%v", books, failed, next)
+			}
+		})
+	}
+}
