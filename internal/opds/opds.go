@@ -156,7 +156,7 @@ func (c *Client) fetch(ctx context.Context, u string, kind Kind, old *cacheEntry
 		return nil, fmt.Errorf("opds: GET %s: feed larger than %d bytes", u, maxFeedBody)
 	}
 	e := &cacheEntry{key: c.cacheKey(u), scope: c.Scope, base: resp.Request.URL.String(), body: body, etag: resp.Header.Get("ETag"), lastModified: resp.Header.Get("Last-Modified"), kind: kind}
-	if c.Cache != nil {
+	if c.Cache != nil && !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
 		e.fetched = c.Cache.now()
 		c.Cache.put(ctx, e)
 	}
@@ -357,7 +357,7 @@ func parseFeed(base *url.URL, rf rawFeed) (*Feed, error) {
 		case relSelf:
 			f.SelfURL = abs
 		case relSubsection:
-			if strings.Contains(l.Type, "application/atom+xml") {
+			if strings.Contains(l.Type, "application/atom+xml") && sameSite(base, abs) {
 				l.Href = abs
 				f.Navigation = append(f.Navigation, l)
 			}
@@ -429,7 +429,7 @@ func parseEntry(base *url.URL, re rawEntry) *Entry {
 				e.Thumbnail = abs
 			}
 		}
-		if strings.Contains(l.Type, "application/atom+xml") && (l.Rel == "" || l.Rel == relSubsection) {
+		if strings.Contains(l.Type, "application/atom+xml") && (l.Rel == "" || l.Rel == relSubsection) && sameSite(base, abs) {
 			l.Href = abs
 			e.Navigation = append(e.Navigation, l)
 		}
@@ -730,6 +730,14 @@ func Resolve(baseURL, href string) string {
 		return href
 	}
 	return resolve(base, href)
+}
+
+// sameSite reports whether a section is on its catalog's host. gutenberg.org
+// lists its Facebook, Bluesky and Mastodon pages as sections.
+func sameSite(base *url.URL, address string) bool {
+	u, err := url.Parse(address)
+	bare := func(host string) string { return strings.TrimPrefix(strings.ToLower(host), "www.") }
+	return err == nil && bare(u.Hostname()) == bare(base.Hostname())
 }
 
 // ValidateURL checks a catalog URL a user typed into Settings. A trailing slash

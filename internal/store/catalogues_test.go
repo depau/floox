@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/depau/floox/internal/config"
@@ -138,6 +139,37 @@ func TestGutenbergSlashMigration(t *testing.T) {
 	for _, c := range list {
 		if c.URL != want[c.ID] {
 			t.Errorf("%s became %s", c.ID, c.URL)
+		}
+	}
+}
+
+// gutenberg.org lists its social media pages as sections of the catalogue.
+func TestStoreStaysInTheCatalogue(t *testing.T) {
+	h := setup(t)
+	var visits atomic.Int32
+	social := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { visits.Add(1) }))
+	defer social.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		section := func(title, href string) string {
+			return fmt.Sprintf(`<entry><id>%s</id><title>%s</title><link rel="subsection" type="application/atom+xml;profile=opds-catalog" href="%s"/></entry>`, href, title, href)
+		}
+		switch r.URL.Path {
+		case "/opds":
+			fmt.Fprintf(w, acquisition, "root", section("Follow us", strings.Replace(social.URL, "127.0.0.1", "localhost", 1)+"/us")+section("New", "/new?sort=date"))
+		case "/new":
+			fmt.Fprintf(w, acquisition, "new", section("Follow us too", strings.Replace(social.URL, "127.0.0.1", "localhost", 1)+"/too")+`<entry><id>b</id><title>A book.</title><link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/b.epub"/></entry>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	if _, err := h.store.DB.Exec(`INSERT INTO catalogues (id, name, url, username, password_enc, created_at) VALUES ('c', 'C', ?, '', '', 1)`, srv.URL+"/opds"); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"/store?fragment=1", "/store?full=1"} {
+		body := h.do("GET", target, nil, h.cookie).Body.String()
+		if !strings.Contains(body, "A book.") || strings.Contains(body, "Follow us") || visits.Load() != 0 {
+			t.Errorf("%s: %d requests left the catalogue", target, visits.Load())
 		}
 	}
 }
