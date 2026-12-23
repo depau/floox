@@ -146,7 +146,7 @@ func (c *Client) fetch(ctx context.Context, u string, kind Kind, old *cacheEntry
 	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return nil, fmt.Errorf("opds: GET %s: %s: %s", u, resp.Status, strings.TrimSpace(string(body)))
+		return nil, &StatusError{URL: u, Status: resp.Status, Body: strings.TrimSpace(string(body))}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedBody+1))
 	if err != nil {
@@ -161,6 +161,13 @@ func (c *Client) fetch(ctx context.Context, u string, kind Kind, old *cacheEntry
 		c.Cache.put(ctx, e)
 	}
 	return e, nil
+}
+
+// StatusError is a feed request answered with something other than 200.
+type StatusError struct{ URL, Status, Body string }
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("opds: GET %s: %s: %s", e.URL, e.Status, e.Body)
 }
 
 // Link is an atom:link.
@@ -725,8 +732,8 @@ func Resolve(baseURL, href string) string {
 	return resolve(base, href)
 }
 
-// ValidateURL checks a catalog URL a user typed into Settings and returns it
-// normalised.
+// ValidateURL checks a catalog URL a user typed into Settings. A trailing slash
+// stays: gutenberg.org answers 404 without it.
 func ValidateURL(s string) (string, error) {
 	u, err := url.Parse(s)
 	if err != nil {
@@ -738,5 +745,5 @@ func ValidateURL(s string) (string, error) {
 	if u.Host == "" {
 		return "", fmt.Errorf("opds: catalog URL has no host")
 	}
-	return strings.TrimSuffix(u.String(), "/"), nil
+	return u.String(), nil
 }

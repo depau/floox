@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/depau/floox/internal/opds"
@@ -22,6 +24,9 @@ import (
 )
 
 const perPage = 24
+
+// feedTimeout bounds what a page waits for one catalogue.
+const feedTimeout = 20 * time.Second
 
 type chip struct {
 	Label, URL string
@@ -230,21 +235,44 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 		p provider
 		e opds.Entry
 	}
-	var all []found
 	need := n*perPage + 1
-	for _, p := range providers {
-		if (selected != "" && selected != p.ID) || len(all) >= need {
-			continue
-		}
-		c, err := s.client(p)
-		if err == nil {
-			c.Refresh = refresh
-			tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-			err = walk(tctx, c, q, shallow, func(e opds.Entry) (bool, error) { all = append(all, found{p, e}); return len(all) < need, nil })
-			cancel()
-		}
+	if selected != "" {
+		providers = slices.DeleteFunc(providers, func(p provider) bool { return p.ID != selected })
+	}
+	lists, errs := make([][]found, len(providers)), make([]error, len(providers))
+	var wg sync.WaitGroup
+	for i, p := range providers {
+		wg.Go(func() {
+			c, err := s.client(p)
+			if err == nil {
+				c.Refresh = refresh
+				tctx, cancel := context.WithTimeout(ctx, feedTimeout)
+				defer cancel()
+				err = walk(tctx, c, q, shallow, func(e opds.Entry) (bool, error) {
+					lists[i] = append(lists[i], found{p, e})
+					return len(lists[i]) < need, nil
+				})
+			}
+			errs[i] = err
+		})
+	}
+	wg.Wait()
+	for i, err := range errs {
 		if err != nil {
-			data.Unavailable = append(data.Unavailable, p.Name)
+			data.Unavailable = append(data.Unavailable, providers[i].Name)
+			if ctx.Err() == nil {
+				slog.Warn("catalogue unavailable", "name", providers[i].Name, "error", feedProblem(err))
+			}
+		}
+	}
+	// The catalogues take turns, or the first one would fill every page.
+	var all []found
+	for i, more := 0, true; more && len(all) < need; i++ {
+		more = false
+		for _, list := range lists {
+			if i < len(list) {
+				all, more = append(all, list[i]), true
+			}
 		}
 	}
 	start := min((n-1)*perPage, len(all))

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -204,6 +205,32 @@ func (s *Service) testSource(ctx context.Context, p Source) error {
 	}
 	return nil
 }
+func (s *Service) testCatalogue(ctx context.Context, p Catalogue) error {
+	c, err := s.client(catalogueProvider(p))
+	if err != nil {
+		return err
+	}
+	c.Cache = nil
+	ctx, cancel := context.WithTimeout(ctx, feedTimeout)
+	defer cancel()
+	_, err = c.Root(ctx)
+	return err
+}
+
+// feedProblem says why a feed didn't open, without its URL, which can hold a key.
+func feedProblem(err error) string {
+	var status *opds.StatusError
+	var request *url.Error
+	switch {
+	case errors.As(err, &status):
+		return "the server answered " + status.Status
+	case errors.Is(err, context.DeadlineExceeded):
+		return "the server took too long to answer"
+	case errors.As(err, &request):
+		return request.Err.Error()
+	}
+	return "the answer is not an OPDS feed"
+}
 func (s *Service) cataloguesPage(w http.ResponseWriter, r *http.Request) {
 	s.renderCatalogues(w, r, 200, "", "")
 }
@@ -265,19 +292,27 @@ func (s *Service) saveCatalogue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var err error
+	old := p
 	p.Name = strings.TrimSpace(r.PostForm.Get("name"))
 	p.Username = strings.TrimSpace(r.PostForm.Get("username"))
-	if p.URL, err = opds.ValidateURL(r.PostForm.Get("url")); err != nil || p.Name == "" {
+	if p.URL, err = opds.ValidateURL(strings.TrimSpace(r.PostForm.Get("url"))); err != nil || p.Name == "" {
 		s.renderCatalogues(w, r, 400, "Enter a name and an OPDS URL.", "")
 		return
 	}
-	if slices.ContainsFunc(s.fixed, func(c Catalogue) bool { return c.URL == p.URL }) {
+	if slices.ContainsFunc(s.fixed, func(c Catalogue) bool { return bare(c.URL) == bare(p.URL) }) {
 		s.renderCatalogues(w, r, 400, "The server already has this catalogue.", "")
 		return
 	}
 	if p.PasswordEnc, err = s.seal(r.PostForm.Get("password"), p.PasswordEnc); err != nil {
 		http.Error(w, "Could not protect password.", 500)
 		return
+	}
+	// Renaming works while the catalogue is down.
+	if p.URL != old.URL || p.Username != old.Username || p.PasswordEnc != old.PasswordEnc {
+		if err := s.testCatalogue(ctx, p); err != nil {
+			s.renderCatalogues(w, r, 400, "Could not open the OPDS feed: "+feedProblem(err)+".", "")
+			return
+		}
 	}
 	if p.ID == "" {
 		p.ID = newID()

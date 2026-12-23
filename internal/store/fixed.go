@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/depau/floox/internal/config"
 	"github.com/depau/floox/internal/opds"
@@ -31,7 +32,7 @@ func (s *Service) setFixed(ctx context.Context, list []config.Catalogue) {
 func (s *Service) takeOver(ctx context.Context, fixed Catalogue) error {
 	return s.DB.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		var ids []string
-		if err := tx.NewSelect().Model((*Catalogue)(nil)).Column("id").Where("url = ?", fixed.URL).Scan(ctx, &ids); err != nil || len(ids) == 0 {
+		if err := tx.NewSelect().Model((*Catalogue)(nil)).Column("id").Where("url IN (?)", bun.In([]string{bare(fixed.URL), bare(fixed.URL) + "/"})).Scan(ctx, &ids); err != nil || len(ids) == 0 {
 			return err
 		}
 		if _, err := tx.NewUpdate().Model((*ExternalBook)(nil)).Set("source_id = ?", fixed.ID).Where("source_id IN (?)", bun.In(ids)).Exec(ctx); err != nil {
@@ -44,6 +45,9 @@ func (s *Service) takeOver(ctx context.Context, fixed Catalogue) error {
 		return err
 	})
 }
+
+// bare drops a trailing slash, to tell whether two addresses are the same catalogue.
+func bare(address string) string { return strings.TrimSuffix(address, "/") }
 
 // catalogues lists the environment's and the admin's catalogues by name.
 func (s *Service) catalogues(ctx context.Context) ([]Catalogue, error) {

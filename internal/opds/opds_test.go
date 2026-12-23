@@ -516,7 +516,7 @@ func TestDownloadServerError(t *testing.T) {
 
 func TestValidateURL(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
-		{"https://gutenberg.org/ebooks.opds/", "https://gutenberg.org/ebooks.opds"},
+		{"https://gutenberg.org/ebooks.opds/", "https://gutenberg.org/ebooks.opds/"},
 		{"http://127.0.0.1:8000/opds", "http://127.0.0.1:8000/opds"},
 	} {
 		got, err := ValidateURL(tc.in)
