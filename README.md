@@ -1,27 +1,93 @@
-# Floox
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg"><img src="docs/images/logo.svg" alt="Floox" height="96"></picture>
+</p>
 
-A small, self-hosted server that BOOX tablets sync to instead of the Onyx cloud. Your notes, books
-and reading progress stay on your own server, and you can see them in the browser.
+<p align="center"><b>A small, self-hosted server that BOOX tablets sync to instead of the Onyx cloud.</b><br>
+Your notes, books and reading progress stay on your own server, and you can see them in the browser.</p>
 
-It plugs into what a homelab already runs, such as an OIDC provider or an OPDS library, but needs
+<p align="center">
+  <a href="https://github.com/depau/floox/releases/latest"><img src="https://img.shields.io/github/v/release/depau/floox?style=flat-square&label=release&labelColor=101014&color=5E5E5C" alt="Latest release"></a>
+  <a href="https://github.com/depau/floox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/depau/floox/ci.yml?branch=main&style=flat-square&label=CI&labelColor=101014" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/depau/floox?style=flat-square&labelColor=101014&color=5E5E5C" alt="License: Apache-2.0"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/configuration.md">Configuration</a> ·
+  <a href="deploy/helm/floox/README.md">Helm chart</a> ·
+  <a href="companion/README.md">Companion app</a>
+</p>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.webp"><img src="docs/images/library.webp" alt="The Floox library in the browser: book covers with reading progress"></picture>
+
+Floox plugs into what a homelab already runs, such as an OIDC provider or an OPDS library, but needs
 none of it: Compose and the Helm chart bring their own sign-in.
 
-**What works**
+## What it does
 
-- Notes sync between tablets, with every page on the web and PDF export
-- Books: upload them, sync them with progress, highlights and reading statistics
-- A Store on the tablet, filled from OPDS catalogues such as Project Gutenberg or your own library
-- Templates, screensavers, and translation with Bing or Google
-- Sharing: BOOX's QR codes, and sending books and notebooks to other users of the server
+<table>
+<tr>
+<td width="50%" valign="top">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/note-dark.webp"><img src="docs/images/note.webp" alt="A handwritten notebook page in the browser"></picture>
+<br><b>Notes</b><br>
+They sync between tablets, with every page on the web and PDF export.
+</td>
+<td width="50%" valign="top">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/book-dark.webp"><img src="docs/images/book.webp" alt="A book page with reading progress and highlights"></picture>
+<br><b>Books</b><br>
+Upload them, and they sync with progress and highlights.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/stats-dark.webp"><img src="docs/images/stats.webp" alt="Reading time per day, per tablet and per book"></picture>
+<br><b>Reading statistics</b><br>
+By week, month and year, and by tablet.
+</td>
+<td width="50%" valign="top">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/store-dark.webp"><img src="docs/images/store.webp" alt="The Store in the browser with books from Project Gutenberg"></picture>
+<br><b>Store</b><br>
+Filled from OPDS catalogues, such as Project Gutenberg or your own library.
+</td>
+</tr>
+</table>
 
-**What doesn't**
+**On the tablet**, the Store opens in BOOX's own Store tab, and the small Floox Companion app
+connects the tablet to your server:
 
-- BOOX's shared note groups, PushRead, BOOXDrop's cloud push and sending by email
-- Moving an existing library out of the Onyx cloud: a tablet uploads what it has
+<p align="center">
+  <img src="docs/images/tablet-store.webp" alt="The Store on the tablet" width="40%">
+  &nbsp;&nbsp;
+  <img src="docs/images/companion.webp" alt="Floox Companion, asking for the server address and pairing code" width="40%">
+</p>
 
-**Tested with** one BOOX Note Air 2 Plus on firmware 4.2. Other models with a similar firmware
-should work, but nobody has tried yet: reports are welcome. The tablet needs Android 11 or later.
-Before you pair, back up your notes on the tablet: Notes → ⋮ → Notes Settings → Backup and Restore.
+### Features
+
+| | | |
+|---|---|:---:|
+| **Notes** | Sync between tablets | ✓ |
+| | Every page in the browser, and PDF export | ✓ |
+| | Share by QR code, or send a copy to another user of the server | ✓ |
+| **Books** | Upload in the browser | ✓ |
+| | Progress, highlights and bookmarks | ✓ |
+| | Reading statistics, and highlights as Markdown | ✓ |
+| | Your own OPDS library, with progress synced back | ✓ |
+| **Store** | Project Gutenberg and other OPDS catalogues | ✓ |
+| **Tablet** | Note templates and screensavers | ✓ |
+| | Translation with Bing or Google | ✓ |
+| | BOOXDrop over Wi-Fi | ✓ |
+| | BOOXDrop from anywhere (upload books to Floox instead) | – |
+| | PushRead | – |
+
+Tested with one BOOX Note Air 2 Plus on firmware 4.2. Other models with a similar firmware should
+work, but nobody has tried yet: [reports are welcome](https://github.com/depau/floox/issues). The
+tablet needs Android 11 or later.
+
+Floox can't fetch a library from the Onyx cloud; a tablet uploads what it has.
+
+> [!IMPORTANT]
+> Before you pair, back up your notes on the tablet: Notes → ⋮ → Notes Settings → Backup and
+> Restore.
 
 ## Quick start
 
@@ -62,72 +128,18 @@ On Kubernetes, use the [Helm chart](deploy/helm/floox/README.md).
 
 ## Configuration
 
-Settings are environment variables; `deploy/compose/compose.yml` lists the optional ones.
+Settings are environment variables, and the defaults work without any:
 
-### Database
+| | Default | Or |
+|---|---|---|
+| **[Database](docs/configuration.md#database)** | SQLite | PostgreSQL |
+| **[Sign-in](docs/configuration.md#sign-in)** | Bundled, with passwords | Your own OIDC provider |
+| **[Files](docs/configuration.md#file-storage)** | On disk | An S3-compatible bucket |
+| **[Store catalogues](docs/configuration.md#store-catalogues-and-other-server-wide-settings)** | Added on the web | Set by the server |
 
-SQLite in the data directory by default. For PostgreSQL set `FLOOX_DATABASE_URL=postgres://…`;
-`FLOOX_DATABASE_PASSWORD`, when set, replaces the password in it, so the URL itself holds no secret.
-
-### Sign-in
-
-The bundled dex keeps passwords for the users an admin adds. To use your own OIDC provider, set
-`FLOOX_OIDC_ISSUER`, `FLOOX_OIDC_CLIENT_ID` and `FLOOX_OIDC_CLIENT_SECRET`, register
-`<public URL>/auth/callback` there, and leave out dex and the `FLOOX_DEX_*` variables.
-
-With an external provider, everyone it lets in gets an account at their first sign-in. If
-the provider is open to people you don't know, set the required claim. An account that already
-exists is only linked to an email the provider marks as verified.
-- `FLOOX_BOOTSTRAP_ADMIN_EMAIL` creates the first admin while there are no users. Set it, or the
-  admin claim below: otherwise nobody is an admin.
-- `FLOOX_OIDC_ADMIN_CLAIM` and `FLOOX_OIDC_ADMIN_VALUES` (comma-separated) make users admins
-  when the claim holds one of the values, checked at every sign-in.
-- `FLOOX_OIDC_REQUIRED_CLAIM` and `FLOOX_OIDC_REQUIRED_VALUES` (comma-separated) refuse
-  sign-in, even to existing users, unless the claim holds one of the values. Dex passwords
-  carry no groups, so this is for external providers.
-
-### File storage
-
-Files are stored once per content, whoever uploaded them, under `$FLOOX_DATA_DIR/blobs`. Floox
-deletes files no one references any more every hour; `floox gc` does it on demand.
-
-To keep files in an S3-compatible bucket instead, set `FLOOX_S3_ENDPOINT` (`https://…`, or
-`http://…`), `FLOOX_S3_BUCKET`, `FLOOX_S3_ACCESS_KEY` and `FLOOX_S3_SECRET_KEY` (or
-`FLOOX_S3_SECRET_KEY_FILE`). Optional: `FLOOX_S3_REGION`, `FLOOX_S3_PREFIX` (key prefix),
-`FLOOX_S3_BUCKET_LOOKUP=dns` for virtual-host-style buckets (path style is the default).
-The data directory is still needed for the database, `secret.key` and caches.
-
-`FLOOX_S3_DOWNLOADS=redirect` sends browser downloads straight to the bucket through 15-minute
-signed links, instead of through Floox (`proxy`, the default). The bucket must then be reachable
-from the browser. Tablets always download through Floox, because their storage client doesn't
-follow redirects.
-
-### Store catalogues and other server-wide settings
-
-Catalogues can be set by the environment instead of Settings → Store catalogues. They show there as
-"Set by the server" and can't be edited:
-
-```sh
-FLOOX_CATALOGUE_BOOKS_URL=https://books.example.org/opds
-FLOOX_CATALOGUE_BOOKS_NAME="My books"   # optional, like the next two
-FLOOX_CATALOGUE_BOOKS_USERNAME=reader
-FLOOX_CATALOGUE_BOOKS_PASSWORD=...
-```
-
-`BOOKS` is yours to choose, one per catalogue. Books added from a catalogue remember it, so after
-renaming or removing it tablets can't download them until it's back. A catalogue with the same URL
-that was added in Settings is replaced, and its books move along.
-
-`FLOOX_GOOGLE_TRANSLATE_API_KEY` turns Google translation on for everyone, except users who turn it
-off or have a key of their own. Tablets call Google directly, so the key reaches the tablet of each
-of those users: restrict it to the Cloud Translation API and set a quota.
-
-## Troubleshooting
-
-`FLOOX_LOG_LEVEL=debug` logs every tablet request (method, path, status, time). Failed tablet
-requests are always logged.
-
-`floox user pairing-code --email you@example.org` prints a pairing code without the web.
+[Troubleshooting](docs/configuration.md#troubleshooting) and
+[moving from Aragonite Alexandria](docs/configuration.md#coming-from-aragonite-alexandria) are on the
+same page.
 
 ## Backups and upgrades
 
@@ -139,23 +151,13 @@ Database changes are applied at startup. Back up before upgrading. Versions foll
 [SemVer](https://semver.org): only a new major version needs changes to your setup, and its release
 notes say which.
 
-## Coming from Aragonite Alexandria
-
-Tablets replicate with Floox itself; no Sync Gateway or Couchbase is needed. To move a library
-from an existing Sync Gateway, run once:
-
-```sh
-floox import-gateway --gateway-admin-url http://sync-gateway:4985 --username Administrator \
-  --password … --database floox
-```
-
-## More
-
-- [Helm chart](deploy/helm/floox/README.md), [Floox Companion](companion/README.md)
-- [Decisions](docs/decisions.md) and the original [plan](docs/plan.md)
+## Credits
 
 Floox is a reduced rebuild of
 [Aragonite Alexandria Server](https://github.com/jdkruzr/AragoniteAlexandriaServer), and Floox
 Companion learned from [PowerSync](https://github.com/jdkruzr/AragonitePowerSync), both by jdkruzr
-under Apache-2.0. Floox is licensed under [Apache-2.0](LICENSE); see [NOTICE](NOTICE). It is not
-affiliated with Onyx International; BOOX is their trademark.
+under Apache-2.0. Floox is licensed under [Apache-2.0](LICENSE); see [NOTICE](NOTICE). Why it works
+the way it does is in the [decisions](docs/decisions.md) and the original [plan](docs/plan.md).
+
+Floox is not affiliated with Onyx International; BOOX is their trademark. The screenshots show made-up
+data, with book covers from [Project Gutenberg](https://www.gutenberg.org).

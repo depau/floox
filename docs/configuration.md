@@ -1,0 +1,79 @@
+# Configuration
+
+Settings are environment variables; [`compose.yml`](../deploy/compose/compose.yml) lists the optional ones.
+
+## Database
+
+SQLite in the data directory by default. For PostgreSQL set `FLOOX_DATABASE_URL=postgres://…`;
+`FLOOX_DATABASE_PASSWORD`, when set, replaces the password in it, so the URL itself holds no secret.
+
+## Sign-in
+
+The bundled dex keeps passwords for the users an admin adds. To use your own OIDC provider, set
+`FLOOX_OIDC_ISSUER`, `FLOOX_OIDC_CLIENT_ID` and `FLOOX_OIDC_CLIENT_SECRET`, register
+`<public URL>/auth/callback` there, and leave out dex and the `FLOOX_DEX_*` variables.
+
+With an external provider, everyone it lets in gets an account at their first sign-in. If
+the provider is open to people you don't know, set the required claim. An account that already
+exists is only linked to an email the provider marks as verified.
+
+- `FLOOX_BOOTSTRAP_ADMIN_EMAIL` creates the first admin while there are no users. Set it, or the
+  admin claim below: otherwise nobody is an admin.
+- `FLOOX_OIDC_ADMIN_CLAIM` and `FLOOX_OIDC_ADMIN_VALUES` (comma-separated) make users admins
+  when the claim holds one of the values, checked at every sign-in.
+- `FLOOX_OIDC_REQUIRED_CLAIM` and `FLOOX_OIDC_REQUIRED_VALUES` (comma-separated) refuse
+  sign-in, even to existing users, unless the claim holds one of the values. Dex passwords
+  carry no groups, so this is for external providers.
+
+## File storage
+
+Files are stored once per content, whoever uploaded them, under `$FLOOX_DATA_DIR/blobs`. Floox
+deletes files no one references any more every hour; `floox gc` does it on demand.
+
+To keep files in an S3-compatible bucket instead, set `FLOOX_S3_ENDPOINT` (`https://…`, or
+`http://…`), `FLOOX_S3_BUCKET`, `FLOOX_S3_ACCESS_KEY` and `FLOOX_S3_SECRET_KEY` (or
+`FLOOX_S3_SECRET_KEY_FILE`). Optional: `FLOOX_S3_REGION`, `FLOOX_S3_PREFIX` (key prefix),
+`FLOOX_S3_BUCKET_LOOKUP=dns` for virtual-host-style buckets (path style is the default).
+The data directory is still needed for the database, `secret.key` and caches.
+
+`FLOOX_S3_DOWNLOADS=redirect` sends browser downloads straight to the bucket through 15-minute
+signed links, instead of through Floox (`proxy`, the default). The bucket must then be reachable
+from the browser. Tablets always download through Floox, because their storage client doesn't
+follow redirects.
+
+## Store catalogues and other server-wide settings
+
+Catalogues can be set by the environment instead of Settings → Store catalogues. They show there as
+"Set by the server" and can't be edited:
+
+```sh
+FLOOX_CATALOGUE_BOOKS_URL=https://books.example.org/opds
+FLOOX_CATALOGUE_BOOKS_NAME="My books"   # optional, like the next two
+FLOOX_CATALOGUE_BOOKS_USERNAME=reader
+FLOOX_CATALOGUE_BOOKS_PASSWORD=...
+```
+
+`BOOKS` is yours to choose, one per catalogue. Books added from a catalogue remember it, so after
+renaming or removing it tablets can't download them until it's back. A catalogue with the same URL
+that was added in Settings is replaced, and its books move along.
+
+`FLOOX_GOOGLE_TRANSLATE_API_KEY` turns Google translation on for everyone, except users who turn it
+off or have a key of their own. Tablets call Google directly, so the key reaches the tablet of each
+of those users: restrict it to the Cloud Translation API and set a quota.
+
+## Troubleshooting
+
+`FLOOX_LOG_LEVEL=debug` logs every tablet request (method, path, status, time). Failed tablet
+requests are always logged.
+
+`floox user pairing-code --email you@example.org` prints a pairing code without the web.
+
+## Coming from Aragonite Alexandria
+
+Tablets replicate with Floox itself; no Sync Gateway or Couchbase is needed. To move a library
+from an existing Sync Gateway, run once:
+
+```sh
+floox import-gateway --gateway-admin-url http://sync-gateway:4985 --username Administrator \
+  --password … --database floox
+```
