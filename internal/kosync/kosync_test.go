@@ -205,6 +205,21 @@ func TestPushOmitsEmptyDeviceID(t *testing.T) {
 	}
 }
 
+func TestPushAnswerWithoutDocument(t *testing.T) {
+	answer := `{"status":"progress updated"}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, answer) }))
+	defer srv.Close()
+	c := New(srv.URL, "u", "p")
+	p := Progress{Document: "d", Progress: "5", Percentage: 0.05, Device: "Floox"}
+	if _, err := c.Push(context.Background(), p); err != nil {
+		t.Fatalf("Grimmory's answer refused: %v", err)
+	}
+	answer = `{"document":"other","timestamp":1}`
+	if _, err := c.Push(context.Background(), p); err == nil {
+		t.Fatal("an answer about another document was accepted")
+	}
+}
+
 func TestPushServerError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(500)

@@ -111,7 +111,8 @@ func (c *Client) Push(ctx context.Context, p Progress) (int64, error) {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&out); err != nil {
 		return 0, fmt.Errorf("kosync: decoding PUT response: %w", err)
 	}
-	if out.Document != p.Document {
+	// Grimmory saves the progress but answers without the document.
+	if out.Document != "" && out.Document != p.Document {
 		return out.Timestamp, fmt.Errorf("kosync: server echoed document %q", out.Document)
 	}
 	return out.Timestamp, nil
