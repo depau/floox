@@ -211,6 +211,10 @@ plugging into third-party components users already run.
 
 - **Store catalogues (admin):** server-wide, browse-only OPDS catalogues shown in everyone's
   Store, such as Gutenberg, Standard Ebooks or Internet Archive. Usually no credentials.
+  **Decided 2026-12-25:** Settings offers well-known catalogues in one click, only ones tested with
+  Floox: Project Gutenberg, Wolne Lektury, Ebooks libres et gratuits, and Standard Ebooks, which
+  needs a login. The Internet Archive and Open Library serve only OPDS 2.0, which comes in a later
+  release.
 - **Library sources (per user):** the user's own libraries, such as a Grimmory instance, with
   their credentials. For each one the user can choose:
   - "Add every book to my Library";
@@ -467,7 +471,11 @@ replacement tablet cannot see them.
 ### Progress, both ways
 
 - Tablet to library: NeoReader's percentage and finished state, sent over kosync. Works for
-  every format.
+  every format. **Decided 2026-12-25:** for PDF, CBZ and CBR the position is the page number, which
+  is what Grimmory and BookOrbit expect. Other formats send the percentage as the position too.
+- Checked 2026-12-25 against Grimmory 3.7.0 and BookOrbit 3.13.0. Both match a book by the hash of
+  its file, so only books that came from that source sync. When the server doesn't know the hash,
+  Floox reads the file again once: Grimmory can write edited metadata into it.
 - Library to tablet: works only for PDF and comics. NeoReader recomputes reflowable positions
   and status itself (Alexandria `docs/current-state.md`, reading marks). Do not promise EPUB.
 
@@ -647,6 +655,13 @@ Floox fix, server-side only: when no UID is supplied, generate one, whatever the
 PowerSync then signs the tablet in with the server-issued account through ksync `loginOnyx`
 (transaction 65, the same on this tablet's ksync 32128). The generated-UID path (`ps_<library>`
 in Alexandria) has never run against a real first tablet, so it needs a device qualification.
+
+## Website and license (decided 2026-12-25)
+
+- The website is static HTML in `site/`, published at https://depau.github.io/floox/. The home page
+  only presents Floox; the docs are split into using and running it. The usage docs cover what is
+  involved or surprising because of the tablet, not what the app already makes obvious.
+- Floox stays under Apache-2.0. AGPL was considered and not chosen.
 
 ## Open questions
 
