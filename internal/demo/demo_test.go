@@ -126,9 +126,9 @@ func TestSeedPagesAndPurge(t *testing.T) {
 	}
 
 	srv := &web.Server{DB: db, Config: config.Config{PublicURL: "https://floox.test"}, Mux: http.NewServeMux()}
-	books.Register(srv, j, e.Devices)
+	library := books.Register(srv, j, e.Devices)
 	defer notes.Register(srv, j, e.Devices, blobs, dir).Close()
-	stats.Register(srv, e.Devices)
+	stats.Register(srv, e.Devices).CoverURL = library.CoverURL
 	rec := httptest.NewRecorder()
 	if err = srv.CreateSession(ctx, rec, demo); err != nil {
 		t.Fatal(err)
@@ -137,7 +137,7 @@ func TestSeedPagesAndPurge(t *testing.T) {
 	handler := srv.Sessions(srv.Mux)
 	for target, want := range map[string]string{
 		"/library": "Strange Tales", "/library?q=thoreau": "Walden", "/library/" + l.Books[0].ID: html.EscapeString(l.Books[0].Title),
-		"/notes": "Reading journal", "/library/statistics?range=month&date=" + time.UnixMilli(last).Format(time.DateOnly): "Reading time by tablet",
+		"/notes": "Reading journal", "/library/statistics?range=month&date=" + time.UnixMilli(last).Format(time.DateOnly): `/cover?v=`,
 	} {
 		r := httptest.NewRequest("GET", target, nil)
 		r.AddCookie(cookie)

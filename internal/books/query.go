@@ -349,6 +349,18 @@ func (s *Service) cover(ctx context.Context, userID string, b *Book) error {
 	return err
 }
 
+// CoverURL is the address of the book's cover, "" without one.
+func (s *Service) CoverURL(ctx context.Context, userID, id string) string {
+	b, err := s.get(ctx, userID, id)
+	if err == nil {
+		err = s.cover(ctx, userID, &b)
+	}
+	if err != nil {
+		return ""
+	}
+	return b.CoverURL
+}
+
 // assets fills the shelf, cover and the OSS key of the book's file: the
 // published ksync path, else the object a tablet uploaded.
 func (s *Service) assets(ctx context.Context, userID string, b *Book) error {

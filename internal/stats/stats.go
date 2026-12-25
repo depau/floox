@@ -60,6 +60,8 @@ type Service struct {
 	db      *bun.DB
 	server  *web.Server
 	devices *device.Service
+	// CoverURL finds a book's cover, "" without one; nil shows placeholders.
+	CoverURL func(ctx context.Context, userID, bookID string) string
 }
 
 // Register wires the Statistics view, the book page's reading line and the

@@ -9,12 +9,12 @@
 <div class="actions range-nav"><a class="button button-secondary" href="{{$d.PrevURL}}">{{template "icon" "left"}}Previous</a><a class="button button-secondary" href="{{$d.NextURL}}">Next{{template "icon" "right"}}</a>{{if $d.TodayURL}}<a class="button button-link" href="{{$d.TodayURL}}">Back to today</a>{{end}}</div>
 </div>
 <div class="halves halves-wide">
-<section><h2 class="section-label rule-below">{{$d.ChartLabel}}</h2><div class="chart">{{range $d.Bars}}<div class="chart-bar" style="{{.Style}}"{{if .Today}} aria-current="date"{{end}}>{{.Value}}<span>{{.Label}}</span></div>{{end}}</div></section>
+<section><h2 class="section-label rule-below">{{$d.ChartLabel}}</h2><div class="chart{{if gt (len $d.Bars) 12}} chart-dense{{end}}">{{range $d.Bars}}<div class="chart-bar" style="{{.Style}}"{{if .Today}} aria-current="date"{{end}}>{{if ne .Shown .Value}}<b class="sr-only">{{.Value}}</b>{{end}}<b{{if ne .Shown .Value}} aria-hidden="true"{{end}}>{{.Shown}}</b><span>{{.Label}}</span></div>{{end}}</div></section>
 <div class="stack">{{with $d.Tablets}}<section><h2 class="section-label rule-below">Reading time by tablet</h2><ul class="list tablet-list">{{range .}}<li class="list-row"><div class="stack"><div class="actions"><strong>{{.Name}}</strong><span class="meta">{{.Time}}</span></div><div class="book-progress"><progress class="progress" value="{{.Percent}}" max="100" aria-label="Share of reading time">{{.Percent}}%</progress><span class="meta">{{.Percent}}%</span></div></div></li>{{end}}</ul></section>{{end}}
 <div class="stats"><div class="stat"><p class="section-label">Highlights</p><p class="stat-value">{{$d.Highlights}}</p></div><div class="stat"><p class="section-label">Notes</p><p class="stat-value">{{$d.Notes}}</p></div></div></div>
 </div>
 {{if or $d.MostRead $d.Finished}}<div class="halves">
-<section>{{with $d.MostRead}}<h2 class="section-label rule-below">Most read</h2><ul class="list">{{range .}}<li><a class="media-row" href="{{.URL}}">{{template "cover" .Cover}}<div><strong>{{.Title}}</strong>{{if .Author}}<p class="meta">{{.Author}}</p>{{end}}</div><span class="meta">{{.Time}}</span></a></li>{{end}}</ul>{{end}}</section>
+<section>{{with $d.MostRead}}<h2 class="section-label rule-below">Most read</h2><ul class="list">{{range .}}<li><a class="media-row" href="{{.URL}}">{{if .CoverURL}}<img class="cover" src="{{.CoverURL}}" alt="Cover: {{.Title}}" loading="lazy">{{else}}{{template "cover" .Cover}}{{end}}<div><strong>{{.Title}}</strong>{{if .Author}}<p class="meta">{{.Author}}</p>{{end}}</div><span class="meta">{{.Time}}</span></a></li>{{end}}</ul>{{end}}</section>
 <section>{{with $d.Finished}}<h2 class="section-label rule-below">Recently finished</h2><ul class="list">{{range .}}<li><a class="media-row" href="{{.URL}}">{{template "icon" "book"}}<div><strong>{{.Title}}</strong><p class="meta">{{.Time}}</p></div></a></li>{{end}}</ul>{{end}}</section>
 </div>{{end}}
 </div>

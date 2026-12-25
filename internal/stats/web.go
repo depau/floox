@@ -21,14 +21,16 @@ type rangeLink struct {
 }
 type bar struct {
 	Label, Value string
-	Style        template.CSS
-	Today        bool
+	// Shown is the part of Value that fits above the bar.
+	Shown string
+	Style template.CSS
+	Today bool
 }
 type tabletTime struct {
 	Name, Time string
 	Percent    int
 }
-type bookTime struct{ URL, Title, Author, Time string }
+type bookTime struct{ URL, CoverURL, Title, Author, Time string }
 
 func (b bookTime) Cover() web.Cover { return web.Cover{Title: b.Title, Author: b.Author} }
 
@@ -147,9 +149,19 @@ func (s *Service) view(ctx context.Context, user, kind string, date, now time.Ti
 	}
 	top := slices.Max(t.totals)
 	for i, total := range t.totals {
-		b := bar{Label: label(edges[i]), Value: "–", Style: "--bar-height: 0%", Today: !today.Before(edges[i]) && today.Before(edges[i+1])}
+		b := bar{Label: label(edges[i]), Value: "–", Style: "--bar: 0", Today: !today.Before(edges[i]) && today.Before(edges[i+1])}
 		if total > 0 {
-			b.Value, b.Style = duration(total), template.CSS(fmt.Sprintf("--bar-height: %d%%", total*100/top))
+			b.Value, b.Style = duration(total), template.CSS(fmt.Sprintf("--bar: %.3f", float64(total)/float64(top)))
+		}
+		switch {
+		case kind == "week" || total == 0 && kind == "year":
+			b.Shown = b.Value
+		case kind == "year" && total < 3600_000:
+			b.Shown = fmt.Sprintf("%dm", total/60_000)
+		case kind == "year":
+			b.Shown = fmt.Sprintf("%dh", (total+1800_000)/3600_000)
+		case total > 0 && i == slices.Index(t.totals, top):
+			b.Shown = b.Value // a month has room for its longest day only
 		}
 		v.Bars = append(v.Bars, b)
 	}
@@ -214,7 +226,11 @@ func (s *Service) view(ctx context.Context, user, kind string, date, now time.Ti
 		return bookTime{URL: bookURL(id), Title: m.Title, Author: m.Author, Time: when}
 	}
 	for _, id := range ids {
-		v.MostRead = append(v.MostRead, book(id, duration(t.docs[id])))
+		b := book(id, duration(t.docs[id]))
+		if s.CoverURL != nil {
+			b.CoverURL = s.CoverURL(ctx, user, id)
+		}
+		v.MostRead = append(v.MostRead, b)
 	}
 	for _, e := range recent {
 		v.Finished = append(v.Finished, book(e.DocID, time.UnixMilli(e.At).In(now.Location()).Format("2 Jan 2006")))

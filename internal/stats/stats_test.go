@@ -77,6 +77,7 @@ func setup(t *testing.T) *harness {
 	devices := &device.Service{DB: db}
 	books.Register(srv, h.journal, devices)
 	h.s = Register(srv, devices)
+	h.s.CoverURL = func(_ context.Context, userID, id string) string { return "/cover/" + userID + "/" + id }
 	h.handler = srv.Sessions(srv.Mux)
 	return h
 }
@@ -442,7 +443,7 @@ func TestView(t *testing.T) {
 	if b := bars(w); b["Mon 14"] != "30 min" || b["Wed 16"] != "40 min" || b["Thu 17"] != "–" || b["Sun 20"] != "20 min" {
 		t.Fatalf("week bars %v", b)
 	}
-	if last := w.Bars[6]; !last.Today || last.Style != "--bar-height: 50%" || w.Bars[2].Style != "--bar-height: 100%" {
+	if last := w.Bars[6]; !last.Today || last.Style != "--bar: 0.500" || w.Bars[2].Style != "--bar: 1.000" {
 		t.Fatalf("bars %+v", w.Bars)
 	}
 	if want := []tabletTime{{"Note Air 2 Plus", "50 min", 55}, {"Poke 5", "40 min", 44}}; !reflect.DeepEqual(w.Tablets, want) {
@@ -451,10 +452,10 @@ func TestView(t *testing.T) {
 	if w.Highlights != 2 || w.Notes != 1 {
 		t.Fatalf("annotations %d %d", w.Highlights, w.Notes)
 	}
-	if want := []bookTime{{"/library/b1", "Middlemarch", "George Eliot", "50 min"}, {"/library/b3", "Meditations", "Marcus Aurelius", "40 min"}}; !reflect.DeepEqual(w.MostRead, want) {
+	if want := []bookTime{{"/library/b1", "/cover/alice/b1", "Middlemarch", "George Eliot", "50 min"}, {"/library/b3", "/cover/alice/b3", "Meditations", "Marcus Aurelius", "40 min"}}; !reflect.DeepEqual(w.MostRead, want) {
 		t.Fatalf("most read %v", w.MostRead)
 	}
-	if want := []bookTime{{"/library/b2", "The Odyssey", "Homer", "1 Dec 2026"}, {"/library/b3", "Meditations", "Marcus Aurelius", "31 Dec 2025"}}; !reflect.DeepEqual(w.Finished, want) {
+	if want := []bookTime{{"/library/b2", "", "The Odyssey", "Homer", "1 Dec 2026"}, {"/library/b3", "", "Meditations", "Marcus Aurelius", "31 Dec 2025"}}; !reflect.DeepEqual(w.Finished, want) {
 		t.Fatalf("finished %v", w.Finished)
 	}
 
@@ -474,10 +475,18 @@ func TestView(t *testing.T) {
 	if !m.Bars[19].Today || m.Bars[18].Today {
 		t.Fatal("today bar in month")
 	}
+	for i, b := range m.Bars {
+		if want := map[bool]string{true: "40 min"}[i == 15]; b.Shown != want {
+			t.Fatalf("month bar %d shows %q, want %q", i+1, b.Shown, want)
+		}
+	}
 
 	y := build("alice", "year", day(5))
 	if y.Period != "2026" || len(y.Bars) != 12 || bars(y)["Nov"] != "5 min" || bars(y)["Dec"] != "1 h 55 min" || y.ChartLabel != "Reading time per month" || y.TodayURL != "" {
 		t.Fatalf("year %+v", y)
+	}
+	if y.Bars[9].Shown != "–" || y.Bars[10].Shown != "5m" || y.Bars[11].Shown != "2h" || w.Bars[2].Shown != "40 min" {
+		t.Fatalf("shown %+v", y.Bars)
 	}
 	if last := build("alice", "year", time.UnixMilli(at(0, 1, 0, 0))); last.TodayURL != "/library/statistics?range=year" || len(last.Tablets) != 0 {
 		t.Fatalf("last year %+v", last)
@@ -501,7 +510,7 @@ func TestPages(t *testing.T) {
 		return string(raw)
 	}
 	alice := body(h.do("GET", "/library/statistics", "", 0, ""))
-	for _, want := range []string{"Note Air 2 Plus", "Middlemarch", "1 h 30 min", `href="/library/statistics?date=2026-12-20&amp;range=month"`, "--bar-height: 100%"} {
+	for _, want := range []string{"Note Air 2 Plus", "Middlemarch", "1 h 30 min", `href="/library/statistics?date=2026-12-20&amp;range=month"`, "--bar: 1.000"} {
 		if !strings.Contains(alice, want) {
 			t.Fatalf("alice's page lacks %q", want)
 		}

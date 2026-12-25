@@ -89,7 +89,8 @@
 .media-row: thumbnail or icon, title and metadata as one link row.
 .tablet-list: per-tablet time with share bars.
 .chart: solid ink daily bars.
-.chart-bar: one bar with height supplied by --bar-height.
+.chart-bar: one bar; --bar is its share of the tallest, 0 to 1.
+.chart-dense: a chart with a bar per day of the month.
 .viewer: Previous, notebook page and Next in one row.
 .notes-grid: denser .book-grid for notebook pages.
 .page-cover: 3:4 notebook page thumbnail or folder.
@@ -493,8 +494,13 @@ fieldset.field > legend { padding: 0; }
 .media-row p.meta { color: var(--color-ink-muted); }
 .chart { display: flex; align-items: stretch; gap: 16px; height: 280px; padding-top: 24px; }
 .chart-bar { display: flex; flex: 1; flex-direction: column; justify-content: flex-end; gap: 8px; min-width: 0; text-align: center; font: 400 var(--text-micro)/1.5 var(--font-mono); }
-.chart-bar::before { content: ""; order: 1; display: block; min-height: 2px; height: var(--bar-height, 0%); background: var(--color-ink); }
+.chart-bar::before { content: ""; order: 1; display: block; flex: none; min-height: 2px; height: calc((100% - 3em - 20px) * var(--bar, 0)); background: var(--color-ink); }
 .chart-bar span { order: 2; align-self: center; padding: 2px 6px; text-transform: uppercase; }
+.chart-bar b { align-self: center; font-weight: 400; white-space: nowrap; }
+.chart-dense { gap: 4px; }
+.chart-dense .chart-bar span { padding-inline: 2px; }
+.chart-dense .chart-bar:nth-child(-n+3) b { align-self: flex-start; }
+.chart-dense .chart-bar:nth-last-child(-n+3) b { align-self: flex-end; }
 .chart-bar[aria-current="date"] span { background: var(--color-ink); color: var(--color-paper); }
 .viewer { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 24px 32px; }
 .viewer > .button:first-child { justify-self: end; }
@@ -659,6 +665,8 @@ dl.store-book-meta { grid-area: meta; gap: 0; grid-template-columns: 116px minma
   .pager-jump { order: 2; flex-basis: 100%; justify-content: center; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 16px; }
   .chart { gap: 8px; }
+  .chart-dense { gap: 2px; }
+  .chart-dense .chart-bar:not(:nth-child(5n+1), [aria-current]) span, .chart-dense [aria-current] + .chart-bar span, .chart-dense .chart-bar:has(+ [aria-current]) span { visibility: hidden; }
   .viewer { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .viewer figure { grid-column: 1 / -1; order: -1; }
   .viewer > .button:first-child, .viewer > .button:last-child { justify-self: stretch; }
