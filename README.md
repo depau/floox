@@ -121,8 +121,8 @@ HTTP works for syncing, but browsers allow pairing over USB only on HTTPS pages.
 3. In Settings → Devices, choose Pair a tablet. It installs the Floox Companion app on the tablet,
    over USB or by download, and connects it.
 
-4. The Store starts empty. Add a catalogue under Settings → Store catalogues, for example Project
-   Gutenberg: `https://www.gutenberg.org/ebooks.opds/`.
+4. The Store starts empty. Add catalogues under Settings → Store catalogues. Project Gutenberg and a
+   few others are one click away.
 
 On Kubernetes, use the [Helm chart](deploy/helm/floox/README.md).
 

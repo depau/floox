@@ -41,6 +41,7 @@
 .panel-actions: save, cancel and destructive action row.
 .list: hairline-separated rows.
 .list-row: flexible item metadata and explicit action.
+.empty-note: serif line that stands in for an empty list.
 .entries: settings rows with a leading icon, name and lowercase metadata.
 .measure: 960px content column on settings pages.
 .field-pair: two fields side by side.
@@ -311,6 +312,7 @@ textarea.input { min-height: 120px; resize: vertical; }
 .measure { max-width: 960px; }
 .main > .split { min-height: 100dvh; }
 .entries { border-top: 0; }
+.empty-note { font: var(--text-xl)/1.3 var(--font-serif); }
 .entries .list-row { min-height: 72px; }
 .entries .list-row > .icon { width: 24px; height: 24px; }
 .entries .list-row > .icon + div { flex: 1; }

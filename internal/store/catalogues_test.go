@@ -173,3 +173,25 @@ func TestStoreStaysInTheCatalogue(t *testing.T) {
 		}
 	}
 }
+
+func TestKnownCatalogues(t *testing.T) {
+	h := setup(t)
+	if _, err := h.store.DB.NewRaw("UPDATE users SET is_admin = TRUE").Exec(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	const wolne = "https://wolnelektury.pl/opds"
+	page := func(target string) string { return h.do("GET", target, nil, h.cookie).Body.String() }
+	if body := page("/settings/catalogues"); !strings.Contains(body, `name="url" value="`+wolne+`/"`) {
+		t.Fatal("no button for a well-known catalogue")
+	}
+	// The same address without its slash counts as added.
+	if _, err := h.store.DB.Exec(`INSERT INTO catalogues (id, name, url, username, password_enc, created_at) VALUES ('w', 'Mine', ?, '', '', 1)`, wolne); err != nil {
+		t.Fatal(err)
+	}
+	if body := page("/settings/catalogues"); strings.Contains(body, `name="url" value="`+wolne) || !strings.Contains(body, "Project Gutenberg") {
+		t.Fatal("an added catalogue is still offered, or the others are gone")
+	}
+	if body := page("/settings/catalogues?new=1&name=Standard+Ebooks&url=https://standardebooks.org/feeds/opds"); !strings.Contains(body, `type="url" value="https://standardebooks.org/feeds/opds"`) {
+		t.Fatal("the form is not filled in")
+	}
+}

@@ -32,9 +32,30 @@ type sourcesData struct {
 }
 type cataloguesData struct {
 	Catalogues    []Catalogue
+	Known         []knownCatalogue
 	Edit          *Catalogue
 	New           bool
 	Error, Notice string
+}
+
+// knownCatalogue is a public catalogue that Settings can add in one click.
+type knownCatalogue struct {
+	Name, Language, URL string
+	// Login says why it needs one; the admin then enters it in the form.
+	Login string
+}
+
+var knownCatalogues = []knownCatalogue{
+	{Name: "Project Gutenberg", Language: "Many languages", URL: "https://www.gutenberg.org/ebooks.opds/"},
+	{Name: "Wolne Lektury", Language: "Polish", URL: "https://wolnelektury.pl/opds/"},
+	{Name: "Ebooks libres et gratuits", Language: "French", URL: "https://www.ebooksgratuits.com/opds/index.php"},
+	{Name: "Standard Ebooks", Language: "English", URL: "https://standardebooks.org/feeds/opds", Login: "Needs a Patrons Circle membership"},
+}
+
+func (k knownCatalogue) Host() string { return strings.TrimPrefix(Catalogue{URL: k.URL}.Host(), "www.") }
+
+func hasURL(list []Catalogue, address string) bool {
+	return slices.ContainsFunc(list, func(c Catalogue) bool { return bare(c.URL) == bare(address) })
 }
 
 func newID() string                             { return uuid.Must(uuid.NewV7()).String() }
@@ -241,6 +262,11 @@ func (s *Service) renderCatalogues(w http.ResponseWriter, r *http.Request, statu
 		http.Error(w, "Could not load catalogues.", 500)
 		return
 	}
+	for _, k := range knownCatalogues {
+		if !hasURL(data.Catalogues, k.URL) {
+			data.Known = append(data.Known, k)
+		}
+	}
 	id := r.URL.Query().Get("edit")
 	data.New = r.URL.Query().Get("new") == "1"
 	if r.Method == http.MethodPost {
@@ -253,7 +279,7 @@ func (s *Service) renderCatalogues(w http.ResponseWriter, r *http.Request, statu
 		}
 	}
 	if data.New {
-		data.Edit = &Catalogue{}
+		data.Edit = &Catalogue{Name: r.URL.Query().Get("name"), URL: r.URL.Query().Get("url")}
 	}
 	if data.Edit != nil && r.Method == http.MethodPost {
 		data.Edit.Name = strings.TrimSpace(r.PostForm.Get("name"))
@@ -299,7 +325,7 @@ func (s *Service) saveCatalogue(w http.ResponseWriter, r *http.Request) {
 		s.renderCatalogues(w, r, 400, "Enter a name and an OPDS URL.", "")
 		return
 	}
-	if slices.ContainsFunc(s.fixed, func(c Catalogue) bool { return bare(c.URL) == bare(p.URL) }) {
+	if hasURL(s.fixed, p.URL) {
 		s.renderCatalogues(w, r, 400, "The server already has this catalogue.", "")
 		return
 	}
