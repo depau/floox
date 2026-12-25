@@ -47,6 +47,7 @@ type knownCatalogue struct {
 
 var knownCatalogues = []knownCatalogue{
 	{Name: "Project Gutenberg", Language: "Many languages", URL: "https://www.gutenberg.org/ebooks.opds/"},
+	{Name: "Open Library", Language: "Many languages", URL: "https://openlibrary.org/opds"},
 	{Name: "Wolne Lektury", Language: "Polish", URL: "https://wolnelektury.pl/opds/"},
 	{Name: "Ebooks libres et gratuits", Language: "French", URL: "https://www.ebooksgratuits.com/opds/index.php"},
 	{Name: "Standard Ebooks", Language: "English", URL: "https://standardebooks.org/feeds/opds", Login: "Needs a Patrons Circle membership"},

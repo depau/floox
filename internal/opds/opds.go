@@ -1,8 +1,7 @@
-// Package opds is a client for OPDS 1.2 Atom catalogs: it fetches navigation
-// and acquisition feeds, searches them through their OpenSearch description,
-// follows rel="next" pagination, downloads publications, and reads entry
-// metadata including the series and page-count extensions used by calibre
-// and Calibre-Web.
+// Package opds is a client for OPDS 1.2 (Atom) and 2.0 (JSON) catalogs: it
+// fetches navigation and acquisition feeds, searches them, follows rel="next"
+// pagination, downloads publications, and reads entry metadata including the
+// series and page-count extensions used by calibre and Calibre-Web.
 package opds
 
 import (
@@ -284,6 +283,9 @@ type Entry struct {
 	Acquisitions []Acquisition
 	// Navigation contains links to child Atom feeds, resolved against this feed.
 	Navigation []Link
+	// Free says that the book has no Acquisitions because they are in the OPDS
+	// 2.0 document its Navigation links, and that the feed promises a free one.
+	Free bool `json:",omitempty"`
 	// Pages is the page count: schema:numberOfPages or a numeric
 	// dcterms:extent; 0 when unknown.
 	Pages int
@@ -337,8 +339,12 @@ type Feed struct {
 	Entries []Entry
 	// NextURL is the rel="next" page, empty on the last page.
 	NextURL string
-	// SearchURL is the rel="search" link, when the catalog declares one.
+	// SearchURL is the rel="search" link to an OpenSearch description, when
+	// the catalog declares one.
 	SearchURL string
+	// SearchTemplate is the search URL with {searchTerms} for the query, which
+	// OPDS 2.0 feeds link without a description.
+	SearchTemplate string
 	// TotalResults is the opensearch:totalResults hint, 0 when absent.
 	TotalResults int
 	// SelfURL is the feed's rel="self" link, empty when absent.
@@ -346,6 +352,11 @@ type Feed struct {
 	// Navigation contains the feed's own rel="subsection" links to other Atom
 	// feeds; a root feed may offer its sections this way, without entries.
 	Navigation []Link
+	// JSON marks an OPDS 2.0 feed. Its Entries are the books with a free file,
+	// so a page can have none although more pages follow.
+	JSON bool
+	// Publication marks the OPDS 2.0 document of a single book.
+	Publication bool
 }
 
 func parseFeed(base *url.URL, rf rawFeed) (*Feed, error) {
@@ -444,7 +455,7 @@ func parseEntry(base *url.URL, re rawEntry) *Entry {
 			l.Href = abs
 			e.Navigation = append(e.Navigation, l)
 		}
-		if strings.HasPrefix(l.Rel, relAcquisition) {
+		if strings.HasPrefix(l.Rel, relAcquisition) && !behindPage(base, abs) {
 			a := Acquisition{Type: l.Type, Href: abs, Title: strings.TrimSpace(l.Title), Pages: e.Pages}
 			if n, err := strconv.ParseInt(l.Length, 10, 64); err == nil {
 				a.Size = n
@@ -545,6 +556,15 @@ func (c *Client) GetFeedKind(ctx context.Context, u string, kind Kind) (*Feed, e
 	if err != nil {
 		return nil, err
 	}
+	// The content tells the formats apart; archive.org calls some of its
+	// feeds application/json.
+	if json := bytes.TrimLeft(body, "\ufeff \t\r\n"); bytes.HasPrefix(json, []byte("{")) {
+		f, err := parseJSON(base, json, c.Username != "")
+		if err != nil {
+			return nil, fmt.Errorf("opds: parsing feed at %s: %w", u, err)
+		}
+		return f, nil
+	}
 	var rf rawFeed
 	dec := xml.NewDecoder(bytes.NewReader(body))
 	dec.Strict = false
@@ -555,6 +575,17 @@ func (c *Client) GetFeedKind(ctx context.Context, u string, kind Kind) (*Feed, e
 		return nil, fmt.Errorf("opds: %s: no feed element", u)
 	}
 	return parseFeed(base, rf)
+}
+
+// GetPublication fetches the document of one book, linked from an OPDS 2.0
+// feed. It can be on another site, which must not see the catalogue's login.
+func (c *Client) GetPublication(ctx context.Context, u string) (*Feed, error) {
+	if base, err := url.Parse(c.CatalogURL); err != nil || !sameSite(base, u) {
+		other := *c
+		other.Username, other.Password = "", ""
+		c = &other
+	}
+	return c.GetFeedKind(ctx, u, KindBook)
 }
 
 // Root fetches the catalog's root feed.
@@ -570,20 +601,6 @@ func (c *Client) Next(ctx context.Context, f *Feed) (*Feed, error) {
 	return c.GetFeed(ctx, f.NextURL)
 }
 
-// SearchURL returns the absolute URL of the catalog's OpenSearch description,
-// following the root feed's rel="search" link. It returns an error when the
-// catalog does not declare search.
-func (c *Client) SearchURL(ctx context.Context) (string, error) {
-	root, err := c.Root(ctx)
-	if err != nil {
-		return "", err
-	}
-	if root.SearchURL == "" {
-		return "", errors.New("opds: catalog declares no search link")
-	}
-	return root.SearchURL, nil
-}
-
 // openSearchDescription mirrors an OpenSearch description document.
 type openSearchDescription struct {
 	XMLName     xml.Name `xml:"OpenSearchDescription"`
@@ -595,16 +612,24 @@ type openSearchDescription struct {
 	} `xml:"Url"`
 }
 
-// SearchTemplate fills the catalog's OpenSearch template with query and
-// returns the search feed's URL. It discovers the template through the root
-// feed's rel="search" link, preferring templates that return Atom.
+// SearchTemplate fills the catalog's search template with query and returns
+// the search feed's URL. It discovers the template through the root feed's
+// rel="search" link: an OPDS 2.0 URI template, or an OpenSearch description,
+// preferring its templates that return Atom.
 func (c *Client) SearchTemplate(ctx context.Context, query string) (string, error) {
 	if u, err := url.Parse(c.CatalogURL); err == nil && knownSearch[u.Host] != "" {
 		return fillSearchTemplate(knownSearch[u.Host], query)
 	}
-	osdURL, err := c.SearchURL(ctx)
+	root, err := c.Root(ctx)
 	if err != nil {
 		return "", err
+	}
+	if root.SearchTemplate != "" {
+		return strings.ReplaceAll(root.SearchTemplate, "{searchTerms}", strings.ReplaceAll(url.QueryEscape(query), "+", "%20")), nil
+	}
+	osdURL := root.SearchURL
+	if osdURL == "" {
+		return "", errors.New("opds: catalog declares no search link")
 	}
 	body, _, err := c.get(ctx, osdURL, KindCatalog)
 	if err != nil {
@@ -636,12 +661,16 @@ func (c *Client) SearchTemplate(ctx context.Context, query string) (string, erro
 	return fillSearchTemplate(abs, query)
 }
 
-// knownSearch holds search templates for catalogs whose declared OpenSearch
-// description cannot be fetched; gutenberg.org links a description that 404s.
+// knownSearch holds search templates for catalogs whose declared search does
+// not do: gutenberg.org links a description that 404s, and most results of
+// archive.org and openlibrary.org are books to borrow unless asked for free ones.
+// openlibrary.org also prefers the editions of Standard Ebooks (see behindPage).
 // ponytail: hard-coded per host; a per-catalogue template setting if more turn up.
 var knownSearch = map[string]string{
 	"www.gutenberg.org": "https://www.gutenberg.org/ebooks/search.opds/?query={searchTerms}",
 	"gutenberg.org":     "https://www.gutenberg.org/ebooks/search.opds/?query={searchTerms}",
+	"archive.org":       "https://archive.org/services/opds/catalog?type=search&query=%28{searchTerms}%29+AND+NOT+access-restricted-item%3Atrue",
+	"openlibrary.org":   "https://openlibrary.org/opds/search?query={searchTerms}&mode=open_access&prefer_provider=ia",
 }
 
 // Search runs a catalog search and returns the first results page.
@@ -750,6 +779,14 @@ func sameSite(base *url.URL, address string) bool {
 	bare := func(host string) string { return strings.TrimPrefix(strings.ToLower(host), "www.") }
 	return err == nil && bare(u.Hostname()) == bare(base.Hostname())
 }
+
+// behindPage reports whether another catalogue links a file of Standard Ebooks,
+// which gives it out on a page asking for donations, not to programs.
+func behindPage(base *url.URL, address string) bool {
+	return sameSite(standardEbooks, address) && !sameSite(standardEbooks, base.String())
+}
+
+var standardEbooks = &url.URL{Scheme: "https", Host: "standardebooks.org"}
 
 // ValidateURL checks a catalog URL a user typed into Settings. A trailing slash
 // stays: gutenberg.org answers 404 without it.

@@ -294,7 +294,7 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res := result{ID: row.ID, Title: f.e.Title, Author: strings.Join(f.e.Authors, ", "), Series: series(f.e), Source: f.p.Name, Formats: formats(f.e), Year: year(f.e.Published), Language: languageName(f.e.Language), Pages: f.e.Pages, Cover: cover(base, row.ID, f.e), InLibrary: added > 0}
-		if len(f.e.Acquisitions) == 0 {
+		if len(f.e.Acquisitions) == 0 && !f.e.Free {
 			res.Pending = true
 			// gutenberg.org puts a listed book's author in its text.
 			if res.Author == "" && len(f.e.Summary) <= 80 {
@@ -304,9 +304,11 @@ func (s *Service) storePage(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Results = append(data.Results, res)
 	}
-	// Catalogues don't say how many books they have.
+	// Catalogues don't say how many books they have. One that ran out of time
+	// has more: what it sent so far is kept, so the next page gets further.
+	late := end > start && slices.ContainsFunc(errs, func(err error) bool { return errors.Is(err, context.DeadlineExceeded) })
 	data.Pager = web.Pager{Page: n, Pages: n, URL: link(selected, 1)}
-	if len(all) > end {
+	if len(all) > end || late {
 		data.Pager.Pages, data.Pager.Open = n+1, true
 	}
 	page := s.page(r, "Store", data)
@@ -331,6 +333,8 @@ func (s *Service) bookData(r *http.Request, id string) (bookData, error) {
 	d := bookData{Base: base, ID: id, Source: p.Name, Title: e.Title, Author: strings.Join(e.Authors, ", "), Summary: e.Summary, Cover: cover(base, id, e), RefreshURL: r.URL.Path + "?refresh=1"}
 	if unreachable != nil && len(e.Acquisitions) == 0 {
 		d.Error = "Could not reach " + p.Name + "."
+	} else if len(e.Acquisitions) == 0 {
+		d.Error = "This book has no file to download."
 	}
 	hrefs := make([]string, len(e.Acquisitions))
 	for i, a := range e.Acquisitions {

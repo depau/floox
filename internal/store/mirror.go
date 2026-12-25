@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -76,6 +77,21 @@ func (s *Service) cache(ctx context.Context, p provider, e opds.Entry) (entryRow
 func complete(f *opds.Feed, from *opds.Entry) (opds.Entry, bool) {
 	if from == nil {
 		return opds.Entry{}, false
+	}
+	if f.Publication {
+		if len(f.Entries) == 0 {
+			return opds.Entry{}, false
+		}
+		// The listing describes the book, its document this edition's files.
+		e, d := *from, f.Entries[0]
+		e.Feed, e.Acquisitions = d.Feed, d.Acquisitions
+		e.Publisher, e.ISBN = cmp.Or(d.Publisher, e.Publisher), cmp.Or(d.ISBN, e.ISBN)
+		e.Summary, e.Cover = cmp.Or(e.Summary, d.Summary), cmp.Or(e.Cover, d.Cover)
+		e.Pages = cmp.Or(d.Pages, e.Pages)
+		if !d.Published.IsZero() {
+			e.Published = d.Published
+		}
+		return e, true
 	}
 	var book []opds.Entry
 	for _, e := range mergeEditions(f.Entries) {
@@ -178,6 +194,10 @@ func fileOf(e opds.Entry, b ExternalBook) int {
 // visits the navigation entry linking to it instead, a stub without
 // acquisitions, so the Store can show the page before the books' details.
 // A feed that ran out of time is reported once nothing else is left to visit.
+// OPDS 2.0 lists hold whole books, so they are read one at a time and only when
+// more books are needed. A list whose page had nothing free waits for the others.
+// A book its feed promises to be free is always a stub: openlibrary.org would
+// need a slow request for each.
 func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit func(opds.Entry) (bool, error)) error {
 	var root *opds.Feed
 	var err error
@@ -190,11 +210,14 @@ func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit
 		return err
 	}
 	offline := *c
-	offline.Offline = true
+	offline.Offline, offline.Refresh = true, false
 	type link struct {
 		url  string
 		from *opds.Entry // the navigation entry, nil for a next page
+		// book links the OPDS 2.0 document of from; json is in an OPDS 2.0 feed.
+		book, json bool
 	}
+	isStub := func(l link) bool { return l.book && (shallow || l.from.Free) || shallow && bookLink(l.from, l.url) }
 	type step struct {
 		link
 		feed *opds.Feed // nil for a stub
@@ -214,11 +237,11 @@ func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit
 			// broken link (gutenberg.org's author search answers 404) is
 			// skipped rather than hiding the rest of the catalog.
 			var batch []step
-			pick := func(take func(link) bool) {
+			pick := func(limit int, take func(link) bool) {
 				var rest []link
 				for _, l := range links {
 					switch {
-					case len(batch) == 8 || !take(l):
+					case len(batch) == limit || !take(l):
 						rest = append(rest, l)
 					case !seen[l.url]:
 						seen[l.url] = true
@@ -227,26 +250,34 @@ func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit
 				}
 				links = rest
 			}
-			if shallow {
-				// Stubs answer at once; other links can wait for the details.
-				pick(func(l link) bool { return bookLink(l.from, l.url) })
+			// Stubs answer at once; other links can wait for the details.
+			pick(8, isStub)
+			if len(batch) == 0 {
+				pick(4, func(l link) bool { return l.book })
 			}
 			if len(batch) == 0 {
-				pick(func(link) bool { return true })
+				pick(8, func(l link) bool { return !l.json })
+			}
+			if len(batch) == 0 {
+				pick(1, func(link) bool { return true })
 			}
 			ok, errs := make([]bool, len(batch)), make([]error, len(batch))
 			var wg sync.WaitGroup
 			for i := range batch {
 				wg.Go(func() {
 					b := &batch[i]
-					var err error
-					if shallow && bookLink(b.from, b.url) {
-						if b.feed, err = offline.GetFeed(ctx, b.url); errors.Is(err, opds.ErrNotCached) {
-							ok[i] = true
-							return
-						}
+					client, err := c, error(nil)
+					if isStub(b.link) {
+						client = &offline
+					}
+					if b.book {
+						b.feed, err = client.GetPublication(ctx, b.url)
 					} else {
-						b.feed, err = c.GetFeed(ctx, b.url)
+						b.feed, err = client.GetFeed(ctx, b.url)
+					}
+					if client == &offline && errors.Is(err, opds.ErrNotCached) {
+						ok[i] = true
+						return
 					}
 					ok[i], errs[i] = err == nil, err
 				})
@@ -296,14 +327,19 @@ func walk(ctx context.Context, c *opds.Client, query string, shallow bool, visit
 				}
 			}
 			for _, l := range e.Navigation {
-				links = append(links, link{l.Href, e})
+				links = append(links, link{l.Href, e, l.IsPublication(), st.feed.JSON})
 			}
 		}
 		for _, l := range sections {
-			links = append(links, link{url: l.Href})
+			links = append(links, link{url: l.Href, json: st.feed.JSON})
 		}
 		if st.feed != nil && st.feed.NextURL != "" {
-			links = append([]link{{url: st.feed.NextURL}}, links...)
+			next := link{url: st.feed.NextURL, json: st.feed.JSON}
+			if next.json && len(page) == 0 {
+				links = append(links, next)
+			} else {
+				links = append([]link{next}, links...)
+			}
 		}
 	}
 	return late
@@ -329,6 +365,7 @@ func (s *Service) Add(ctx context.Context, userID, entry string, formatIndex int
 // the feed stays as it was.
 func (s *Service) fill(ctx context.Context, p provider, e opds.Entry, refresh bool) (opds.Entry, error) {
 	u, stub := e.Feed, len(e.Acquisitions) == 0 && len(e.Navigation) > 0
+	document := len(e.Navigation) > 0 && e.Navigation[0].IsPublication()
 	if stub {
 		u = e.Navigation[0].Href
 	} else if !refresh || u == "" {
@@ -339,12 +376,16 @@ func (s *Service) fill(ctx context.Context, p provider, e opds.Entry, refresh bo
 		return e, err
 	}
 	c.Refresh = refresh
-	f, err := c.GetFeed(ctx, u)
+	get := c.GetFeed
+	if document {
+		get = c.GetPublication
+	}
+	f, err := get(ctx, u)
 	if err != nil {
 		return e, err
 	}
 	found, ok := complete(f, &e)
-	if ok && stub {
+	if ok && stub && !document {
 		c.SetKind(ctx, u, opds.KindBook)
 	}
 	for _, m := range mergeEditions(f.Entries) {
@@ -423,6 +464,12 @@ func (s *Service) publish(ctx context.Context, userID string, p provider, e opds
 	if size == 0 || size > maxSize {
 		return existing, books.ErrInvalid
 	}
+	// Some servers call every file text/html, but a book doesn't start with a tag.
+	head := make([]byte, 64)
+	n, _ := file.ReadAt(head, 0)
+	if strings.Contains(download.ContentType, "html") && !strings.Contains(a.Format, "HTML") && bytes.HasPrefix(bytes.TrimSpace(head[:n]), []byte("<")) {
+		return existing, errors.New("store: the source sent a web page instead of the book")
+	}
 	fingerprint, err := books.Fingerprint(file, size)
 	if err != nil {
 		return existing, err
@@ -490,6 +537,11 @@ func (s *Service) MirrorSource(ctx context.Context, sourceID string) error {
 	return walk(ctx, c, "", false, func(e opds.Entry) (bool, error) {
 		if _, err := s.cache(ctx, p, e); err != nil {
 			return false, err
+		}
+		e, err := s.fill(ctx, p, e, false)
+		if err != nil {
+			s.logError("mirror entry failed", err)
+			return true, ctx.Err()
 		}
 		// Tablets don't play audiobooks; a book can have both.
 		file := slices.IndexFunc(e.Acquisitions, func(a opds.Acquisition) bool { return !strings.HasPrefix(a.Type, "audio/") })
