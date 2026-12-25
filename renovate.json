@@ -1,0 +1,11 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "docker:pinDigests", "schedule:weekly"],
+  "packageRules": [
+    {
+      "description": "Compose runs the latest Floox release",
+      "matchPackageNames": ["ghcr.io/depau/floox"],
+      "enabled": false
+    }
+  ]
+}
