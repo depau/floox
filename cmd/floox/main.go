@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -45,7 +46,7 @@ func main() {
 		os.Exit(1)
 	}
 }
-func run(args []string) error {
+func run(args []string) (err error) {
 	if len(args) == 0 {
 		args = []string{"serve"}
 	}
@@ -55,6 +56,9 @@ func run(args []string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
+	}
+	if cfg.AllInOne {
+		syscall.Umask(0o077) // dex.db holds password hashes and signing keys
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -68,7 +72,24 @@ func run(args []string) error {
 	}
 	switch args[0] {
 	case "serve":
-		if err = auth.Bootstrap(ctx, database, cfg.BootstrapAdminEmail); err != nil {
+		if cfg.AllInOne {
+			var stopDex func() error
+			if ctx, stopDex, err = startDex(ctx, cfg); err != nil {
+				return err
+			}
+			defer func() { err = cmp.Or(stopDex(), err) }()
+		}
+		var dex *auth.Dex
+		if cfg.DexMode() {
+			if dex, err = auth.NewDex(cfg.DexGRPCAddr); err != nil {
+				return err
+			}
+			defer dex.Close()
+			if err = dex.Wait(ctx); err != nil {
+				slog.Warn("dex is not answering", "address", cfg.DexGRPCAddr, "error", err)
+			}
+		}
+		if err = auth.Bootstrap(ctx, database, dex, cfg); err != nil {
 			return err
 		}
 		sealer, err := config.LoadSealer(cfg.DataDir)

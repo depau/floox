@@ -203,10 +203,10 @@ func TestIdentityKeepsItsAccount(t *testing.T) {
 func TestBootstrapAndAdminValues(t *testing.T) {
 	database := dbtest.Open(t)
 	ctx := context.Background()
-	if err := auth.Bootstrap(ctx, database, "owner@example.test"); err != nil {
+	if err := auth.Bootstrap(ctx, database, nil, config.Config{BootstrapAdminEmail: "owner@example.test"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := auth.Bootstrap(ctx, database, "another@example.test"); err != nil {
+	if err := auth.Bootstrap(ctx, database, nil, config.Config{BootstrapAdminEmail: "another@example.test"}); err != nil {
 		t.Fatal(err)
 	}
 	count, err := database.NewSelect().Model((*auth.User)(nil)).Count(ctx)

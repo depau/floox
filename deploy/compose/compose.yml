@@ -18,7 +18,9 @@ services:
       FLOOX_OIDC_PROVIDER_NAME: ${FLOOX_OIDC_PROVIDER_NAME:-}
       FLOOX_DEX_GRPC_ADDR: dex:5557
       FLOOX_DEX_PROXY_URL: http://dex:5556
+      # The first admin, created while there are no users.
       FLOOX_BOOTSTRAP_ADMIN_EMAIL: ${FLOOX_BOOTSTRAP_ADMIN_EMAIL:-}
+      FLOOX_BOOTSTRAP_ADMIN_PASSWORD: ${FLOOX_BOOTSTRAP_ADMIN_PASSWORD:-}
       # With an external IdP, sign-in can require a claim value (comma-separated);
       # dex passwords carry no groups.
       # FLOOX_OIDC_REQUIRED_CLAIM: groups
@@ -50,7 +52,7 @@ services:
       dex:
         condition: service_healthy
   dex:
-    image: ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+    image: ghcr.io/dexidp/dex:v2.46.1-distroless@sha256:db30f7d5bcc837e8b903209a3783c751f38f480309833ec906010918ff6c4002
     command: ["dex", "serve", "/etc/dex/config.yaml.tmpl"]
     restart: unless-stopped
     environment:
@@ -61,9 +63,10 @@ services:
       - ../helm/floox/files/dex-web:/srv/dex/web:ro
       - dex-data:/var/dex
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5556/dex/healthz"]
-      interval: 2s
-      timeout: 2s
+      # The image has no shell or wget; gomplate fails unless it can fetch the page.
+      test: ["CMD", "gomplate", "-d", "health=http://127.0.0.1:5556/dex/healthz", "-i", "{{ include \"health\" }}"]
+      interval: 5s
+      timeout: 5s
       retries: 30
 volumes:
   floox-data:

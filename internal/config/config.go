@@ -7,6 +7,7 @@ import (
 	"crypto/cipher"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -44,7 +45,11 @@ type Config struct {
 	DexGRPCAddr string
 	DexProxyURL string
 
-	BootstrapAdminEmail string
+	// AllInOne makes serve run dex itself (the aio image).
+	AllInOne bool
+
+	BootstrapAdminEmail    string
+	BootstrapAdminPassword string
 
 	AIBaseURL string
 	AIAPIKey  string
@@ -113,14 +118,12 @@ func Load() (Config, error) {
 	if cfg.Catalogues, err = catalogues(os.Environ()); err != nil {
 		return Config{}, err
 	}
-	secretFile := strings.TrimSpace(os.Getenv("FLOOX_S3_SECRET_KEY_FILE"))
-	cfg.S3SecretKey = strings.TrimSpace(os.Getenv("FLOOX_S3_SECRET_KEY"))
-	if secretFile != "" {
-		raw, err := os.ReadFile(secretFile)
-		if err != nil {
-			return Config{}, fmt.Errorf("config: FLOOX_S3_SECRET_KEY_FILE: %w", err)
-		}
-		cfg.S3SecretKey = strings.TrimSpace(string(raw))
+	if cfg.S3SecretKey, err = secret("FLOOX_S3_SECRET_KEY"); err != nil {
+		return Config{}, err
+	}
+	cfg.S3SecretKey = strings.TrimSpace(cfg.S3SecretKey)
+	if cfg.BootstrapAdminPassword, err = secret("FLOOX_BOOTSTRAP_ADMIN_PASSWORD"); err != nil {
+		return Config{}, err
 	}
 	if v := os.Getenv("FLOOX_S3_DOWNLOADS"); v != "" && v != "proxy" && v != "redirect" {
 		return Config{}, errors.New("config: FLOOX_S3_DOWNLOADS must be proxy or redirect")
@@ -148,6 +151,11 @@ func Load() (Config, error) {
 	if u, err := url.Parse(cfg.PublicURL); err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return Config{}, errors.New("config: FLOOX_PUBLIC_URL must be an http(s) URL")
 	}
+	if os.Getenv("FLOOX_ALL_IN_ONE") == "true" {
+		if err = cfg.allInOne(os.Environ()); err != nil {
+			return Config{}, err
+		}
+	}
 	if cfg.OIDCIssuer == "" {
 		return Config{}, errors.New("config: FLOOX_OIDC_ISSUER is required")
 	}
@@ -169,6 +177,28 @@ func Load() (Config, error) {
 		cfg.DatabaseURL = u.String()
 	}
 	return cfg, nil
+}
+
+// allInOne points Floox at the dex that serve runs, on loopback only.
+func (c *Config) allInOne(environ []string) error {
+	for _, variable := range environ {
+		name, value, _ := strings.Cut(variable, "=")
+		if value != "" && (strings.HasPrefix(name, "FLOOX_OIDC_") || strings.HasPrefix(name, "FLOOX_DEX_")) {
+			return fmt.Errorf("config: %s can't be used with the all-in-one image, which has its own sign-in: use the regular image for another OIDC provider", name)
+		}
+	}
+	key, err := dataKey(c.DataDir, "dex-client.key")
+	if err != nil {
+		return err
+	}
+	c.AllInOne = true
+	c.OIDCIssuer = c.PublicURL + "/dex"
+	c.OIDCClientID = "floox"
+	c.OIDCClientSecret = hex.EncodeToString(key)
+	c.DexGRPCAddr = "127.0.0.1:5557"
+	c.DexProxyURL = "http://127.0.0.1:5556"
+	c.OIDCInternalURL = c.DexProxyURL + "/dex"
+	return nil
 }
 
 // Catalogue is a Store catalogue set by FLOOX_CATALOGUE_<KEY>_URL, _NAME,
@@ -224,6 +254,19 @@ func list(key string) (values []string) {
 	return values
 }
 
+// secret reads a variable, or the file its _FILE variant names.
+func secret(key string) (string, error) {
+	path := strings.TrimSpace(os.Getenv(key + "_FILE"))
+	if path == "" {
+		return os.Getenv(key), nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("config: %s_FILE: %w", key, err)
+	}
+	return strings.TrimRight(string(raw), "\r\n"), nil
+}
+
 func env(key, fallback string) string {
 	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
 		return value
@@ -237,44 +280,59 @@ type Sealer struct{ aead cipher.AEAD }
 
 const keySize = 32
 
-// LoadSealer reads (or first creates) the 32-byte key at
-// <dataDir>/secret.key and returns a Sealer bound to it.
-func LoadSealer(dataDir string) (*Sealer, error) {
-	path := filepath.Join(dataDir, "secret.key")
+// dataKey reads (or first creates) the 32-byte key <dataDir>/<name>.
+func dataKey(dataDir, name string) ([]byte, error) {
+	path := filepath.Join(dataDir, name)
 	key, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		key = make([]byte, keySize)
-		if _, err = rand.Read(key); err != nil {
-			return nil, fmt.Errorf("config: generate secret key: %w", err)
+		if err = createKey(dataDir, path); err == nil {
+			key, err = os.ReadFile(path)
 		}
-		if err = os.MkdirAll(dataDir, 0o700); err != nil {
-			return nil, fmt.Errorf("config: create data dir: %w", err)
-		}
-		temporary, createErr := os.CreateTemp(dataDir, ".secret-*")
-		if createErr != nil {
-			return nil, createErr
-		}
-		defer os.Remove(temporary.Name())
-		if _, err = temporary.Write(key); err != nil {
-			temporary.Close()
-			return nil, err
-		}
-		if err = temporary.Close(); err != nil {
-			return nil, err
-		}
-		// Publish a complete key without replacing another first-start process's key.
-		if err = os.Link(temporary.Name(), path); err != nil && !errors.Is(err, os.ErrExist) {
-			return nil, err
-		}
-		key, err = os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
+	}
+	if errors.Is(err, os.ErrPermission) {
+		return nil, fmt.Errorf("config: user %d can't use the data directory %s: give the directory to that user, or run Floox as the user that owns it: %w", os.Getuid(), dataDir, err)
 	} else if err != nil {
-		return nil, fmt.Errorf("config: read secret key: %w", err)
+		return nil, fmt.Errorf("config: %s: %w", name, err)
 	}
 	if len(key) != keySize {
 		return nil, fmt.Errorf("config: secret key %s is %d bytes, want %d", path, len(key), keySize)
+	}
+	return key, nil
+}
+
+func createKey(dataDir, path string) error {
+	key := make([]byte, keySize)
+	if _, err := rand.Read(key); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return err
+	}
+	temporary, err := os.CreateTemp(dataDir, ".secret-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temporary.Name())
+	if _, err = temporary.Write(key); err != nil {
+		temporary.Close()
+		return err
+	}
+	if err = temporary.Close(); err != nil {
+		return err
+	}
+	// Publish a complete key without replacing another first-start process's key.
+	if err = os.Link(temporary.Name(), path); errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	return err
+}
+
+// LoadSealer returns a Sealer bound to the key at <dataDir>/secret.key,
+// created on first use.
+func LoadSealer(dataDir string) (*Sealer, error) {
+	key, err := dataKey(dataDir, "secret.key")
+	if err != nil {
+		return nil, err
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {

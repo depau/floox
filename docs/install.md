@@ -38,6 +38,42 @@ work, but nobody has tried yet: [reports are welcome](https://github.com/depau/f
      --email you@example.org --name You --admin --password-stdin
    ```
 
+## One container
+
+The all-in-one image has the bundled sign-in inside, for hosts that run a single container with one
+port and one data folder. It has no shell and needs no privileges:
+
+```sh
+read -rs FLOOX_BOOTSTRAP_ADMIN_PASSWORD && export FLOOX_BOOTSTRAP_ADMIN_PASSWORD
+docker run -d --name floox --restart unless-stopped -p 127.0.0.1:8080:8080 \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  -v floox-data:/var/lib/floox \
+  -e FLOOX_PUBLIC_URL=https://floox.example.org \
+  -e FLOOX_BOOTSTRAP_ADMIN_EMAIL=you@example.org \
+  -e FLOOX_BOOTSTRAP_ADMIN_PASSWORD \
+  ghcr.io/depau/floox:aio
+```
+
+This creates your account at the first start, with a password of 12 to 72 characters. Changing these
+variables later does nothing: change your password in Settings → Account.
+
+- `aio` is the latest release, `<version>-aio` stays on one version, `nightly-aio` follows `main`.
+- The data folder must belong to the user the container runs as: 65532, or another one set with
+  `--user`.
+- Large uploads and downloads pass through `/tmp`, which `--tmpfs` keeps in memory.
+- To sign in with your own OIDC provider, use the regular image.
+
+To move here from the Docker Compose setup, copy dex's database next to Floox's and use that volume:
+
+```sh
+docker compose down
+docker run --rm -v compose_dex-data:/dex -v compose_floox-data:/floox busybox \
+  sh -c 'cp /dex/dex.db /floox/ && chown 65532:65532 /floox/dex.db'
+```
+
+Then run the command above with `-v compose_floox-data:/var/lib/floox` and the same public URL. The
+bootstrap variables aren't needed, because your accounts are already there.
+
 ## Kubernetes
 
 1. **Install the Helm chart, with your address.**

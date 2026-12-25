@@ -31,6 +31,8 @@ func TestLogin(t *testing.T) {
 		grpcAddress = "127.0.0.1:15557"
 		compose := startCompose(t, base)
 		compose("", "exec", "-T", "floox", "floox", "user", "list")
+		noShell(t, "floox-e2e-floox-1")
+		noShell(t, "floox-e2e-dex-1")
 		compose(password+"\n", "exec", "-T", "floox", "floox", "user", "add", "--email", email, "--name", "Alice Reader", "--password-stdin")
 		compose(password+"\n", "exec", "-T", "floox", "floox", "user", "set-password", "--email", email, "--password-stdin")
 		compose("synthetic-bootstrap-password\n", "exec", "-T", "floox", "floox", "user", "set-password", "--email", "bootstrap@floox.test", "--password-stdin")
@@ -121,6 +123,12 @@ func startCompose(t *testing.T, base string) func(string, ...string) {
 
 func login(t *testing.T, base, email, password string) *http.Response {
 	t.Helper()
+	_, response := signIn(t, base, email, password)
+	return response
+}
+
+func signIn(t *testing.T, base, email, password string) (*http.Client, *http.Response) {
+	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -187,5 +195,5 @@ func login(t *testing.T, base, email, password string) *http.Response {
 	if err != nil {
 		t.Fatal(fmt.Errorf("post dex login: %w", err))
 	}
-	return response
+	return client, response
 }

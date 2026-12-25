@@ -36,7 +36,7 @@ dex:
   enabled: true
   image:
     repository: ghcr.io/dexidp/dex
-    tag: v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+    tag: v2.46.1-distroless@sha256:db30f7d5bcc837e8b903209a3783c751f38f480309833ec906010918ff6c4002
   # OIDC client secret shared by Floox and dex. Empty name: the chart creates
   # <fullname>-dex-client once and keeps it across upgrades (helm lookup; under
   # `helm template`/ArgoCD set a name instead, or it changes on every render).
@@ -103,7 +103,11 @@ googleTranslate:
     name: ""
     key: api-key
 
+# First admin, created while there are no users. The password is for the bundled dex.
 bootstrapAdminEmail: ""
+bootstrapAdminPasswordSecretRef:
+  name: ""
+  key: password
 
 # /var/lib/floox. false = emptyDir: needs database.type postgres, s3.endpoint
 # and secretKey.secretRef.name.

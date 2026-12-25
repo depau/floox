@@ -197,6 +197,7 @@
       }
     },
     "bootstrapAdminEmail": {"type": "string", "description": "Inserted as admin when the users table is empty."},
+    "bootstrapAdminPasswordSecretRef": {"$ref": "#/definitions/secretRef", "description": "Secret key holding the first admin's password, with the bundled dex."},
     "persistence": {
       "type": "object",
       "additionalProperties": false,

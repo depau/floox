@@ -2,10 +2,13 @@ package auth
 
 import (
 	"context"
+	"github.com/depau/floox/internal/config"
+	"github.com/depau/floox/internal/dbtest"
 	api "github.com/dexidp/dex/api/v2"
 	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/grpc"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -182,5 +185,69 @@ func TestDexChangeEmail(t *testing.T) {
 	}
 	if fixture.account(other.Email).UserId != "other-id" || fixture.account(moved.Email) == nil {
 		t.Fatal("failed change modified dex")
+	}
+}
+
+func TestBootstrapPassword(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	fixture := new(dexFixture)
+	api.RegisterDexServer(server, fixture)
+	go server.Serve(listener)
+	t.Cleanup(server.Stop)
+	dex, err := NewDex(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { dex.Close() })
+	database := dbtest.Open(t)
+	ctx := t.Context()
+	users := func() int64 {
+		n, err := database.NewSelect().Model((*User)(nil)).Count(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	const email, password = "owner@example.test", "synthetic-password"
+	for _, tc := range []struct {
+		dex  *Dex
+		cfg  config.Config
+		want string
+	}{
+		{dex, config.Config{BootstrapAdminEmail: email, BootstrapAdminPassword: "secret"}, "Use a password of 12 to 72 bytes."},
+		{dex, config.Config{BootstrapAdminPassword: password}, "FLOOX_BOOTSTRAP_ADMIN_EMAIL"},
+		{dex, config.Config{BootstrapAdminEmail: email, AllInOne: true}, "FLOOX_BOOTSTRAP_ADMIN_PASSWORD"},
+		{dex, config.Config{BootstrapAdminEmail: "owner", BootstrapAdminPassword: password}, "Enter a valid email address."},
+		{nil, config.Config{BootstrapAdminEmail: email, BootstrapAdminPassword: password}, "bundled dex"},
+	} {
+		err := Bootstrap(ctx, database, tc.dex, tc.cfg)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || users() != 0 || len(fixture.passwords) != 0 {
+			t.Fatalf("%+v: %v", tc.cfg, err)
+		}
+	}
+
+	// What an interrupted first start leaves behind.
+	if err = dex.CreatePassword(ctx, &User{ID: "old", Email: email, Name: "old"}, "interrupted-password"); err != nil {
+		t.Fatal(err)
+	}
+	if err = Bootstrap(ctx, database, dex, config.Config{BootstrapAdminEmail: email, BootstrapAdminPassword: password}); err != nil {
+		t.Fatal(err)
+	}
+	if err = dex.VerifyPassword(ctx, email, password); err != nil || users() != 1 {
+		t.Fatalf("%d users, %v", users(), err)
+	}
+	// Later changes to the variables do nothing.
+	for _, cfg := range []config.Config{{BootstrapAdminEmail: email, BootstrapAdminPassword: "another-password"}, {BootstrapAdminEmail: "new@example.test", BootstrapAdminPassword: "short"}} {
+		if err = Bootstrap(ctx, database, dex, cfg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = dex.VerifyPassword(ctx, email, password); err != nil || users() != 1 {
+		t.Fatalf("account changed: %d users, %v", users(), err)
 	}
 }

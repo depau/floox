@@ -222,3 +222,54 @@ func TestCatalogues(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadAllInOne(t *testing.T) {
+	cleanEnv(t)
+	dir := t.TempDir()
+	t.Setenv("FLOOX_ALL_IN_ONE", "true")
+	t.Setenv("FLOOX_DATA_DIR", dir)
+	if _, err := Load(); err == nil || err.Error() != "config: FLOOX_PUBLIC_URL is required" {
+		t.Fatalf("missing public URL: %v", err)
+	}
+	t.Setenv("FLOOX_PUBLIC_URL", "https://floox.example")
+	first, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.OIDCIssuer != "https://floox.example/dex" || len(first.OIDCClientSecret) != 64 || !first.DexMode() {
+		t.Fatalf("not set up for its own dex: %#v", first)
+	}
+	if again, err := Load(); err != nil || again.OIDCClientSecret != first.OIDCClientSecret {
+		t.Fatalf("client secret changed: %v", err)
+	}
+	if info, err := os.Stat(filepath.Join(dir, "dex-client.key")); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("client secret file: %v %v", info, err)
+	}
+	t.Run("external provider", func(t *testing.T) {
+		t.Setenv("FLOOX_OIDC_ISSUER", "https://sso.example")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "FLOOX_OIDC_ISSUER") {
+			t.Fatalf("external provider accepted: %v", err)
+		}
+	})
+	t.Run("someone else's data directory", func(t *testing.T) {
+		if os.Getuid() == 0 {
+			t.Skip("root can write anywhere")
+		}
+		t.Setenv("FLOOX_DATA_DIR", "/")
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "can't use the data directory /:") {
+			t.Fatalf("unwritable data directory: %v", err)
+		}
+	})
+}
+
+func TestLoadBootstrapPasswordFile(t *testing.T) {
+	configured(t)
+	path := filepath.Join(t.TempDir(), "password")
+	if err := os.WriteFile(path, []byte(" spaces stay \n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FLOOX_BOOTSTRAP_ADMIN_PASSWORD_FILE", path)
+	if cfg, err := Load(); err != nil || cfg.BootstrapAdminPassword != " spaces stay " {
+		t.Fatalf("%q %v", cfg.BootstrapAdminPassword, err)
+	}
+}

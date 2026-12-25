@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/depau/floox/internal/config"
 	"github.com/google/uuid"
 	"github.com/uptrace/bun"
 	"net/mail"
@@ -38,7 +39,7 @@ func ValidateUser(email, name string) error {
 	return nil
 }
 
-func AddUser(ctx context.Context, database *bun.DB, email, name string, admin bool) (*User, error) {
+func AddUser(ctx context.Context, database bun.IDB, email, name string, admin bool) (*User, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 	name = strings.TrimSpace(name)
 	if err := ValidateUser(email, name); err != nil {
@@ -50,19 +51,45 @@ func AddUser(ctx context.Context, database *bun.DB, email, name string, admin bo
 	return u, err
 }
 
-func Bootstrap(ctx context.Context, database *bun.DB, email string) error {
-	if email == "" {
+// Bootstrap adds the first admin from the environment while there are no users.
+// dex is nil when an external provider manages passwords.
+func Bootstrap(ctx context.Context, database *bun.DB, dex *Dex, cfg config.Config) error {
+	email, password := cfg.BootstrapAdminEmail, cfg.BootstrapAdminPassword
+	if email == "" && password == "" {
 		return nil
 	}
 	count, err := database.NewSelect().Model((*User)(nil)).Count(ctx)
-	if err != nil {
+	if err != nil || count != 0 {
 		return err
 	}
-	if count != 0 {
-		return nil
+	switch {
+	case email == "":
+		return errors.New("FLOOX_BOOTSTRAP_ADMIN_PASSWORD needs FLOOX_BOOTSTRAP_ADMIN_EMAIL")
+	case password == "" && cfg.AllInOne:
+		// The account would have no password, and hosts of this image may offer no command line to set one.
+		return errors.New("FLOOX_BOOTSTRAP_ADMIN_EMAIL needs FLOOX_BOOTSTRAP_ADMIN_PASSWORD")
+	case password != "" && dex == nil:
+		return errors.New("FLOOX_BOOTSTRAP_ADMIN_PASSWORD only works with the bundled dex: your OIDC provider manages passwords")
+	case password != "":
+		if err := ValidatePassword(password); err != nil {
+			return fmt.Errorf("FLOOX_BOOTSTRAP_ADMIN_PASSWORD: %w", err)
+		}
 	}
-	_, err = AddUser(ctx, database, email, strings.Split(email, "@")[0], true)
-	return err
+	return database.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+		u, err := AddUser(ctx, tx, email, strings.Split(email, "@")[0], true)
+		if err != nil {
+			return fmt.Errorf("FLOOX_BOOTSTRAP_ADMIN_EMAIL: %w", err)
+		}
+		if password == "" {
+			return nil
+		}
+		// Floox has no users, so an entry dex already has is a leftover, such
+		// as from a start that was interrupted right here.
+		if err = dex.DeletePassword(ctx, u.Email); err != nil {
+			return err
+		}
+		return dex.CreatePassword(ctx, u, password)
+	})
 }
 
 var (

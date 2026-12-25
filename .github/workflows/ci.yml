@@ -204,7 +204,8 @@ jobs:
 
   # Builds on every run once the tests pass (releases skip them, see version). Pushes from
   # main as edge and nightly, linking to the nightly app; from a release tag as <version> and
-  # latest, linking to that version's app, once its release is out.
+  # latest, linking to that version's app, once its release is out. The all-in-one image
+  # follows as nightly-aio, or <version>-aio and aio.
   image:
     needs: [version, test, e2e, import-gateway, chart, companion, create-release]
     if: ${{ !cancelled() && !failure() }}
@@ -224,16 +225,16 @@ jobs:
           image=ghcr.io/depau/floox
           case "$CHANNEL" in
             nightly)
-              tags="$image:edge,$image:nightly"
+              tags="$image:edge,$image:nightly" aio="$image:nightly-aio"
               args="COMPANION_CHANNEL=nightly" ;;
             release)
-              tags="$image:$VERSION,$image:latest"
+              tags="$image:$VERSION,$image:latest" aio="$image:$VERSION-aio,$image:aio"
               args=$'COMPANION_CHANNEL=release\nCOMPANION_VERSION='"$VERSION" ;;
             *)
-              tags="$image:dev"
+              tags="$image:dev" aio="$image:dev-aio"
               args="COMPANION_CHANNEL=release" ;;
           esac
-          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          { echo "tags=$tags"; echo "aio=$aio"; } >> "$GITHUB_OUTPUT"
           { echo "args<<EOF"; echo "$args"; echo EOF; } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
@@ -248,6 +249,19 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: ${{ env.PUSH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
+          build-args: ${{ steps.meta.outputs.args }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+          cache-from: type=gha
+      # Adds only dex to what the builder already has, so its cache covers both images.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: aio
+          platforms: linux/amd64,linux/arm64
+          push: ${{ env.PUSH == 'true' }}
+          tags: ${{ steps.meta.outputs.aio }}
           build-args: ${{ steps.meta.outputs.args }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}

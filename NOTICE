@@ -13,6 +13,10 @@ licensed under the Apache License 2.0. Floox modifies the header and password
 templates and supplies its own theme. Archivo and Inter fonts are distributed
 under the SIL Open Font License 1.1; their notices accompany the font files.
 
+The all-in-one image also contains the unmodified dex v2.46.1 binary,
+statically linked with musl, SQLite and the Go modules it uses; their licences
+are in the image under /licenses/dex.
+
 Notebook pages over a PDF are rendered with go-pdfium
 (https://github.com/klippa-app/go-pdfium), Copyright 2022 Klippa App BV,
 MIT License, which embeds PDFium (https://pdfium.googlesource.com/pdfium/),

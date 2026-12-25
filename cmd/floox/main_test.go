@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -67,5 +68,25 @@ func TestPasswordStdin(t *testing.T) {
 	password, err := readPassword()
 	if err != nil || password != " spaces stay " {
 		t.Fatalf("password whitespace changed: %q %v", password, err)
+	}
+}
+
+func TestSameDexEverywhere(t *testing.T) {
+	image := regexp.MustCompile(`ghcr\.io/dexidp/dex(?::|\n\s+tag: )(\S+@sha256:\S+)`)
+	want := ""
+	for _, name := range []string{"Dockerfile", "deploy/compose/compose.yml", "deploy/helm/floox/values.yaml"} {
+		raw, err := os.ReadFile(filepath.Join("../..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		match := image.FindSubmatch(raw)
+		if match == nil {
+			t.Fatalf("%s pins no dex image", name)
+		}
+		if got := string(match[1]); want == "" {
+			want = got
+		} else if got != want {
+			t.Errorf("%s has dex %s, the Dockerfile %s", name, got, want)
+		}
 	}
 }

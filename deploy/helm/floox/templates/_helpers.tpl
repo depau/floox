@@ -249,6 +249,11 @@ controllers:
           - {name: {{ index . 0 }}, value: {{ index . 1 | quote }}}
           {{- end }}
           {{- end }}
+          {{- if $v.bootstrapAdminPasswordSecretRef.name }}
+          - name: FLOOX_BOOTSTRAP_ADMIN_PASSWORD
+            valueFrom:
+              secretKeyRef: {{- toYaml $v.bootstrapAdminPasswordSecretRef | nindent 16 }}
+          {{- end }}
           {{- with $v.s3 }}
           {{- if .endpoint }}
           - {name: FLOOX_S3_ENDPOINT, value: {{ .endpoint | quote }}}

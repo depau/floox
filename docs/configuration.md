@@ -31,7 +31,18 @@ database:
 
 ## Sign-in
 
-The bundled dex keeps passwords for the users an admin adds. To use your own OIDC provider, set
+The bundled dex keeps passwords for the users an admin adds. The first admin can come from the
+environment, instead of from `floox user add`:
+
+- `FLOOX_BOOTSTRAP_ADMIN_EMAIL` and `FLOOX_BOOTSTRAP_ADMIN_PASSWORD` (or
+  `FLOOX_BOOTSTRAP_ADMIN_PASSWORD_FILE`) create that account while there are no users. With users,
+  they do nothing, so they can't reset a password. Floox doesn't start with a password it would
+  refuse on the web: use 12 to 72 characters.
+
+The [all-in-one image](install.md#one-container) sets up its own sign-in, so it needs no `FLOOX_OIDC_*`
+or `FLOOX_DEX_*` variables and refuses to start with them.
+
+To use your own OIDC provider with the regular image, set
 `FLOOX_OIDC_ISSUER`, `FLOOX_OIDC_CLIENT_ID` and `FLOOX_OIDC_CLIENT_SECRET`, register
 `<public URL>/auth/callback` there, and leave out dex and the `FLOOX_DEX_*` variables.
 
@@ -63,7 +74,8 @@ oidc:
   requiredValues: ""
 ```
 
-With the chart, `bootstrapAdminEmail` is the value for the first admin.
+With the chart, `bootstrapAdminEmail` and `bootstrapAdminPasswordSecretRef` are the values for the first
+admin.
 
 ## File storage
 

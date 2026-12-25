@@ -7,6 +7,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"time"
 )
 
 type Dex struct {
@@ -22,6 +23,15 @@ func NewDex(address string) (*Dex, error) {
 	return &Dex{client: api.NewDexClient(conn), conn: conn}, nil
 }
 func (d *Dex) Close() error { return d.conn.Close() }
+
+// Wait returns once dex answers. It opens its web port before this API, so
+// sign-in works by then too.
+func (d *Dex) Wait(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	_, err := d.client.GetVersion(ctx, &api.VersionReq{}, grpc.WaitForReady(true))
+	return err
+}
 
 var ErrPasswordAccountNotFound = errors.New("Password account not found.")
 

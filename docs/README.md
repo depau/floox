@@ -4,7 +4,8 @@ The same pages are on the [website](https://depau.github.io/floox/docs/install.h
 
 ## Running Floox
 
-- [Install](install.md): what you need, Docker Compose, Kubernetes, and what to do after installing.
+- [Install](install.md): what you need, Docker Compose, one container, Kubernetes, and what to do after
+  installing.
 - [Configuration](configuration.md): database, sign-in, file storage, Store catalogues and Google
   translation.
 - [Backups and upgrades](backups-and-upgrades.md): what to back up, and how versions work.

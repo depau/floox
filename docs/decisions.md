@@ -205,6 +205,25 @@ plugging into third-party components users already run.
     its own PVC, overridable by `dex.storage`;
   - the dex client secret comes from `dex.clientSecretRef`, or is generated once by the chart.
 
+- **2026-12-26: a separate all-in-one image with dex inside.** For hosts that run one container with
+  one port and one data folder, and for simpler self-hosting.
+  - It is the regular image plus dex's official binary, Floox's dex theme and dex's licences: no
+    shell, entrypoint script or gomplate. The regular image stays the default and doesn't change.
+  - `floox serve` starts dex as a child process, on loopback only and without telemetry. When dex
+    exits, Floox exits too and the container restarts; there is no supervisor.
+  - `FLOOX_ALL_IN_ONE=true`, set in the image, switches it on. A variable instead of a command, so
+    `docker exec … floox user` finds dex too.
+  - The first admin comes from `FLOOX_BOOTSTRAP_ADMIN_EMAIL` and `FLOOX_BOOTSTRAP_ADMIN_PASSWORD`, which
+    also work with Compose and the chart. There is no "create the admin" page: on a public host the
+    first stranger would own the server.
+  - Accepted cost: Floox and dex share a user and a data folder, so breaking into one gives the other,
+    and a dex security fix needs a new Floox image.
+- **2026-12-26: the separate dex container is distroless too** (dex's `-distroless` tag), in Compose and
+  the chart. Compose's health check uses the image's gomplate, as there is no wget. Floox waits up to
+  30 seconds for dex at startup.
+- **2026-12-26: Renovate proposes dependency updates** weekly as pull requests, dex included. Nothing
+  merges by itself.
+
 ## Proposed
 
 ### Two levels of sources (decided 2026-12-21)

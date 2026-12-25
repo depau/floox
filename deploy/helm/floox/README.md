@@ -49,6 +49,7 @@ Translate key can also be given literally; the chart puts those in the Secret `<
 |---|---|---|
 | `oidc.clientSecretRef` | OIDC client secret (external IdP) | `kubectl create secret generic floox-oidc --from-literal=client-secret=…` |
 | `dex.clientSecretRef` | OIDC client secret (bundled dex); optional, see below | `kubectl create secret generic floox-dex-client --from-literal=client-secret=$(openssl rand -hex 32)` |
+| `bootstrapAdminPasswordSecretRef` | First admin's password (bundled dex); optional, see below | `kubectl create secret generic floox-admin --from-literal=password=…` |
 | `database.postgres.passwordSecretRef` | PostgreSQL password | `kubectl create secret generic floox-db --from-literal=password=…` |
 | `s3.accessKeySecretRef`, `s3.secretKeySecretRef` | S3 keys | `kubectl create secret generic floox-s3 --from-literal=access-key=… --from-literal=secret-key=…` |
 | `catalogues.<key>.secretRef` | Catalogue URL, username, password; see [Store catalogues](#store-catalogues) | `kubectl create secret generic opds --from-literal=url=… --from-literal=password=…` |
@@ -213,6 +214,9 @@ Create the first user once the pods run; an admin can add others on the web:
 printf '%s\n' "$PASSWORD" | kubectl exec -i deploy/<fullname> -c app -- floox user add \
   --email you@example.org --name You --admin --password-stdin
 ```
+
+Or set `bootstrapAdminEmail` and `bootstrapAdminPasswordSecretRef` when installing. They only work while
+there are no users, so they never reset a password.
 
 - **Storage:** Floox's PostgreSQL database when `database.type` is `postgres`, otherwise sqlite3
   on its own PVC (`dex.persistence`).
