@@ -212,12 +212,12 @@ plugging into third-party components users already run.
 - **Store catalogues (admin):** server-wide, browse-only OPDS catalogues shown in everyone's
   Store, such as Gutenberg, Standard Ebooks or Internet Archive. Usually no credentials.
   **Decided 2026-12-25:** Settings offers well-known catalogues in one click, only ones tested with
-  Floox: Project Gutenberg, Open Library, Wolne Lektury, Ebooks libres et gratuits, and Standard
-  Ebooks, which needs a login. Open Library and the Internet Archive serve only OPDS 2.0; of those
-  feeds the Store shows only books with a free file for a tablet. The Internet Archive works when
-  added by address but is not offered: its lists are mostly scanned newspapers and documents, and
-  Open Library links many of its books. Standard Ebooks files linked by other catalogues are left
-  out, because that site gives them out through a thank-you page and Floox doesn't skip it.
+  Floox: Project Gutenberg, Wolne Lektury, Ebooks libres et gratuits, and Standard Ebooks, which
+  needs a login. Open Library and the Internet Archive serve only OPDS 2.0; of those feeds the Store
+  shows only books with a free file for a tablet. Both work when added by address but are not
+  offered: Open Library is slow and 2 of 15 test searches failed, and the Internet Archive's lists
+  are mostly scanned newspapers and documents. Standard Ebooks files linked by other catalogues are
+  left out, because that site gives them out through a thank-you page and Floox doesn't skip it.
 - **Library sources (per user):** the user's own libraries, such as a Grimmory instance, with
   their credentials. For each one the user can choose:
   - "Add every book to my Library";

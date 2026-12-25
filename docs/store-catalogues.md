@@ -8,7 +8,6 @@ Tested with Floox, search and download work:
 | Catalogue | Books | Address |
 |---|---|---|
 | **Project Gutenberg** | Many languages | `https://www.gutenberg.org/ebooks.opds/` |
-| **Open Library** | Many languages | `https://openlibrary.org/opds` |
 | **Wolne Lektury** | Polish | `https://wolnelektury.pl/opds/` |
 | **Ebooks libres et gratuits** | French | `https://www.ebooksgratuits.com/opds/index.php` |
 
@@ -18,7 +17,9 @@ Needs an account, for Patrons Circle members:
 |---|---|---|
 | **Standard Ebooks** | English | `https://standardebooks.org/feeds/opds` |
 
-Open Library also lists books to borrow or buy. The Store shows only the free ones.
+Two more work when you add their address, with limits. Both offer mostly scanned PDFs, and the Store
+shows only their free books:
 
-The Internet Archive works too, at `https://archive.org/services/opds/`, and is best for searching: its
-lists are mostly scanned newspapers and documents. Open Library already includes many of its books.
+- **Open Library**, `https://openlibrary.org/opds`: slow, and its searches sometimes fail.
+- **The Internet Archive**, `https://archive.org/services/opds/`: best for searching, because its lists
+  are mostly scanned newspapers and documents.
