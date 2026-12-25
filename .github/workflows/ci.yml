@@ -82,6 +82,8 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
       - run: go vet ./...
+      - name: Build the website, which checks the links in docs/
+        run: go run ./scripts/site "$RUNNER_TEMP/site"
       - name: Test the USB pairing script
         run: node --test test/web/*.test.mjs
       - name: Test on SQLite

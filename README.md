@@ -12,7 +12,7 @@ Your notes, books and reading progress stay on your own server, and you can see 
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/install.md">Install</a> ·
   <a href="docs/configuration.md">Configuration</a> ·
   <a href="deploy/helm/floox/README.md">Helm chart</a> ·
   <a href="companion/README.md">Companion app</a>
@@ -89,67 +89,12 @@ Floox can't fetch a library from the Onyx cloud; a tablet uploads what it has.
 > Before you pair, back up your notes on the tablet: Notes → ⋮ → Notes Settings → Backup and
 > Restore.
 
-## Quick start
+## Documentation
 
-You need a server the tablet can reach. Put a reverse proxy with HTTPS in front of Floox: plain
-HTTP works for syncing, but browsers allow pairing over USB only on HTTPS pages.
-
-1. Get the files and set your address. Floox listens on `127.0.0.1:8080`; `FLOOX_BIND` changes that.
-
-   ```sh
-   git clone https://github.com/depau/floox && cd floox/deploy/compose
-   cat > .env <<EOF
-   FLOOX_PUBLIC_URL=https://floox.example.org
-   FLOOX_OIDC_CLIENT_SECRET=$(openssl rand -hex 32)
-   EOF
-   docker compose up -d
-   ```
-
-   This runs the latest release. Set `FLOOX_IMAGE=ghcr.io/depau/floox:<version>` in `.env` to stay
-   on one version.
-
-2. Create your account, with a password of at least 12 characters:
-
-   ```sh
-   read -rs PASSWORD
-   printf '%s\n' "$PASSWORD" | docker compose exec -T floox floox user add \
-     --email you@example.org --name You --admin --password-stdin
-   ```
-
-   Sign in on the web with it. You can add other people under Settings → Users.
-
-3. In Settings → Devices, choose Pair a tablet. It installs the Floox Companion app on the tablet,
-   over USB or by download, and connects it.
-
-4. The Store starts empty. Add catalogues under Settings → Store catalogues. Project Gutenberg and a
-   few others are one click away.
-
-On Kubernetes, use the [Helm chart](deploy/helm/floox/README.md).
-
-## Configuration
-
-Settings are environment variables, and the defaults work without any:
-
-| | Default | Or |
-|---|---|---|
-| **[Database](docs/configuration.md#database)** | SQLite | PostgreSQL |
-| **[Sign-in](docs/configuration.md#sign-in)** | Bundled, with passwords | Your own OIDC provider |
-| **[Files](docs/configuration.md#file-storage)** | On disk | An S3-compatible bucket |
-| **[Store catalogues](docs/configuration.md#store-catalogues-and-other-server-wide-settings)** | Added on the web | Set by the server |
-
-[Troubleshooting](docs/configuration.md#troubleshooting) and
-[moving from Aragonite Alexandria](docs/configuration.md#coming-from-aragonite-alexandria) are on the
-same page.
-
-## Backups and upgrades
-
-Back up the database and the files: the `floox-data` volume, or your PostgreSQL database, S3 bucket
-and `secret.key`. With the bundled dex, also `dex-data`. Losing `secret.key` signs everyone out and
-loses stored passwords and API keys.
-
-Database changes are applied at startup. Back up before upgrading. Versions follow
-[SemVer](https://semver.org): only a new major version needs changes to your setup, and its release
-notes say which.
+[Install](docs/install.md) Floox with Docker Compose or the
+[Helm chart](deploy/helm/floox/README.md), then see [Configuration](docs/configuration.md) and
+[Backups and upgrades](docs/backups-and-upgrades.md). [All pages](docs/README.md), also about using
+Floox, are on the [website](https://depau.github.io/floox/docs/install.html) too.
 
 ## Credits
 

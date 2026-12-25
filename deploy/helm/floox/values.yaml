@@ -96,7 +96,7 @@ s3:
 catalogues: {}
 
 # Google Translate for every user who has no key of their own. Set one of the two.
-# It turns Google on for them and reaches their tablets: see docs/configuration.md.
+# It turns Google on for them and reaches their tablets: see docs/configuration.md#google-translation.
 googleTranslate:
   apiKey: ""         # stored in the Secret <fullname>-env
   apiKeySecretRef:

@@ -1,15 +1,10 @@
 name: Pages
 
-# Publishes the website, https://depau.github.io/floox/.
+# Publishes the website, https://depau.github.io/floox/, from release tags: main documents
+# unreleased features. Run it by hand to publish a fix to the docs earlier.
 on:
   push:
-    branches: [main]
-    paths:
-      - site/**
-      - scripts/site.sh
-      - internal/web/static/fonts/**
-      - internal/web/static/favicon.svg
-      - .github/workflows/pages.yml
+    tags: ['v*']
   workflow_dispatch:
 
 permissions: {}
@@ -31,7 +26,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
-      - run: scripts/site.sh _site
+      - uses: actions/setup-go@v7
+        with:
+          go-version: '1.27'
+      - run: go run ./scripts/site _site
       - uses: actions/upload-pages-artifact@v5
         with:
           path: _site

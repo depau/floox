@@ -661,9 +661,12 @@ in Alexandria) has never run against a real first tablet, so it needs a device q
 
 ## Website and license (decided 2026-12-25)
 
-- The website is static HTML in `site/`, published at https://depau.github.io/floox/. The home page
-  only presents Floox; the docs are split into using and running it. The usage docs cover what is
-  involved or surprising because of the tablet, not what the app already makes obvious.
+- The website, https://depau.github.io/floox/, has a static home page in `site/` that only presents
+  Floox. Its docs are rendered from the Markdown in `docs/` by `go run ./scripts/site`, so they are
+  written once; `docs/README.md` sets which pages and their order. They are split into using and
+  running Floox. The usage docs cover what is involved or surprising because of the tablet, not what
+  the app already makes obvious.
+- The website is published from release tags, because `main` documents unreleased features.
 - Floox stays under Apache-2.0. AGPL was considered and not chosen.
 
 ## Open questions

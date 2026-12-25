@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · Floox</title>
+<meta name="description" content="{{.Description}}">
+<link rel="canonical" href="https://depau.github.io/floox/docs/{{.Name}}.html">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<meta name="theme-color" content="#F2F1EE" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Floox">
+<meta property="og:title" content="{{.Title}} · Floox">
+<meta property="og:description" content="{{.Description}}">
+<meta property="og:url" content="https://depau.github.io/floox/docs/{{.Name}}.html">
+<meta property="og:image" content="https://depau.github.io/floox/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A small server that BOOX tablets sync to instead of the Onyx cloud.">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap"><div class="top">
+ <a class="logo" href="../"><svg viewBox="18 0 60 96" aria-hidden="true"><path fill="currentColor" d="M18 10H54V24A24 24 0 0 0 54 72V86H18ZM54 24A24 24 0 0 1 54 72Z"/></svg><span>Floox</span></a>
+ <nav class="nav mono"><a href="../#features">Features</a><a href="install.html" aria-current="page">Docs</a><a href="https://github.com/depau/floox">GitHub</a></nav>
+</div></header>
+<main id="main" class="wrap docs grid">
+<nav class="toc c1-3" aria-label="Docs">{{template "pages" .}}</nav>
+<details class="menu"><summary>Docs pages</summary><nav aria-label="Docs">{{template "pages" .}}</nav></details>
+<article class="doc c4-11">
+{{.Body}}
+<nav class="pager" aria-label="Previous and next page">
+ {{with .Prev}}<a href="{{.Name}}.html" rel="prev"><span class="mono">Previous</span>{{.Title}}</a>{{end}}
+ {{with .Next}}<a class="next" href="{{.Name}}.html" rel="next"><span class="mono">Next</span>{{.Title}}</a>{{end}}
+</nav>
+<p class="edit"><a href="https://github.com/depau/floox/edit/main/docs/{{.Name}}.md">Edit on GitHub</a></p>
+</article>
+</main>
+<footer class="wrap"><div class="foot grid">
+ <div class="c1-7">
+  <p>Floox is a reduced rebuild of <a href="https://github.com/jdkruzr/AragoniteAlexandriaServer">Aragonite Alexandria Server</a>, and Floox Companion learned from <a href="https://github.com/jdkruzr/AragonitePowerSync">PowerSync</a>, both by jdkruzr under Apache-2.0.</p>
+  <p>Not affiliated with Onyx International; BOOX is their trademark. The screenshots show made-up data, with book covers from <a href="https://www.gutenberg.org">Project Gutenberg</a> and one by @ThePracticalDev.</p>
+ </div>
+ <ul class="links mono c8-12">
+  <li><a href="https://github.com/depau/floox">GitHub</a></li>
+  <li><a href="https://github.com/depau/floox/releases">Releases</a></li>
+  <li><a href="https://github.com/depau/floox/tree/main/deploy/helm/floox">Helm chart</a></li>
+  <li><a href="https://github.com/depau/floox/blob/main/LICENSE">Apache-2.0</a></li>
+ </ul>
+</div></footer>
+</body></html>
+{{define "pages"}}{{$current := .Name}}{{range .Groups}}
+ <p class="mono">{{.Title}}</p>
+ <ul>{{range .Pages}}
+  <li><a href="{{.Name}}.html"{{if eq .Name $current}} aria-current="page"{{end}}>{{.Title}}</a></li>{{end}}
+ </ul>{{end}}
+{{end}}

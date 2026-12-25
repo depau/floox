@@ -1,11 +1,33 @@
 # Configuration
 
-Settings are environment variables; [`compose.yml`](../deploy/compose/compose.yml) lists the optional ones.
+Settings are environment variables, and the defaults work without any.
+[`compose.yml`](../deploy/compose/compose.yml) lists the optional ones; the Helm chart has a value for
+each setting below.
+
+| | Default | Or |
+|---|---|---|
+| **[Database](#database)** | SQLite | PostgreSQL |
+| **[Sign-in](#sign-in)** | Bundled, with passwords | Your own OIDC provider |
+| **[Files](#file-storage)** | On disk | An S3-compatible bucket |
+| **[Store catalogues](#store-catalogues)** | Added on the web | Set by the server |
 
 ## Database
 
 SQLite in the data directory by default. For PostgreSQL set `FLOOX_DATABASE_URL=postgres://…`;
 `FLOOX_DATABASE_PASSWORD`, when set, replaces the password in it, so the URL itself holds no secret.
+
+Helm values:
+
+```yaml
+database:
+  type: postgres
+  postgres:
+    host: floox-db-rw          # CloudNativePG cluster "floox-db"
+    user: app
+    database: app
+    sslMode: require
+    passwordSecretRef: {name: floox-db-app, key: password}
+```
 
 ## Sign-in
 
@@ -25,6 +47,24 @@ exists is only linked to an email the provider marks as verified.
   sign-in, even to existing users, unless the claim holds one of the values. Dex passwords
   carry no groups, so this is for external providers.
 
+Helm values:
+
+```yaml
+dex:
+  enabled: false
+oidc:
+  issuer: https://sso.example.org/realms/floox
+  clientID: floox
+  clientSecretRef: {name: floox-oidc, key: client-secret}
+  providerName: Keycloak       # "Sign in with Keycloak"
+  adminClaim: groups           # admins: claim holds one of adminValues
+  adminValues: floox-admins
+  requiredClaim: ""            # sign-in only with one of requiredValues
+  requiredValues: ""
+```
+
+With the chart, `bootstrapAdminEmail` is the value for the first admin.
+
 ## File storage
 
 Files are stored once per content, whoever uploaded them, under `$FLOOX_DATA_DIR/blobs`. Floox
@@ -41,7 +81,22 @@ signed links, instead of through Floox (`proxy`, the default). The bucket must t
 from the browser. Tablets always download through Floox, because their storage client doesn't
 follow redirects.
 
-## Store catalogues and other server-wide settings
+Helm values:
+
+```yaml
+s3:
+  endpoint: https://s3.example.org
+  bucket: floox
+  accessKeySecretRef: {name: floox-s3, key: access-key}
+  secretKeySecretRef: {name: floox-s3, key: secret-key}
+```
+
+### Kubernetes without a volume
+
+`persistence.enabled: false` needs all three of `database.type: postgres`, `s3.endpoint` and
+`secretKey.secretRef.name`. The chart refuses to render otherwise.
+
+## Store catalogues
 
 Catalogues can be set by the environment instead of Settings → Store catalogues. They show there as
 "Set by the server" and can't be edited:
@@ -53,27 +108,31 @@ FLOOX_CATALOGUE_BOOKS_USERNAME=reader
 FLOOX_CATALOGUE_BOOKS_PASSWORD=...
 ```
 
-`BOOKS` is yours to choose, one per catalogue. Books added from a catalogue remember it, so after
-renaming or removing it tablets can't download them until it's back. A catalogue with the same URL
-that was added in Settings is replaced, and its books move along.
+Helm values:
+
+```yaml
+catalogues:
+  books:
+    name: My books
+    url: https://books.example.org/opds
+    secretRef:
+      name: opds
+      keys: {username: username, password: password}
+```
+
+`BOOKS`, or the key `books` in the chart, is yours to choose, one per catalogue. Books added from a
+catalogue remember it, so after renaming or removing it tablets can't download them until it's back. A
+catalogue with the same URL that was added in Settings is replaced, and its books move along.
+
+## Google translation
 
 `FLOOX_GOOGLE_TRANSLATE_API_KEY` turns Google translation on for everyone, except users who turn it
 off or have a key of their own. Tablets call Google directly, so the key reaches the tablet of each
 of those users: restrict it to the Cloud Translation API and set a quota.
 
-## Troubleshooting
+Helm values:
 
-`FLOOX_LOG_LEVEL=debug` logs every tablet request (method, path, status, time). Failed tablet
-requests are always logged.
-
-`floox user pairing-code --email you@example.org` prints a pairing code without the web.
-
-## Coming from Aragonite Alexandria
-
-Tablets replicate with Floox itself; no Sync Gateway or Couchbase is needed. To move a library
-from an existing Sync Gateway, run once:
-
-```sh
-floox import-gateway --gateway-admin-url http://sync-gateway:4985 --username Administrator \
-  --password … --database floox
+```yaml
+googleTranslate:
+  apiKeySecretRef: {name: floox-google, key: api-key}   # or apiKey: …
 ```
