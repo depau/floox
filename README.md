@@ -21,7 +21,7 @@ Your notes, books and reading progress stay on your own server, and you can see 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.webp"><img src="docs/images/library.webp" alt="The Floox library in the browser: book covers with reading progress"></picture>
 
 Floox plugs into what a homelab already runs, such as an OIDC provider or an OPDS library, but needs
-none of it: Compose and the Helm chart bring their own sign-in.
+none of it: Compose, the all-in-one image and the Helm chart bring their own sign-in.
 
 ## What it does
 
@@ -91,10 +91,16 @@ Floox can't fetch a library from the Onyx cloud; a tablet uploads what it has.
 
 ## Documentation
 
-[Install](docs/install.md) Floox with Docker Compose or the
+[Install](docs/install.md) Floox with Docker Compose, as a single container or with the
 [Helm chart](deploy/helm/floox/README.md), then see [Configuration](docs/configuration.md) and
 [Backups and upgrades](docs/backups-and-upgrades.md). [All pages](docs/README.md), also about using
 Floox, are on the [website](https://depau.github.io/floox/docs/install.html) too.
+
+## AI use
+
+AI agents wrote most of the code, tests and documentation. The maintainer decided what Floox does,
+made the main technical choices and tests it on his own tablet. Nobody has done an independent
+security audit.
 
 ## Credits
 
