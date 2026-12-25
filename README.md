@@ -160,4 +160,5 @@ under Apache-2.0. Floox is licensed under [Apache-2.0](LICENSE); see [NOTICE](NO
 the way it does is in the [decisions](docs/decisions.md) and the original [plan](docs/plan.md).
 
 Floox is not affiliated with Onyx International; BOOX is their trademark. The screenshots show made-up
-data, with book covers from [Project Gutenberg](https://www.gutenberg.org).
+data, with book covers from [Project Gutenberg](https://www.gutenberg.org) and one by
+@ThePracticalDev.
