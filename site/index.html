@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Floox: self-hosted sync for BOOX tablets</title>
+<meta name="description" content="A small server that BOOX tablets sync to instead of the Onyx cloud. Your notes, books and reading progress stay on your own server, and you can see them in the browser.">
+<link rel="canonical" href="https://depau.github.io/floox/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#F2F1EE" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Floox">
+<meta property="og:title" content="Floox: self-hosted sync for BOOX tablets">
+<meta property="og:description" content="A small server that BOOX tablets sync to instead of the Onyx cloud. Your notes, books and reading progress stay on your own server, and you can see them in the browser.">
+<meta property="og:url" content="https://depau.github.io/floox/">
+<meta property="og:image" content="https://depau.github.io/floox/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A small server that BOOX tablets sync to instead of the Onyx cloud.">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap"><div class="top">
+ <a class="logo" href="./"><svg viewBox="18 0 60 96" aria-hidden="true"><path fill="currentColor" d="M18 10H54V24A24 24 0 0 0 54 72V86H18ZM54 24A24 24 0 0 1 54 72Z"/></svg><span>Floox</span></a>
+ <nav class="nav mono"><a href="#features">Features</a><a href="running.html">Docs</a><a href="https://github.com/depau/floox">GitHub</a></nav>
+</div></header>
+<main id="main">
+<section class="wrap hero">
+ <h1>A small server that BOOX tablets sync to <em>instead of the Onyx cloud.</em></h1>
+ <div class="hero-row">
+  <p class="lead">Your notes, books and reading progress stay on your own server, and you can see them in the browser.</p>
+  <div class="cta">
+   <a class="btn primary" href="running.html">Get started</a>
+   <a class="btn" href="https://github.com/depau/floox">GitHub</a>
+  </div>
+ </div>
+ <div class="shot"><picture><source srcset="img/library-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/library.webp" alt="The Floox library in the browser: book covers with reading progress." width="1920" height="1200"></picture></div>
+</section>
+<section id="notes" class="wrap sec">
+ <div class="grid head">
+  <p class="lbl mono c1-2">Notes</p>
+  <h2 class="c3-8">Every notebook page, in your browser.</h2>
+  <p class="c9-12">Notes sync between tablets. On the web you can open every page and download a notebook as a PDF.</p>
+ </div>
+ <div class="shot mid"><picture><source srcset="img/note-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/note.webp" alt="A handwritten lecture page with a diagram, open in the browser." width="1920" height="1200" loading="lazy"></picture></div>
+ <div class="shot strip"><picture><source srcset="img/notes-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/notes.webp" alt="The list of notebooks with a thumbnail of each first page." width="1920" height="1200" loading="lazy"></picture></div>
+</section>
+<section id="books" class="wrap sec">
+ <div class="grid">
+  <div class="txt c1-4">
+   <p class="lbl mono">Books</p>
+   <h2>Your books, and how far you've read.</h2>
+   <p>Upload books and they sync to your tablets with reading progress and highlights. Statistics show your reading time by week, month and year, and by tablet.</p>
+  </div>
+  <div class="shot book c5-12"><picture><source srcset="img/book-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/book.webp" alt="The book page of the parody Implementing Dumb Features by @ThePracticalDev: its cover, 59% read, and a highlight." width="1920" height="1200" loading="lazy"></picture></div>
+ </div>
+ <div class="shot wide"><picture><source srcset="img/stats-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/stats.webp" alt="Reading time per day, per tablet and per book." width="1920" height="1200" loading="lazy"></picture></div>
+</section>
+<section id="store" class="wrap sec">
+ <div class="grid store">
+  <div class="txt">
+   <p class="lbl mono">Store</p>
+   <h2>A Store on the tablet, from your catalogues.</h2>
+   <p>The Store opens in BOOX's own Store tab, filled from OPDS catalogues such as Project Gutenberg or your own library.</p>
+  </div>
+  <div class="device"><img src="img/tablet-store.webp" alt="The Store on the tablet, with books from Project Gutenberg." width="1080" height="1440" loading="lazy"></div>
+  <div class="shot"><picture><source srcset="img/store-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/store.webp" alt="The Store in the browser with books from Project Gutenberg." width="1920" height="1200" loading="lazy"></picture></div>
+ </div>
+</section>
+<section id="pairing" class="wrap sec">
+ <div class="grid">
+  <div class="txt c1-7">
+   <p class="lbl mono">Pairing</p>
+   <h2>Two ways to pair a tablet.</h2>
+   <div class="ways">
+    <div><h3>Over USB, from the browser</h3><p>Connect the tablet with a cable. Floox installs the Floox Companion app on it and connects it.</p></div>
+    <div><h3>On the tablet</h3><p>Open a short address in the tablet's browser, download Floox Companion and connect.</p></div>
+   </div>
+   <div class="shot strip"><picture><source srcset="img/devices-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/devices.webp" alt="Settings, Devices: two paired tablets, both in sync." width="1920" height="1200" loading="lazy"></picture></div>
+  </div>
+  <div class="device c8-12"><img src="img/companion.webp" alt="Floox Companion on the tablet: You're paired." width="1080" height="1440" loading="lazy"></div>
+ </div>
+</section>
+<section id="features" class="wrap sec">
+ <h2>Features</h2>
+ <svg style="display:none">
+  <symbol id="yes" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M4 12.5l5.5 5.5L20 6.5"/></symbol>
+  <symbol id="no" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><path d="M6 12h12"/></symbol>
+ </svg>
+ <div class="matrix">
+  <div><table class="fm"><caption>Notes</caption><tbody>
+<tr><th scope="row">Sync between tablets</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+<tr><th scope="row">Every page in the browser</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+<tr><th scope="row">PDF export</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+<tr><th scope="row">Share by QR code</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+<tr><th scope="row">Send a copy to another user</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+</tbody></table></div>
+  <div><table class="fm"><caption>Books</caption><tbody>
+<tr><th scope="row">Upload in the browser</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+<tr><th scope="row">Progress, highlights and bookmarks</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+<tr><th scope="row">Reading statistics</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+<tr><th scope="row">Highlights as Markdown</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+<tr><th scope="row">Your OPDS library, with progress synced back</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+</tbody></table></div>
+  <div><table class="fm"><caption>Store</caption><tbody>
+<tr><th scope="row">Project Gutenberg and other OPDS catalogues</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+</tbody></table>
+  <table class="fm"><caption>Tablet</caption><tbody>
+<tr><th scope="row">Note templates</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+<tr><th scope="row">Screensavers</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+<tr><th scope="row">Translation with Bing or Google</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+<tr><th scope="row">BOOXDrop over Wi-Fi</th><td><svg role="img" aria-label="Yes"><use href="#yes"/></svg></td></tr>
+<tr><th scope="row">BOOXDrop from anywhere<span>Upload books to Floox instead</span></th><td><svg role="img" aria-label="No"><use href="#no"/></svg></td></tr>
+<tr><th scope="row">PushRead</th><td><svg role="img" aria-label="No"><use href="#no"/></svg></td></tr>
+</tbody></table></div>
+ </div>
+ <p class="tested">Tested with one BOOX Note Air 2 Plus. <a href="running.html#requirements">Requirements</a></p>
+</section>
+<section class="wrap sec close">
+ <h2 class="huge">Run it on <em>your own server.</em></h2>
+ <div class="cta">
+  <a class="btn primary" href="running.html">Get started</a>
+  <a class="btn" href="https://github.com/depau/floox">GitHub</a>
+ </div>
+</section>
+</main>
+<footer class="wrap"><div class="foot grid">
+ <div class="c1-7">
+  <p>Floox is a reduced rebuild of <a href="https://github.com/jdkruzr/AragoniteAlexandriaServer">Aragonite Alexandria Server</a>, and Floox Companion learned from <a href="https://github.com/jdkruzr/AragonitePowerSync">PowerSync</a>, both by jdkruzr under Apache-2.0.</p>
+  <p>Not affiliated with Onyx International; BOOX is their trademark. The screenshots show made-up data, with book covers from <a href="https://www.gutenberg.org">Project Gutenberg</a> and one by @ThePracticalDev.</p>
+ </div>
+ <ul class="links mono c8-12">
+  <li><a href="https://github.com/depau/floox">GitHub</a></li>
+  <li><a href="https://github.com/depau/floox/releases">Releases</a></li>
+  <li><a href="https://github.com/depau/floox/tree/main/deploy/helm/floox">Helm chart</a></li>
+  <li><a href="https://github.com/depau/floox/blob/main/LICENSE">Apache-2.0</a></li>
+ </ul>
+</div></footer>
+</body></html>

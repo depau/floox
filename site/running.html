@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Running Floox · Floox</title>
+<meta name="description" content="Install Floox with Docker Compose or Kubernetes, configure it, back it up and move to it from the Onyx cloud or Aragonite Alexandria.">
+<link rel="canonical" href="https://depau.github.io/floox/running.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#F2F1EE" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Floox">
+<meta property="og:title" content="Running Floox · Floox">
+<meta property="og:description" content="Install Floox with Docker Compose or Kubernetes, configure it, back it up and move to it from the Onyx cloud or Aragonite Alexandria.">
+<meta property="og:url" content="https://depau.github.io/floox/running.html">
+<meta property="og:image" content="https://depau.github.io/floox/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A small server that BOOX tablets sync to instead of the Onyx cloud.">
+<meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap"><div class="top">
+ <a class="logo" href="./"><svg viewBox="18 0 60 96" aria-hidden="true"><path fill="currentColor" d="M18 10H54V24A24 24 0 0 0 54 72V86H18ZM54 24A24 24 0 0 1 54 72Z"/></svg><span>Floox</span></a>
+ <nav class="nav mono"><a href="./#features">Features</a><a href="running.html" aria-current="page">Docs</a><a href="https://github.com/depau/floox">GitHub</a></nav>
+</div></header>
+<main id="main" class="wrap docs">
+<h1>Docs</h1>
+<nav class="switch" aria-label="Docs"><a href="running.html" aria-current="page">Running Floox</a><a href="using.html">Using Floox</a></nav>
+<div class="grid">
+<nav class="toc c1-3" aria-label="On this page">
+ <a href="#requirements">Requirements</a>
+ <a href="#install">Install</a>
+ <a href="#first-steps">After installing</a>
+ <a href="#configuration">Configuration</a>
+ <a href="#backups">Backups and upgrades</a>
+ <a href="#troubleshooting">Troubleshooting</a>
+ <a href="#onyx">Moving from the Onyx cloud</a>
+ <a href="#alexandria">Moving from Aragonite Alexandria</a>
+</nav>
+<article class="doc c4-11"><section id="requirements">
+ <h2>Requirements</h2>
+ <ul class="dash">
+  <li>A server the tablet can reach.</li>
+  <li>A reverse proxy with HTTPS in front of Floox. Plain HTTP works for syncing, but browsers allow pairing over USB only on HTTPS pages.</li>
+  <li>A BOOX tablet with Android 11 or later.</li>
+ </ul>
+ <p>Tested with one BOOX Note Air 2 Plus on firmware 4.2. Other models with a similar firmware should work, but nobody has tried yet: <a href="https://github.com/depau/floox/issues">reports are welcome</a>.</p>
+ <div class="callout"><strong>Back up your notes before you pair.</strong>On the tablet: Notes → ⋮ → Notes Settings → Backup and Restore.</div>
+</section>
+<section id="install">
+ <h2>Install</h2>
+ <p class="jump mono"><a href="#compose">Docker Compose</a><a href="#kubernetes">Kubernetes</a></p>
+ <h3 id="compose">Docker Compose</h3>
+ <ol class="steps">
+  <li><div><h4>Get the files and set your address.</h4>
+<pre>git clone https://github.com/depau/floox &amp;&amp; cd floox/deploy/compose
+cat &gt; .env &lt;&lt;EOF
+FLOOX_PUBLIC_URL=https://floox.example.org
+FLOOX_OIDC_CLIENT_SECRET=$(openssl rand -hex 32)
+EOF
+docker compose up -d</pre>
+   <p>Floox listens on <code>127.0.0.1:8080</code>; <code>FLOOX_BIND</code> changes that. This runs the latest release: set <code>FLOOX_IMAGE=ghcr.io/depau/floox:&lt;version&gt;</code> in <code>.env</code> to stay on one version.</p></div></li>
+  <li><div><h4>Create your account, with a password of at least 12 characters.</h4>
+<pre>read -rs PASSWORD
+printf '%s\n' "$PASSWORD" | docker compose exec -T floox floox user add \
+  --email you@example.org --name You --admin --password-stdin</pre></div></li>
+ </ol>
+ <h3 id="kubernetes">Kubernetes</h3>
+ <ol class="steps">
+  <li><div><h4>Install the Helm chart, with your address.</h4>
+<pre>helm install floox oci://ghcr.io/depau/charts/floox --version &lt;version&gt; \
+  --set publicUrl=https://floox.example.org</pre>
+   <p>This runs Floox on SQLite with the bundled sign-in, each on its own volume.</p></div></li>
+  <li><div><h4>Expose it with Gateway API or an Ingress.</h4>
+   <figure><figcaption class="mono">Helm values: Gateway API</figcaption><pre>httpRoute:
+  enabled: true
+  parentRefs: [{name: gateway, namespace: gateway, sectionName: https}]
+  # hostnames default to publicUrl's host</pre></figure>
+   <figure><figcaption class="mono">Helm values: Ingress</figcaption><pre>ingress:
+  enabled: true
+  className: nginx
+  tls: true                    # uses the Secret &lt;fullname&gt;-tls
+  # host defaults to publicUrl's host</pre></figure></div></li>
+  <li><div><h4>Create your account once the pods run, with a password of at least 12 characters.</h4>
+<pre>read -rs PASSWORD
+printf '%s\n' "$PASSWORD" | kubectl exec -i deploy/floox -c app -- floox user add \
+  --email you@example.org --name You --admin --password-stdin</pre></div></li>
+ </ol>
+ <p>Secrets, sidecars and nightly charts are in the <a href="https://github.com/depau/floox/blob/main/deploy/helm/floox/README.md">chart README</a>.</p>
+</section>
+<section id="first-steps">
+ <h2>After installing</h2>
+ <ol class="num">
+  <li>Sign in on the web with your account.</li>
+  <li>Add a Store catalogue under Settings → Store catalogues: the Store starts empty. Project Gutenberg and a few others are one click away. <a href="using.html#store-catalogues">More about catalogues</a></li>
+  <li>Add other people under Settings → Users.</li>
+  <li>Pair a tablet under Settings → Devices. Read <a href="using.html#pairing">Pairing</a> first.</li>
+ </ol>
+</section>
+<section id="configuration">
+ <h2>Configuration</h2>
+ <p>Settings are environment variables, and the defaults work without any. <a href="https://github.com/depau/floox/blob/main/deploy/compose/compose.yml"><code>compose.yml</code></a> lists the optional ones; the Helm chart has a value for each setting below.</p>
+ <table class="tbl"><thead><tr><td></td><th>Default</th><th>Or</th></tr></thead><tbody>
+  <tr><th scope="row"><a href="#database">Database</a></th><td>SQLite</td><td>PostgreSQL</td></tr>
+  <tr><th scope="row"><a href="#sign-in">Sign-in</a></th><td>Bundled, with passwords</td><td>Your own OIDC provider</td></tr>
+  <tr><th scope="row"><a href="#file-storage">Files</a></th><td>On disk</td><td>An S3-compatible bucket</td></tr>
+  <tr><th scope="row"><a href="#store-catalogues">Store catalogues</a></th><td>Added on the web</td><td>Set by the server</td></tr>
+ </tbody></table>
+ <h3 id="database">Database</h3>
+ <p>SQLite in the data directory by default. For PostgreSQL set <code>FLOOX_DATABASE_URL=postgres://…</code>; <code>FLOOX_DATABASE_PASSWORD</code>, when set, replaces the password in it, so the URL itself holds no secret.</p>
+ <figure><figcaption class="mono">Helm values</figcaption><pre>database:
+  type: postgres
+  postgres:
+    host: floox-db-rw          # CloudNativePG cluster "floox-db"
+    user: app
+    database: app
+    sslMode: require
+    passwordSecretRef: {name: floox-db-app, key: password}</pre></figure>
+ <h3 id="sign-in">Sign-in</h3>
+ <p>The bundled dex keeps passwords for the users an admin adds. To use your own OIDC provider, set <code>FLOOX_OIDC_ISSUER</code>, <code>FLOOX_OIDC_CLIENT_ID</code> and <code>FLOOX_OIDC_CLIENT_SECRET</code>, register <code>&lt;public URL&gt;/auth/callback</code> there, and leave out dex and the <code>FLOOX_DEX_*</code> variables.</p>
+ <p>With an external provider, everyone it lets in gets an account at their first sign-in. If the provider is open to people you don't know, set the required claim. An account that already exists is only linked to an email the provider marks as verified.</p>
+ <ul class="dash">
+  <li><code>FLOOX_BOOTSTRAP_ADMIN_EMAIL</code> creates the first admin while there are no users. Set it, or the admin claim below: otherwise nobody is an admin.</li>
+  <li><code>FLOOX_OIDC_ADMIN_CLAIM</code> and <code>FLOOX_OIDC_ADMIN_VALUES</code> (comma-separated) make users admins when the claim holds one of the values, checked at every sign-in.</li>
+  <li><code>FLOOX_OIDC_REQUIRED_CLAIM</code> and <code>FLOOX_OIDC_REQUIRED_VALUES</code> (comma-separated) refuse sign-in, even to existing users, unless the claim holds one of the values. Dex passwords carry no groups, so this is for external providers.</li>
+ </ul>
+ <figure><figcaption class="mono">Helm values</figcaption><pre>dex:
+  enabled: false
+oidc:
+  issuer: https://sso.example.org/realms/floox
+  clientID: floox
+  clientSecretRef: {name: floox-oidc, key: client-secret}
+  providerName: Keycloak       # "Sign in with Keycloak"
+  adminClaim: groups           # admins: claim holds one of adminValues
+  adminValues: floox-admins
+  requiredClaim: ""            # sign-in only with one of requiredValues
+  requiredValues: ""</pre></figure>
+ <p>With the chart, <code>bootstrapAdminEmail</code> is the value for the first admin.</p>
+ <h3 id="file-storage">File storage</h3>
+ <p>Files are stored once per content, whoever uploaded them, under <code>$FLOOX_DATA_DIR/blobs</code>. Floox deletes files no one references any more every hour; <code>floox gc</code> does it on demand.</p>
+ <p>To keep files in an S3-compatible bucket instead, set <code>FLOOX_S3_ENDPOINT</code> (<code>https://…</code>, or <code>http://…</code>), <code>FLOOX_S3_BUCKET</code>, <code>FLOOX_S3_ACCESS_KEY</code> and <code>FLOOX_S3_SECRET_KEY</code> (or <code>FLOOX_S3_SECRET_KEY_FILE</code>). Optional: <code>FLOOX_S3_REGION</code>, <code>FLOOX_S3_PREFIX</code> (key prefix), <code>FLOOX_S3_BUCKET_LOOKUP=dns</code> for virtual-host-style buckets (path style is the default). The data directory is still needed for the database, <code>secret.key</code> and caches.</p>
+ <p><code>FLOOX_S3_DOWNLOADS=redirect</code> sends browser downloads straight to the bucket through 15-minute signed links, instead of through Floox (<code>proxy</code>, the default). The bucket must then be reachable from the browser. Tablets always download through Floox, because their storage client doesn't follow redirects.</p>
+ <figure><figcaption class="mono">Helm values</figcaption><pre>s3:
+  endpoint: https://s3.example.org
+  bucket: floox
+  accessKeySecretRef: {name: floox-s3, key: access-key}
+  secretKeySecretRef: {name: floox-s3, key: secret-key}</pre></figure>
+ <h4>Kubernetes without a volume</h4>
+ <p><code>persistence.enabled: false</code> needs all three of <code>database.type: postgres</code>, <code>s3.endpoint</code> and <code>secretKey.secretRef.name</code>. The chart refuses to render otherwise.</p>
+ <h3 id="store-catalogues">Store catalogues</h3>
+ <p>Catalogues can be set by the environment instead of Settings → Store catalogues. They show there as "Set by the server" and can't be edited:</p>
+ <figure><figcaption class="mono">Environment</figcaption><pre>FLOOX_CATALOGUE_BOOKS_URL=https://books.example.org/opds
+FLOOX_CATALOGUE_BOOKS_NAME="My books"   # optional, like the next two
+FLOOX_CATALOGUE_BOOKS_USERNAME=reader
+FLOOX_CATALOGUE_BOOKS_PASSWORD=...</pre></figure>
+ <figure><figcaption class="mono">Helm values</figcaption><pre>catalogues:
+  books:
+    name: My books
+    url: https://books.example.org/opds
+    secretRef:
+      name: opds
+      keys: {username: username, password: password}</pre></figure>
+ <p><code>BOOKS</code>, or the key <code>books</code> in the chart, is yours to choose, one per catalogue. Books added from a catalogue remember it, so after renaming or removing it tablets can't download them until it's back. A catalogue with the same URL that was added in Settings is replaced, and its books move along.</p>
+ <h3 id="google-translation">Google translation</h3>
+ <p><code>FLOOX_GOOGLE_TRANSLATE_API_KEY</code> turns Google translation on for everyone, except users who turn it off or have a key of their own. Tablets call Google directly, so the key reaches the tablet of each of those users: restrict it to the Cloud Translation API and set a quota.</p>
+ <figure><figcaption class="mono">Helm values</figcaption><pre>googleTranslate:
+  apiKeySecretRef: {name: floox-google, key: api-key}   # or apiKey: …</pre></figure>
+</section>
+<section id="backups">
+ <h2>Backups and upgrades</h2>
+ <p>Back up the database and the files: the <code>floox-data</code> volume, or your PostgreSQL database, S3 bucket and <code>secret.key</code>. With the bundled dex, also <code>dex-data</code>. Losing <code>secret.key</code> signs everyone out and loses stored passwords and API keys.</p>
+ <p>Database changes are applied at startup. Back up before upgrading. Versions follow <a href="https://semver.org">SemVer</a>: only a new major version needs changes to your setup, and its release notes say which.</p>
+</section>
+<section id="troubleshooting">
+ <h2>Troubleshooting</h2>
+ <p><code>FLOOX_LOG_LEVEL=debug</code> logs every tablet request (method, path, status, time). Failed tablet requests are always logged.</p>
+ <p><code>floox user pairing-code --email you@example.org</code> prints a pairing code without the web.</p>
+</section>
+<section id="onyx">
+ <h2>Moving from the Onyx cloud</h2>
+ <p>Floox can't fetch a library from the Onyx cloud; a tablet uploads what it has.</p>
+</section>
+<section id="alexandria">
+ <h2>Moving from Aragonite Alexandria</h2>
+ <p>Tablets replicate with Floox itself; no Sync Gateway or Couchbase is needed. To move a library from an existing Sync Gateway, run once:</p>
+<pre>floox import-gateway --gateway-admin-url http://sync-gateway:4985 --username Administrator \
+  --password … --database floox</pre>
+</section></article>
+</div>
+</main>
+<footer class="wrap"><div class="foot grid">
+ <div class="c1-7">
+  <p>Floox is a reduced rebuild of <a href="https://github.com/jdkruzr/AragoniteAlexandriaServer">Aragonite Alexandria Server</a>, and Floox Companion learned from <a href="https://github.com/jdkruzr/AragonitePowerSync">PowerSync</a>, both by jdkruzr under Apache-2.0.</p>
+  <p>Not affiliated with Onyx International; BOOX is their trademark. The screenshots show made-up data, with book covers from <a href="https://www.gutenberg.org">Project Gutenberg</a> and one by @ThePracticalDev.</p>
+ </div>
+ <ul class="links mono c8-12">
+  <li><a href="https://github.com/depau/floox">GitHub</a></li>
+  <li><a href="https://github.com/depau/floox/releases">Releases</a></li>
+  <li><a href="https://github.com/depau/floox/tree/main/deploy/helm/floox">Helm chart</a></li>
+  <li><a href="https://github.com/depau/floox/blob/main/LICENSE">Apache-2.0</a></li>
+ </ul>
+</div></footer>
+</body></html>

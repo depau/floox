@@ -1,0 +1,39 @@
+name: Pages
+
+# Publishes the website, https://depau.github.io/floox/.
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - scripts/site.sh
+      - internal/web/static/fonts/**
+      - internal/web/static/favicon.svg
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/configure-pages@v6
+      - run: scripts/site.sh _site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v5
