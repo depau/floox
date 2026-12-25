@@ -9,6 +9,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -73,6 +74,9 @@ type Progress struct {
 	DeviceID string
 }
 
+// ErrUnknownDocument is a push for a file the server does not have.
+var ErrUnknownDocument = errors.New("kosync: the server has no file with this hash")
+
 // Push writes progress with PUT /syncs/progress. On success it returns the
 // server's timestamp for the update (Unix seconds).
 func (c *Client) Push(ctx context.Context, p Progress) (int64, error) {
@@ -101,6 +105,9 @@ func (c *Client) Push(ctx context.Context, p Progress) (int64, error) {
 		return 0, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return 0, ErrUnknownDocument
+	}
 	if resp.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("kosync: PUT %s: %s", "/syncs/progress", resp.Status)
 	}
@@ -126,11 +133,21 @@ func (c *Client) Authorize(ctx context.Context) error {
 		return err
 	}
 	defer resp.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-	if resp.StatusCode == http.StatusOK {
-		return nil
+	// A web app answers unknown paths with its own page and a 200.
+	var answer map[string]any
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&answer) != nil {
+		return &UnauthorizedError{Status: resp.Status}
 	}
-	return &UnauthorizedError{Status: resp.Status}
+	// Grimmory accepts the login while its sync is off, but not progress.
+	probe, err := c.do(ctx, http.MethodGet, "/syncs/progress/00000000000000000000000000000000", nil)
+	if err != nil {
+		return err
+	}
+	defer probe.Body.Close()
+	if probe.StatusCode == http.StatusUnauthorized || probe.StatusCode == http.StatusForbidden {
+		return &UnauthorizedError{Status: probe.Status}
+	}
+	return nil
 }
 
 // UnauthorizedError reports a rejected credential check.

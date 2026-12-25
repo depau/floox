@@ -361,7 +361,10 @@ func parseFeed(base *url.URL, rf rawFeed) (*Feed, error) {
 		case relNext:
 			f.NextURL = abs
 		case relSearch:
-			f.SearchURL = abs
+			// BookOrbit also links its search template itself, which is no description.
+			if !strings.Contains(l.Href, "{") {
+				f.SearchURL = abs
+			}
 		case relSelf:
 			f.SelfURL = abs
 		case relSubsection:

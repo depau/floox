@@ -317,6 +317,15 @@ func TestSearchTemplateAndSearch(t *testing.T) {
 	}
 }
 
+func TestSearchDescriptionBeforeTemplate(t *testing.T) {
+	f := mustFeed(t, []byte(`<feed xmlns="http://www.w3.org/2005/Atom"><id>x</id><title>x</title>
+<link rel="search" type="application/opensearchdescription+xml" href="/opds/search.xml"/>
+<link rel="search" type="application/atom+xml" href="/opds/catalog?q={searchTerms}"/></feed>`))
+	if !strings.HasSuffix(f.SearchURL, "/opds/search.xml") {
+		t.Fatalf("search = %q", f.SearchURL)
+	}
+}
+
 func TestSearchTemplateHTMLFallback(t *testing.T) {
 	// A description with only an HTML template still yields a usable URL.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

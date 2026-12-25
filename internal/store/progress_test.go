@@ -76,3 +76,47 @@ func TestProgressPushedToKosyncAfterDebounce(t *testing.T) {
 		t.Fatalf("body = %v", got.body)
 	}
 }
+
+func TestProgressAfterTheFileChanged(t *testing.T) {
+	progressDelay = 10 * time.Millisecond
+	t.Cleanup(func() { progressDelay = 30 * time.Second })
+	changed := bytes.Repeat([]byte("edited metadata "), 500)
+	want, _ := kosync.PartialMD5(bytes.NewReader(changed), int64(len(changed)))
+	accepted := make(chan string, 1)
+	ko := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["document"] != want {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+		accepted <- want
+	}))
+	t.Cleanup(ko.Close)
+	h := setup(t)
+	c := newCatalog(t)
+	src := h.addSource(c, url.Values{"kosync_enabled": {"on"}, "kosync_url": {ko.URL}, "kosync_username": {"reader-ko"}, "kosync_password": {"ko-secret"}})
+	h.do("GET", "/store?fragment=1", nil, h.cookie)
+	b, err := h.store.Add(context.Background(), h.userID, entryID(src.ID, "urn:walden"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.book = changed
+	var key, raw string
+	if err = h.store.DB.QueryRow("SELECT doc_id, body FROM docs WHERE user_id = ? AND doc_id LIKE ?", h.userID, "%#"+b.DocID).Scan(&key, &raw); err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	_ = json.Unmarshal([]byte(raw), &body)
+	body["progress"] = "50/100"
+	next, _ := json.Marshal(body)
+	if err = h.journal.Ingest(context.Background(), h.userID, journal.Doc{DocID: key, Rev: "9-k", Body: next}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-accepted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("progress was not sent with the file's new hash")
+	}
+}

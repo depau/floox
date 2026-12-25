@@ -406,13 +406,16 @@ func (s *Service) publish(ctx context.Context, userID string, p provider, e opds
 		return existing, err
 	}
 	defer download.Body.Close()
+	const maxSize = 128 << 20
+	if download.Size > maxSize {
+		return existing, books.ErrInvalid
+	}
 	file, err := os.CreateTemp("", "floox-book-*")
 	if err != nil {
 		return existing, err
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
-	const maxSize = 128 << 20
 	size, err := io.Copy(file, io.LimitReader(download.Body, maxSize+1))
 	if err != nil {
 		return existing, err
@@ -488,9 +491,14 @@ func (s *Service) MirrorSource(ctx context.Context, sourceID string) error {
 		if _, err := s.cache(ctx, p, e); err != nil {
 			return false, err
 		}
+		// Tablets don't play audiobooks; a book can have both.
+		file := slices.IndexFunc(e.Acquisitions, func(a opds.Acquisition) bool { return !strings.HasPrefix(a.Type, "audio/") })
+		if file < 0 {
+			return true, nil
+		}
 		// One bad entry must not hide the rest of the source.
 		// Copies of a whole library would take its size again.
-		if _, err := s.publish(ctx, source.UserID, p, e, 0, false); err != nil {
+		if _, err := s.publish(ctx, source.UserID, p, e, file, false); err != nil {
 			if ctx.Err() != nil {
 				return false, ctx.Err()
 			}

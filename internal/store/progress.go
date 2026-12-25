@@ -3,6 +3,9 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -102,8 +105,11 @@ func (p *progressPusher) push(userID, docKey string) {
 	if !ok {
 		return
 	}
-	var rows []struct{ KoreaderMD5, KosyncURL, KosyncUsername, KosyncPasswordEnc string }
-	if err := s.DB.NewRaw("SELECT b.koreader_md5, s.kosync_url, s.kosync_username, s.kosync_password_enc FROM external_books b JOIN sources s ON s.id = b.source_id AND s.user_id = b.user_id WHERE b.user_id = ? AND b.doc_id = ? AND s.kosync_enabled = ?", userID, nativeID, true).Scan(ctx, &rows); err != nil {
+	var rows []struct {
+		ExternalBook
+		KosyncURL, KosyncUsername, KosyncPasswordEnc string
+	}
+	if err := s.DB.NewRaw("SELECT b.*, s.kosync_url, s.kosync_username, s.kosync_password_enc FROM external_books b JOIN sources s ON s.id = b.source_id AND s.user_id = b.user_id WHERE b.user_id = ? AND b.doc_id = ? AND s.kosync_enabled = ?", userID, nativeID, true).Scan(ctx, &rows); err != nil {
 		s.logError("kosync lookup failed", err)
 		return
 	}
@@ -124,7 +130,16 @@ func (p *progressPusher) push(userID, docKey string) {
 		}
 		c := kosync.New(row.KosyncURL, row.KosyncUsername, password)
 		c.HTTP = s.HTTP
-		if _, err = c.Push(ctx, kosync.Progress{Document: row.KoreaderMD5, Progress: progress, Percentage: pct, Device: "Floox", DeviceID: deviceID}); err != nil {
+		position := kosync.Progress{Document: row.KoreaderMD5, Progress: progress, Percentage: pct, Device: "Floox", DeviceID: deviceID}
+		if _, err = c.Push(ctx, position); errors.Is(err, kosync.ErrUnknownDocument) {
+			if hash, herr := s.rehash(ctx, row.ExternalBook); herr != nil {
+				err = errors.Join(err, herr)
+			} else if hash != row.KoreaderMD5 {
+				position.Document = hash
+				_, err = c.Push(ctx, position)
+			}
+		}
+		if err != nil {
 			s.logError("kosync push failed", err)
 			continue
 		}
@@ -132,4 +147,29 @@ func (p *progressPusher) push(userID, docKey string) {
 		p.sent[mark] = progress
 		p.mu.Unlock()
 	}
+}
+
+// rehash reads a book's file again: Grimmory knows a file only by its current
+// contents, which change when it writes edited metadata into it.
+func (s *Service) rehash(ctx context.Context, b ExternalBook) (string, error) {
+	d, err := s.download(ctx, b)
+	if err != nil {
+		return "", err
+	}
+	defer d.Body.Close()
+	file, err := os.CreateTemp("", "floox-book-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	size, err := io.Copy(file, d.Body)
+	if err != nil {
+		return "", err
+	}
+	hash, err := kosync.PartialMD5(file, size)
+	if err == nil && hash != b.KoreaderMD5 {
+		_, err = s.DB.NewUpdate().Model(&b).Set("koreader_md5 = ?", hash).WherePK().Exec(ctx)
+	}
+	return hash, err
 }

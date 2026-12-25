@@ -234,7 +234,7 @@ func TestPushServerError(t *testing.T) {
 func TestAuthorize(t *testing.T) {
 	t.Run("accepted", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodGet || r.URL.Path != "/users/auth" {
+			if r.Method != http.MethodGet || r.URL.Path != "/users/auth" && !strings.HasPrefix(r.URL.Path, "/syncs/progress/") {
 				t.Errorf("got %s %s", r.Method, r.URL.Path)
 			}
 			if r.Header.Get("x-auth-user") != "alice" || r.Header.Get("x-auth-key") != AuthKey("pw") {
@@ -259,6 +259,24 @@ func TestAuthorize(t *testing.T) {
 			t.Fatalf("got %v, want UnauthorizedError", err)
 		}
 	})
+	for name, answer := range map[string]http.HandlerFunc{
+		"web app": func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("<!doctype html>")) },
+		"sync turned off": func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/users/auth" {
+				w.WriteHeader(401)
+			}
+			w.Write([]byte(`{"username":"alice"}`))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(answer)
+			defer srv.Close()
+			var ue *UnauthorizedError
+			if err := New(srv.URL, "alice", "pw").Authorize(context.Background()); !errors.As(err, &ue) {
+				t.Fatalf("got %v, want UnauthorizedError", err)
+			}
+		})
+	}
 }
 
 func TestAuthKeyMatchesKOReader(t *testing.T) {
@@ -292,8 +310,8 @@ func TestParseServerURL(t *testing.T) {
 
 func TestBaseURLTrailingSlash(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/users/auth" {
-			t.Errorf("path = %q, want /users/auth", r.URL.Path)
+		if strings.HasPrefix(r.URL.Path, "//") {
+			t.Errorf("path = %q, want a single slash", r.URL.Path)
 		}
 		w.Write([]byte(`{"authorized":"OK"}`))
 	}))

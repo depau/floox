@@ -273,17 +273,27 @@ func (s *Service) OpenExternal(ctx context.Context, userID, key string) (io.Read
 	if body, ok := s.openCopy(ctx, b.DocID); ok {
 		return body, b.Size, "application/octet-stream", true, nil
 	}
-	p, err := s.provider(ctx, userID, b.SourceID)
-	if err != nil {
-		return nil, 0, "", true, err
-	}
-	c, err := s.client(p)
-	if err != nil {
-		return nil, 0, "", true, err
-	}
-	download, err := c.Download(ctx, b.DownloadURL)
+	download, err := s.download(ctx, b)
 	if err != nil {
 		return nil, 0, "", true, err
 	}
 	return download.Body, download.Size, download.ContentType, true, nil
+}
+
+// download opens a book's file on its source. The link comes from the entry as
+// last read: BookOrbit signs links, and they stop working when a file changes.
+func (s *Service) download(ctx context.Context, b ExternalBook) (*opds.DownloadResult, error) {
+	p, err := s.provider(ctx, b.UserID, b.SourceID)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.client(p)
+	if err != nil {
+		return nil, err
+	}
+	link := b.DownloadURL
+	if _, e, _, err := s.cached(ctx, b.UserID, entryID(b.SourceID, b.OpdsID)); err == nil && len(e.Acquisitions) > 0 {
+		link = e.Acquisitions[fileOf(e, b)].Href
+	}
+	return c.Download(ctx, link)
 }
