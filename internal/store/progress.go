@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -116,6 +118,13 @@ func (p *progressPusher) push(userID, docKey string) {
 	var deviceID string
 	_ = s.DB.QueryRowContext(ctx, "SELECT id FROM devices WHERE user_id = ? ORDER BY last_seen_at DESC LIMIT 1", userID).Scan(&deviceID)
 	for _, row := range rows {
+		progress := progress
+		if page, pages, ok := strings.Cut(fmt.Sprint(body["progress"]), "/"); ok && slices.Contains([]string{"PDF", "CBZ", "CBR"}, row.Format) {
+			// In formats with fixed pages the position is the page number.
+			if progress = page; pct == 1 {
+				progress = pages
+			}
+		}
 		mark := userID + "\x00" + row.KoreaderMD5 + "\x00" + row.KosyncURL
 		p.mu.Lock()
 		same := p.sent[mark] == progress

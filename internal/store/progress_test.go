@@ -120,3 +120,51 @@ func TestProgressAfterTheFileChanged(t *testing.T) {
 		t.Fatal("progress was not sent with the file's new hash")
 	}
 }
+
+func TestProgressInAPDFIsThePage(t *testing.T) {
+	progressDelay = 10 * time.Millisecond
+	t.Cleanup(func() { progressDelay = 30 * time.Second })
+	pushes := make(chan map[string]any, 2)
+	ko := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		pushes <- body
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(ko.Close)
+	h := setup(t)
+	c := newCatalog(t)
+	src := h.addSource(c, url.Values{"kosync_enabled": {"on"}, "kosync_url": {ko.URL}, "kosync_username": {"reader-ko"}, "kosync_password": {"ko-secret"}})
+	h.do("GET", "/store?fragment=1", nil, h.cookie)
+	b, err := h.store.Add(context.Background(), h.userID, entryID(src.ID, "urn:walden"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = h.store.DB.Exec("UPDATE external_books SET format = 'PDF' WHERE id = ?", b.ID); err != nil {
+		t.Fatal(err)
+	}
+	var key, raw string
+	if err = h.store.DB.QueryRow("SELECT doc_id, body FROM docs WHERE user_id = ? AND doc_id LIKE ?", h.userID, "%#"+b.DocID).Scan(&key, &raw); err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	_ = json.Unmarshal([]byte(raw), &body)
+	for i, step := range []struct {
+		status, page string
+		percentage   float64
+	}{{"1", "50", 0.25}, {"2", "200", 1}} {
+		body["progress"], body["readingStatus"] = "50/200", step.status
+		next, _ := json.Marshal(body)
+		if err = h.journal.Ingest(context.Background(), h.userID, journal.Doc{DocID: key, Rev: fmt.Sprintf("%d-k", i+9), Body: next}); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-pushes:
+			if got["progress"] != step.page || got["percentage"] != step.percentage {
+				t.Fatalf("sent %v, want page %s", got, step.page)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no kosync push")
+		}
+	}
+}
