@@ -125,7 +125,7 @@ func run(args []string) (err error) {
 		bookService := books.Register(webServer, journalLoop, deviceService)
 		noteService.Books = bookService
 		mcp.Register(webServer, bookService, noteService)
-		stats.Register(webServer, deviceService).CoverURL = bookService.CoverURL
+		stats.Register(webServer, deviceService).Book = bookService.Get
 		defer store.Register(webServer, bookService, journalLoop, deviceService, sealer).Close()
 		extrasService := extras.Register(webServer, deviceService, blobs, sealer, journalLoop)
 		go func() {

@@ -128,7 +128,7 @@ func TestSeedPagesAndPurge(t *testing.T) {
 	srv := &web.Server{DB: db, Config: config.Config{PublicURL: "https://floox.test"}, Mux: http.NewServeMux()}
 	library := books.Register(srv, j, e.Devices)
 	defer notes.Register(srv, j, e.Devices, blobs, dir).Close()
-	stats.Register(srv, e.Devices).CoverURL = library.CoverURL
+	stats.Register(srv, e.Devices).Book = library.Get
 	rec := httptest.NewRecorder()
 	if err = srv.CreateSession(ctx, rec, demo); err != nil {
 		t.Fatal(err)

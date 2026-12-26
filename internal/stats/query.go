@@ -52,7 +52,7 @@ func (s *Service) scalar(ctx context.Context, query string, args ...any) (int64,
 
 // readTime sums the reading time in [from, to).
 func (s *Service) readTime(ctx context.Context, user string, from, to int64) (int64, error) {
-	return s.scalar(ctx, "SELECT COALESCE(SUM(duration_ms), 0) FROM reading_events WHERE user_id = ? AND type = ? AND at >= ? AND at < ?", user, typePage, from, to)
+	return s.scalar(ctx, "SELECT COALESCE(SUM(duration_ms), 0) FROM reading_events WHERE user_id = ? AND type IN (?) AND at >= ? AND at < ?", user, timed, from, to)
 }
 
 // books counts the distinct books with an event of type typ in [from, to).
@@ -75,21 +75,23 @@ func (s *Service) tally(ctx context.Context, user string, bounds []time.Time) (t
 	for i, b := range bounds {
 		ms[i] = b.UnixMilli()
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT at, duration_ms, device_id, doc_id FROM reading_events WHERE user_id = ? AND type = ? AND at >= ? AND at < ?",
-		user, typePage, ms[0], ms[len(ms)-1])
+	rows, err := s.db.QueryContext(ctx, "SELECT type, at, duration_ms, device_id, doc_id FROM reading_events WHERE user_id = ? AND type IN (?) AND at >= ? AND at < ?",
+		user, timed, ms[0], ms[len(ms)-1])
 	if err != nil {
 		return t, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var at, dur int64
+		var typ, at, dur int64
 		var dev, doc string
-		if err = rows.Scan(&at, &dur, &dev, &doc); err != nil {
+		if err = rows.Scan(&typ, &at, &dur, &dev, &doc); err != nil {
 			return t, err
 		}
 		i := sort.Search(len(ms), func(i int) bool { return ms[i] > at }) - 1
 		t.totals[i] += dur
-		t.counts[i]++
+		if typ == typePage {
+			t.counts[i]++
+		}
 		t.devices[dev] += dur
 		t.docs[doc] += dur
 	}
@@ -223,7 +225,7 @@ func (s *Service) readTimeInfo(w http.ResponseWriter, r *http.Request, user, _ s
 // readDistribute is the average reading minutes per hour of the day over
 // the days with any reading.
 func (s *Service) readDistribute(w http.ResponseWriter, r *http.Request, user, _ string) {
-	rows, err := s.db.QueryContext(r.Context(), "SELECT at, duration_ms FROM reading_events WHERE user_id = ? AND type = ?", user, typePage)
+	rows, err := s.db.QueryContext(r.Context(), "SELECT at, duration_ms FROM reading_events WHERE user_id = ? AND type IN (?)", user, timed)
 	if err != nil {
 		failure(w, http.StatusInternalServerError)
 		return
@@ -361,8 +363,8 @@ func (s *Service) titles(ctx context.Context, user string, ids []string) (map[st
 // start date is shown in loc.
 func BookSummary(ctx context.Context, db *bun.DB, userID, docID string, loc *time.Location) (string, error) {
 	var started, read, n int64
-	err := db.QueryRowContext(ctx, "SELECT COALESCE(MIN(at), 0), COALESCE(SUM(CASE WHEN type = ? THEN duration_ms ELSE 0 END), 0), COUNT(*) FROM reading_events WHERE user_id = ? AND doc_id = ?",
-		typePage, userID, docID).Scan(&started, &read, &n)
+	err := db.QueryRowContext(ctx, "SELECT COALESCE(MIN(at), 0), COALESCE(SUM(CASE WHEN type IN (?) THEN duration_ms ELSE 0 END), 0), COUNT(*) FROM reading_events WHERE user_id = ? AND doc_id = ?",
+		timed, userID, docID).Scan(&started, &read, &n)
 	if err != nil || n == 0 {
 		return "", err
 	}

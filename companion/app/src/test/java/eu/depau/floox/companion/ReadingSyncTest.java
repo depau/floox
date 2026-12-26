@@ -52,7 +52,7 @@ public class ReadingSyncTest {
 
     @Test
     public void sendsEachEventOnceAndAsksNothingWhenNothingWasRead() throws Exception {
-        for (int type : new int[]{0, 1, 3, 1, 5}) w.tablet.read("b", type, HOUR); // 3: a dictionary lookup, 5: closed
+        for (int type : new int[]{0, 1, 3, 1, 4}) w.tablet.read("b", type, HOUR); // 3: a dictionary lookup
         run(false);
         assertEquals(List.of(1L, 2L, 4L), w.floox.events);
         assertEquals(1, w.floox.bookListings);

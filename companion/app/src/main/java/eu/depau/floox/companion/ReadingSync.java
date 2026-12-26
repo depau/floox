@@ -17,8 +17,8 @@ final class ReadingSync {
     static final String STATE = "reading";
     /** BOOX saves a book's position within a moment of the last event in its reading log. */
     private static final long SLACK = 60_000;
-    /** The events Floox uses: opened, page turned, annotated, finished. */
-    private static final String TYPES = " 0 1 2 6 ";
+    /** The events Floox uses: opened, page turned, annotated, closed, finished. */
+    private static final String TYPES = " 0 1 2 5 6 ";
 
     interface Warnings { void warning(String message, Exception cause); }
 

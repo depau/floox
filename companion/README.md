@@ -89,7 +89,7 @@ whenever the app is opened. It makes no request when BOOX's reading log has no n
   tablet's log shows was read here last, the app calls the reader's own `IReaderSyncService.syncDocument`.
 - **Statistics.** BOOX pushes them only to a server whose region is China, which would also switch
   translation, handwriting and speech to Chinese services. The app reads the log through BOOX's content
-  provider and sends the opened, page, annotation and finished rows. The server stores each once.
+  provider and sends the opened, page, annotation, closed and finished rows. The server stores each once.
 
 Both need BOOX's log: Library → ⋮ → Library Settings → Enable Reading Statistics, on by default.
 

@@ -26,8 +26,12 @@ const (
 	typeOpen       = 0
 	typePage       = 1 // carries the time spent on the previous page
 	typeAnnotation = 2
+	typeClose      = 5 // carries the time spent on the last page
 	typeFinish     = 6
 )
+
+// timed holds the types whose durations add up to the reading time.
+var timed = bun.In([]int{typePage, typeClose})
 
 // clock is replaced in tests.
 var clock = time.Now
@@ -60,8 +64,9 @@ type Service struct {
 	db      *bun.DB
 	server  *web.Server
 	devices *device.Service
-	// CoverURL finds a book's cover, "" without one; nil shows placeholders.
-	CoverURL func(ctx context.Context, userID, bookID string) string
+	// Book finds a book in the library, for its title, author and cover; nil or
+	// an error leaves the names the events carry, often a file name.
+	Book func(ctx context.Context, userID, bookID string) (books.Book, error)
 }
 
 // Register wires the Statistics view, the book page's reading line and the
@@ -181,11 +186,13 @@ func (t *instant) UnmarshalJSON(b []byte) error {
 	return fmt.Errorf("stats: unreadable eventTime %s", b)
 }
 
+// authorJSON takes a list, one name, or a list encoded as a string, which is
+// how the tablet's own table keeps it.
 func authorJSON(raw json.RawMessage) string {
 	var list []string
 	if json.Unmarshal(raw, &list) != nil {
 		var one string
-		if json.Unmarshal(raw, &one) == nil && one != "" {
+		if json.Unmarshal(raw, &one) == nil && one != "" && json.Unmarshal([]byte(one), &list) != nil {
 			list = []string{one}
 		}
 	}

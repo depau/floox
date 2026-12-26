@@ -227,17 +227,22 @@ func (s *Service) view(ctx context.Context, user, kind string, date, now time.Ti
 	}
 	book := func(id, when string) bookTime {
 		m := meta[id]
+		var cover string
+		if s.Book != nil {
+			if b, err := s.Book(ctx, user, id); err == nil {
+				cover = b.CoverURL
+				if b.Title != "" {
+					m = bookMeta{b.Title, b.Author}
+				}
+			}
+		}
 		if m.Title == "" {
 			m.Title = "Untitled"
 		}
-		return bookTime{URL: bookURL(id), Title: m.Title, Author: m.Author, Time: when}
+		return bookTime{URL: bookURL(id), CoverURL: cover, Title: m.Title, Author: m.Author, Time: when}
 	}
 	for _, id := range ids {
-		b := book(id, duration(t.docs[id]))
-		if s.CoverURL != nil {
-			b.CoverURL = s.CoverURL(ctx, user, id)
-		}
-		v.MostRead = append(v.MostRead, b)
+		v.MostRead = append(v.MostRead, book(id, duration(t.docs[id])))
 	}
 	for _, e := range recent {
 		v.Finished = append(v.Finished, book(e.DocID, time.UnixMilli(e.At).In(now.Location()).Format("2 Jan 2006")))

@@ -524,7 +524,7 @@ fieldset.field > legend { padding: 0; }
 .tablet-list strong { font-size: var(--text-lg); font-weight: 600; }
 .media-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 72px; padding: 4px 0; border-bottom: 1px solid var(--color-rule); text-decoration: none; }
 .media-row .icon { width: 24px; height: 24px; justify-self: center; }
-.media-row strong { font-size: var(--text-lg); font-weight: 600; }
+.media-row strong { font-size: var(--text-lg); font-weight: 600; overflow-wrap: anywhere; }
 .media-row .meta { text-transform: none; letter-spacing: 0; }
 .media-row p.meta { color: var(--color-ink-muted); }
 .chart { display: flex; align-items: stretch; gap: 16px; height: 280px; padding-top: 24px; }

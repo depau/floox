@@ -3,6 +3,7 @@ package stats
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -77,7 +78,9 @@ func setup(t *testing.T) *harness {
 	devices := &device.Service{DB: db}
 	books.Register(srv, h.journal, devices)
 	h.s = Register(srv, devices)
-	h.s.CoverURL = func(_ context.Context, userID, id string) string { return "/cover/" + userID + "/" + id }
+	h.s.Book = func(_ context.Context, userID, id string) (books.Book, error) {
+		return books.Book{CoverURL: "/cover/" + userID + "/" + id}, nil
+	}
 	h.handler = srv.Sessions(srv.Mux)
 	return h
 }
@@ -202,6 +205,22 @@ func TestCompanionPush(t *testing.T) {
 	}
 	if strings.Contains(page(), "No reading statistics yet") {
 		t.Fatal("notice stays with events")
+	}
+	// As the tablet's table has them: the time on the last page is in the
+	// closing event, and the authors are JSON in a string.
+	at := now.Add(-time.Hour).UnixMilli()
+	if got := send("token", fmt.Sprintf(`[{"uuid":"u2","type":0,"docId":"b2","eventTime":%d,"title":"Walden.epub","author":"[\"Henry Thoreau\"]"},
+		{"uuid":"u3","type":1,"docId":"b2","eventTime":%d,"durationTime":180000},{"uuid":"u4","type":5,"docId":"b2","eventTime":%d,"durationTime":240000}]`, at, at, at)); got != 200 {
+		t.Fatalf("closing = %d", got)
+	}
+	if p := page(); !strings.Contains(p, "Walden.epub</strong><p class=\"meta\">Henry Thoreau</p>") || strings.Count(p, "7 min") < 3 {
+		t.Fatalf("page = %s", p)
+	}
+	h.s.Book = func(context.Context, string, string) (books.Book, error) {
+		return books.Book{Title: "Walden", Author: "H. D. Thoreau"}, nil
+	}
+	if p := page(); !strings.Contains(p, "Walden</strong><p class=\"meta\">H. D. Thoreau</p>") {
+		t.Fatalf("page = %s", p)
 	}
 }
 
@@ -497,7 +516,7 @@ func TestView(t *testing.T) {
 	if want := []bookTime{{"/library/b1", "/cover/alice/b1", "Middlemarch", "George Eliot", "50 min"}, {"/library/b3", "/cover/alice/b3", "Meditations", "Marcus Aurelius", "40 min"}}; !reflect.DeepEqual(w.MostRead, want) {
 		t.Fatalf("most read %v", w.MostRead)
 	}
-	if want := []bookTime{{"/library/b2", "", "The Odyssey", "Homer", "1 Dec 2026"}, {"/library/b3", "", "Meditations", "Marcus Aurelius", "31 Dec 2025"}}; !reflect.DeepEqual(w.Finished, want) {
+	if want := []bookTime{{"/library/b2", "/cover/alice/b2", "The Odyssey", "Homer", "1 Dec 2026"}, {"/library/b3", "/cover/alice/b3", "Meditations", "Marcus Aurelius", "31 Dec 2025"}}; !reflect.DeepEqual(w.Finished, want) {
 		t.Fatalf("finished %v", w.Finished)
 	}
 
