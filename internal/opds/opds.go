@@ -120,12 +120,31 @@ func (c *Client) get(ctx context.Context, u string, kind Kind) ([]byte, string, 
 	return e.body, e.base, nil
 }
 
+// site is all an error says of an address: catalogues put keys in the query,
+// and some in the path.
+func site(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" {
+		return "an invalid address"
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// private cuts the address in an error of net/http or net/url down to its site.
+func private(err error) error {
+	var e *url.Error
+	if errors.As(err, &e) {
+		e.URL = site(e.URL)
+	}
+	return err
+}
+
 // fetch downloads the feed at u, conditionally when old is set, and caches
 // the answer.
 func (c *Client) fetch(ctx context.Context, u string, kind Kind, old *cacheEntry) (*cacheEntry, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return nil, err
+		return nil, private(err)
 	}
 	req.Header.Set("Accept", "application/atom+xml;profile=opds-catalog,application/atom+xml,application/xml,text/xml,*/*")
 	if c.Username != "" || c.Password != "" {
@@ -142,7 +161,7 @@ func (c *Client) fetch(ctx context.Context, u string, kind Kind, old *cacheEntry
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
-		return nil, err
+		return nil, private(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotModified && old != nil {
@@ -153,14 +172,18 @@ func (c *Client) fetch(ctx context.Context, u string, kind Kind, old *cacheEntry
 	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return nil, &StatusError{URL: u, Status: resp.Status, Body: strings.TrimSpace(string(body))}
+		text := strings.TrimSpace(string(body))
+		if asked := req.URL.RequestURI(); asked != "/" { // some servers repeat it
+			text = strings.ReplaceAll(text, asked, "/…")
+		}
+		return nil, &StatusError{Site: site(u), Status: resp.Status, Body: text}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedBody+1))
 	if err != nil {
 		return nil, err
 	}
 	if len(body) > maxFeedBody {
-		return nil, fmt.Errorf("opds: GET %s: feed larger than %d bytes", u, maxFeedBody)
+		return nil, fmt.Errorf("opds: GET %s: feed larger than %d bytes", site(u), maxFeedBody)
 	}
 	e := &cacheEntry{key: c.cacheKey(u), scope: c.Scope, base: resp.Request.URL.String(), body: body, etag: resp.Header.Get("ETag"), lastModified: resp.Header.Get("Last-Modified"), kind: kind}
 	if c.Cache != nil && !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
@@ -171,10 +194,10 @@ func (c *Client) fetch(ctx context.Context, u string, kind Kind, old *cacheEntry
 }
 
 // StatusError is a feed request answered with something other than 200.
-type StatusError struct{ URL, Status, Body string }
+type StatusError struct{ Site, Status, Body string }
 
 func (e *StatusError) Error() string {
-	return fmt.Sprintf("opds: GET %s: %s: %s", e.URL, e.Status, e.Body)
+	return fmt.Sprintf("opds: GET %s: %s: %s", e.Site, e.Status, e.Body)
 }
 
 // Link is an atom:link.
@@ -554,14 +577,14 @@ func (c *Client) GetFeedKind(ctx context.Context, u string, kind Kind) (*Feed, e
 	}
 	base, err := url.Parse(baseURL)
 	if err != nil {
-		return nil, err
+		return nil, private(err)
 	}
 	// The content tells the formats apart; archive.org calls some of its
 	// feeds application/json.
 	if json := bytes.TrimLeft(body, "\ufeff \t\r\n"); bytes.HasPrefix(json, []byte("{")) {
 		f, err := parseJSON(base, json, c.Username != "")
 		if err != nil {
-			return nil, fmt.Errorf("opds: parsing feed at %s: %w", u, err)
+			return nil, fmt.Errorf("opds: parsing feed at %s: %w", site(u), err)
 		}
 		return f, nil
 	}
@@ -569,10 +592,10 @@ func (c *Client) GetFeedKind(ctx context.Context, u string, kind Kind) (*Feed, e
 	dec := xml.NewDecoder(bytes.NewReader(body))
 	dec.Strict = false
 	if err := dec.Decode(&rf); err != nil {
-		return nil, fmt.Errorf("opds: parsing feed at %s: %w", u, err)
+		return nil, fmt.Errorf("opds: parsing feed at %s: %w", site(u), err)
 	}
 	if rf.XMLName.Local == "" {
-		return nil, fmt.Errorf("opds: %s: no feed element", u)
+		return nil, fmt.Errorf("opds: %s: no feed element", site(u))
 	}
 	return parseFeed(base, rf)
 }
@@ -639,7 +662,7 @@ func (c *Client) SearchTemplate(ctx context.Context, query string) (string, erro
 	dec := xml.NewDecoder(bytes.NewReader(body))
 	dec.Strict = false
 	if err := dec.Decode(&osd); err != nil {
-		return "", fmt.Errorf("opds: parsing OpenSearch description at %s: %w", osdURL, err)
+		return "", fmt.Errorf("opds: parsing OpenSearch description at %s: %w", site(osdURL), err)
 	}
 	var template string
 	for _, u := range osd.Urls {
@@ -652,7 +675,7 @@ func (c *Client) SearchTemplate(ctx context.Context, query string) (string, erro
 		template = osd.Urls[0].Template
 	}
 	if template == "" {
-		return "", fmt.Errorf("opds: OpenSearch description at %s has no URL template", osdURL)
+		return "", fmt.Errorf("opds: OpenSearch description at %s has no URL template", site(osdURL))
 	}
 	abs, err := resolveTemplate(osdURL, template)
 	if err != nil {
@@ -686,11 +709,11 @@ func (c *Client) Search(ctx context.Context, query string) (*Feed, error) {
 func resolveTemplate(osdURL, template string) (string, error) {
 	tu, err := url.Parse(template)
 	if err != nil {
-		return "", fmt.Errorf("opds: invalid search template %q: %w", template, err)
+		return "", fmt.Errorf("opds: invalid search template: %w", private(err))
 	}
 	base, err := url.Parse(osdURL)
 	if err != nil {
-		return "", err
+		return "", private(err)
 	}
 	return base.ResolveReference(tu).String(), nil
 }
@@ -702,7 +725,7 @@ func resolveTemplate(osdURL, template string) (string, error) {
 func fillSearchTemplate(template, query string) (string, error) {
 	u, err := url.Parse(template)
 	if err != nil {
-		return "", fmt.Errorf("opds: invalid search template %q: %w", template, err)
+		return "", fmt.Errorf("opds: invalid search template: %w", private(err))
 	}
 	q := url.QueryEscape(query)
 	out := strings.NewReplacer(
@@ -738,18 +761,18 @@ type DownloadResult struct {
 func (c *Client) Download(ctx context.Context, u string) (*DownloadResult, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return nil, err
+		return nil, private(err)
 	}
 	if c.Username != "" || c.Password != "" {
 		req.SetBasicAuth(c.Username, c.Password)
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
-		return nil, err
+		return nil, private(err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("opds: download %s: %s", u, resp.Status)
+		return nil, fmt.Errorf("opds: download %s: %s", site(u), resp.Status)
 	}
 	ct := resp.Header.Get("Content-Type")
 	if mt, _, err := mime.ParseMediaType(ct); err == nil {
@@ -793,7 +816,7 @@ var standardEbooks = &url.URL{Scheme: "https", Host: "standardebooks.org"}
 func ValidateURL(s string) (string, error) {
 	u, err := url.Parse(s)
 	if err != nil {
-		return "", fmt.Errorf("opds: invalid catalog URL: %w", err)
+		return "", fmt.Errorf("opds: invalid catalog URL: %w", private(err))
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return "", fmt.Errorf("opds: catalog URL must be http or https")

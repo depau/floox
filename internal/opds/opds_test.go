@@ -523,6 +523,32 @@ func TestDownloadServerError(t *testing.T) {
 	}
 }
 
+// Catalogues put keys in the query or, like Kavita, in the path; errors end up in the log.
+func TestErrorsHoldNoKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/feed") {
+			fmt.Fprint(w, "not a feed")
+			return
+		}
+		http.Error(w, "no answer for "+r.URL.RequestURI(), http.StatusBadGateway)
+	}))
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	for _, base := range []string{srv.URL + "/opds/sEcret", srv.URL + "/opds/sEcret/feed", gone.URL + "/opds/sEcret", "http://[sEcret"} {
+		u := base + "?key=sEcret"
+		_, feed := New(u, "", "").Root(context.Background())
+		_, file := New(u, "", "").Download(context.Background(), u)
+		if feed == nil || file == nil && !strings.HasSuffix(base, "/feed") {
+			t.Fatalf("%s: no error", base)
+		}
+		for _, err := range []error{feed, file} {
+			if err != nil && strings.Contains(err.Error(), "sEcret") {
+				t.Errorf("error holds the key: %v", err)
+			}
+		}
+	}
+}
+
 func TestValidateURL(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"https://gutenberg.org/ebooks.opds/", "https://gutenberg.org/ebooks.opds/"},
