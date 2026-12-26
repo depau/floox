@@ -6,7 +6,9 @@ import org.junit.Test;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -1003,5 +1005,85 @@ public class PairingMachineTest {
         w.tablet.crashAt = 0;
         w.floox.codes.add("AAAA2222");
         assertEquals("http://second.test", replaces(w, SERVER, "AAAA2222").current);
+    }
+
+    /** A paired world with the tablet's file for each book Floox lacks. */
+    static void lacking(World w, String id, String name, int size) throws Exception {
+        String path = "/storage/emulated/0/Books/" + name;
+        w.floox.lacking.put(path, new String[]{id, String.valueOf(size)});
+        w.tablet.bookFiles.put(path, new byte[size]);
+    }
+
+    @Test
+    public void statusCountsOnlyTheBooksWhoseFileIsHere() throws Exception {
+        World w = new World();
+        w.machine().pair(SERVER, "ABCD2345", Answer.ASK);
+        lacking(w, "b1", "one.epub", 100);
+        lacking(w, "b2", "two.epub", 100);
+        w.tablet.bookFiles.put("/storage/emulated/0/Books/two.epub", new byte[50]); // shrunk meanwhile
+        w.floox.lacking.put("/storage/emulated/0/Books/gone.epub", new String[]{"b3", "100"}); // no file here
+        w.floox.lacking.put("/storage/emulated/0/Books/out.epub", new String[]{"b4", "100"});
+        w.tablet.bookFiles.put("/data/out.epub", new byte[100]); // outside /storage/
+        assertEquals(1, w.machine().status().missingBooks); // only one.epub
+
+        w.floox.lacking.put("/storage/emulated/0/Books/note.pdf", new String[]{"b5", "100"});
+        w.tablet.bookFiles.put("/storage/emulated/0/Books/note.pdf", new byte[150]); // notes saved into it
+        assertEquals(2, w.machine().status().missingBooks); // one.epub and the grown pdf
+
+        w.floox.lacking.clear();
+        assertEquals(0, w.machine().status().missingBooks);
+    }
+
+    @Test
+    public void statusCountsNoMissingBooksWhenTheServerCannotSay() throws Exception {
+        World w = new World();
+        w.machine().pair(SERVER, "ABCD2345", Answer.ASK);
+        lacking(w, "b1", "one.epub", 100);
+        w.floox.booksStatus = 404; // an older server
+        assertEquals(0, w.machine().status().missingBooks);
+        w.floox.booksStatus = 500;
+        assertEquals(0, w.machine().status().missingBooks);
+        w.floox.booksStatus = 200;
+        assertEquals(1, w.machine().status().missingBooks);
+    }
+
+    @Test
+    public void uploadBooksSkipsWhatIsNotTheBooksFile() throws Exception {
+        World w = new World();
+        w.machine().pair(SERVER, "ABCD2345", Answer.ASK);
+        lacking(w, "b1", "one.epub", 100);
+        lacking(w, "b2", "three.epub", 100);
+        lacking(w, "b3", "two.epub", 100);
+        w.floox.lacking.put("/storage/emulated/0/Books/elsewhere.epub", new String[]{"b4", "100"}); // on another tablet
+        List<String> seen = new ArrayList<>();
+        int skipped = w.machine().uploadBooks((done, total) -> {
+            seen.add(done + "/" + total);
+            if (done == 1) w.tablet.bookFiles.put("/storage/emulated/0/Books/two.epub", new byte[50]); // changed meanwhile
+            return true;
+        });
+        assertEquals(1, skipped);
+        assertEquals(Arrays.asList("0/3", "1/3", "2/3"), seen);
+        assertEquals(new java.util.TreeSet<>(Arrays.asList("b1", "b2")), w.floox.bookFiles.keySet());
+        assertEquals(0, w.machine().status().missingBooks);
+    }
+
+    @Test
+    public void uploadBooksStopsWhenAsked() throws Exception {
+        World w = new World();
+        w.machine().pair(SERVER, "ABCD2345", Answer.ASK);
+        lacking(w, "b1", "one.epub", 100);
+        lacking(w, "b2", "two.epub", 100);
+        assertEquals(0, w.machine().uploadBooks((done, total) -> done < 1));
+        assertEquals(1, w.machine().status().missingBooks);
+    }
+
+    @Test
+    public void uploadBooksStopsOnAServerFailure() throws Exception {
+        World w = new World();
+        w.machine().pair(SERVER, "ABCD2345", Answer.ASK);
+        lacking(w, "b1", "one.epub", 100);
+        w.floox.putBookFailure = new FlooxApi.HttpStatus(500);
+        assertThrows(FlooxApi.HttpStatus.class, () -> w.machine().uploadBooks((done, total) -> true));
+        assertEquals(1, w.machine().status().missingBooks);
     }
 }

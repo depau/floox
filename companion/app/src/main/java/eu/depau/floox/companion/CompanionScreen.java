@@ -43,6 +43,14 @@ final class CompanionScreen extends LinearLayout {
         String notesProblem;
         int hiddenNotebooks, movedNotebooks, uploadedNotebooks, unsyncedNotebooks;
         boolean notesMoved, notesUploaded, notesToReturn;
+        /** Books the server lacks whose file is on this tablet. */
+        int missingBooks;
+        /** A book upload is under way: {uploadDone} of {uploadTotal} so far. */
+        boolean uploadingBooks;
+        int uploadDone, uploadTotal;
+        /** Books that could not be uploaded, and why a whole upload failed, if it did. */
+        int skippedBooks;
+        String booksProblem;
     }
 
     interface Actions {
@@ -54,6 +62,8 @@ final class CompanionScreen extends LinearLayout {
         void hideNotes();
         void cancel();
         void check();
+        void uploadBooks();
+        void stopBooks();
         void confirmUnpair();
         void unpair();
         void stop();
@@ -214,11 +224,28 @@ final class CompanionScreen extends LinearLayout {
         if (data.page == Page.PAIRED) {
             line(content, 2);
             uploads();
+            if (data.uploadingBooks)
+                detail("Uploading books: " + data.uploadDone + " of " + data.uploadTotal, "Keep Floox Companion open", 0);
+            else if (data.skippedBooks > 0)
+                detail(data.skippedBooks + (data.skippedBooks == 1 ? " book could" : " books could") + " not be uploaded", "Their files changed on this tablet", 0);
             detail(data.server, "Server address", R.drawable.ic_link);
             if (data.accountName != null || data.accountEmail != null)
                 detail(data.accountName == null ? data.accountEmail : data.accountName, data.accountName == null ? "Account" : data.accountEmail, R.drawable.ic_user);
             detail(data.tablet, "Tablet name", R.drawable.ic_tablet);
             detail(data.checked, "Last check · Connected", 0);
+            if (!data.uploadingBooks && data.booksProblem != null) {
+                gap(content, 32);
+                content.addView(notice("Needs attention", data.booksProblem));
+                gap(content, 24);
+                content.addView(button("Upload books", false, 0, actions::uploadBooks));
+            } else if (!data.uploadingBooks && data.missingBooks > 0) {
+                gap(content, 32);
+                content.addView(notice("Some books are only on this tablet", (data.missingBooks == 1
+                        ? "The file of 1 book is not on your Floox server, so you can’t download it or read it on another tablet. Don’t delete it here until it is uploaded."
+                        : "The files of " + data.missingBooks + " books are not on your Floox server, so you can’t download them or read them on another tablet. Don’t delete them here until they are uploaded.")));
+                gap(content, 24);
+                content.addView(button("Upload books", false, 0, actions::uploadBooks));
+            }
             if (data.hiddenNotebooks > 0) {
                 gap(content, 32);
                 content.addView(notice("Some notes are hidden", notebooks(data.hiddenNotebooks) + " on this tablet " + (data.hiddenNotebooks == 1 ? "is" : "are")
@@ -242,6 +269,12 @@ final class CompanionScreen extends LinearLayout {
             content.addView(button("Open settings", false, 0, actions::storage));
         }
         gap(content, 48);
+        if (data.uploadingBooks) { // one operation at a time: no other action while it runs
+            Button stop = button(data.stopping ? "Stopping…" : "Stop", false, 0, actions::stopBooks);
+            stop.setEnabled(!data.stopping);
+            content.addView(stop);
+            return;
+        }
         actions(data.interrupted ? "Continue" : "Check again", R.drawable.ic_check, actions::check,
                 data.canUnpair ? "Unpair" : data.page == Page.UNREACHABLE ? "Back" : null,
                 data.canUnpair ? actions::confirmUnpair : actions::cancel);

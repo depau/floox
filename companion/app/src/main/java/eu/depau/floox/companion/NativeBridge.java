@@ -2,6 +2,10 @@ package eu.depau.floox.companion;
 
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.Collection;
 import java.util.List;
 
@@ -65,6 +69,14 @@ public interface NativeBridge {
     /** ksync restartLibraryReplicator, looked up by name in ksync's own classes. */
     void restartLibraryReplicator() throws Exception;
 
+    /** The size of the file at this path, or -1 when there is none to read. */
+    default long bookSize(String path) {
+        File f = new File(path);
+        return f.isFile() ? f.length() : -1;
+    }
+
+    default InputStream openBook(String path) throws IOException { return new FileInputStream(path); }
+
     /** Settings.Secure.ANDROID_ID, the fallback device identity. */
     String androidId();
 
@@ -92,6 +104,19 @@ public interface NativeBridge {
         }
 
         boolean isNotebook() { return type == NOTEBOOK && status == LIVE; }
+    }
+
+    /** One of the account's books whose file Floox lacks, from the books listing. */
+    final class Book {
+        public final String id, path;
+        /** The size the book had when the tablet first listed it. */
+        public final long size;
+
+        Book(String id, String path, long size) {
+            this.id = id;
+            this.path = path;
+            this.size = size;
+        }
     }
 
     final class Account {

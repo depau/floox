@@ -3,7 +3,9 @@ package eu.depau.floox.companion;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -35,6 +37,8 @@ final class FakeTablet implements NativeBridge {
     final Map<String, Note> notes = new TreeMap<>();
     final Map<String, String[]> tags = new TreeMap<>(); // id -> {notebook, owner}
     final Map<String, List<String>> files = new HashMap<>();
+    /** The tablet's book files, by path; paths outside /storage/ never appear here. */
+    final Map<String, byte[]> bookFiles = new TreeMap<>();
     /** The firmware doesn't share the note list, or only lets apps read it. */
     boolean notesClosed, notesReadOnly;
     /** Notes of this ID go back to their old owner during the next sign-ins, like an open one that gets saved. */
@@ -108,6 +112,15 @@ final class FakeTablet implements NativeBridge {
     }
 
     @Override public List<String> noteFiles(String notebook) { return files.getOrDefault(notebook, List.of()); }
+    @Override public long bookSize(String path) {
+        byte[] f = bookFiles.get(path);
+        return f == null ? -1 : f.length;
+    }
+
+    @Override public InputStream openBook(String path) {
+        byte[] f = bookFiles.get(path);
+        return f == null ? null : new ByteArrayInputStream(f);
+    }
 
     @Override public void sleep(long ms) {}
 
@@ -211,6 +224,14 @@ final class FakeTablet implements NativeBridge {
         final Set<String> deleted = new HashSet<>(), live = new HashSet<>(), objects = new HashSet<>();
         final List<JSONObject> noteRequests = new ArrayList<>();
         final Set<String> finished = new HashSet<>();
+        /** path -> {id, size}, the books the account lacks; 0 books means 404, like an older server. */
+        int booksStatus = 200;
+        /** Thrown before storing anything, to force a failure worth stopping for. */
+        FlooxApi.HttpStatus putBookFailure;
+        final Map<String, String[]> lacking = new TreeMap<>(); // path -> {id, size}
+        /** id -> the stored bytes, only when the whole file arrived. */
+        final Map<String, byte[]> bookFiles = new TreeMap<>();
+        final List<String> bookUploads = new ArrayList<>();
 
         Floox(FakeTablet tablet) { this.tablet = tablet; }
 
@@ -235,6 +256,27 @@ final class FakeTablet implements NativeBridge {
         }
 
         @Override public int status(String base, String token) { return status; }
+        @Override public JSONObject books(String base, String token) throws Exception {
+            if (booksStatus != 200) throw new HttpStatus(booksStatus);
+            JSONArray books = new JSONArray();
+            for (Map.Entry<String, String[]> b : lacking.entrySet())
+                books.put(new JSONObject().put("id", b.getValue()[0]).put("path", b.getKey()).put("size", Long.parseLong(b.getValue()[1])));
+            return new JSONObject().put("books", books);
+        }
+
+        @Override public void putBook(String base, String token, String id, InputStream in, long size) throws Exception {
+            bookUploads.add(id);
+            if (putBookFailure != null) throw putBookFailure;
+            byte[] f = in.readNBytes((int) size);
+            if (in.read() != -1) throw new HttpStatus(422); // more than the listed size
+            for (Map.Entry<String, String[]> b : lacking.entrySet())
+                if (b.getValue()[0].equals(id)) {
+                    bookFiles.put(id, f);
+                    lacking.remove(b.getKey()); // the next listing no longer misses it
+                    return;
+                }
+            throw new HttpStatus(404);
+        }
 
         @Override public JSONObject notes(String base, String token, JSONObject body) throws Exception {
             if (notesFailure != null) throw notesFailure;

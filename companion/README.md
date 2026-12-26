@@ -70,6 +70,14 @@ account than the Floox user's, the app asks before pairing:
 Notes that were deleted in Floox can't be moved, since syncing would delete them on the tablet
 too. Servers and BOOX firmware that don't support moving only offer to hide the notes.
 
+## Books only on this tablet
+
+A tablet that synced its books with another server before, such as Alexandria or the Onyx
+cloud, thinks they are uploaded and never sends the files again, not even with "Upload source
+file". When Floox lacks files this tablet has, the status page says how many and offers
+**Upload books**. Keep the app open meanwhile. Stopping is fine: the next upload sends only
+what is still missing.
+
 ## Unpairing
 
 Unpairing returns the tablet to the BOOX server it used before pairing. It removes Floox's

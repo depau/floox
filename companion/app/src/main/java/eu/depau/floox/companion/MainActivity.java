@@ -12,6 +12,7 @@ import android.provider.Settings;
 import android.util.Log;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 
 import java.text.DateFormat;
 import java.util.Date;
@@ -36,6 +37,12 @@ public final class MainActivity extends Activity {
         refresh();
     };
     private volatile boolean stopping;
+    /** The book upload, kept across activity recreation; one at a time. */
+    private static volatile boolean uploading, stopBooks;
+    private static volatile int uploadDone, uploadTotal, skippedBooks;
+    private static volatile String booksProblem;
+    /** Follows the upload. E-ink: a redraw every two seconds at most, and only for news. */
+    private final Runnable follow = this::followUpload;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -91,6 +98,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        if (uploading || data.uploadingBooks) { followUpload(); return; }
         if (!preview) refresh();
     }
 
@@ -98,6 +106,7 @@ public final class MainActivity extends Activity {
         super.onPause();
         resumed = false;
         main.removeCallbacks(poll);
+        main.removeCallbacks(follow);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -111,7 +120,7 @@ public final class MainActivity extends Activity {
 
 
     @Override public void onBackPressed() {
-        if (busy && data.page != CompanionScreen.Page.UNPAIR) return;
+        if (uploading || busy && data.page != CompanionScreen.Page.UNPAIR) return;
         if (data.page == CompanionScreen.Page.ONYX || data.page == CompanionScreen.Page.NOTES || data.page == CompanionScreen.Page.MOVE
                 || data.page == CompanionScreen.Page.REPLACE || data.page == CompanionScreen.Page.UNPAIR) cancel();
         else super.onBackPressed();
@@ -266,7 +275,7 @@ public final class MainActivity extends Activity {
     }
 
     private void refresh() {
-        if (busy || refreshing || preview || isDestroyed()) return;
+        if (busy || refreshing || preview || uploading || isDestroyed()) return;
         refreshing = true;
         main.removeCallbacks(poll);
         boolean quiet = polling;
@@ -283,7 +292,7 @@ public final class MainActivity extends Activity {
             main.post(() -> {
                 refreshing = false;
                 if (busy || isFinishing() || isDestroyed()) return;
-                String shown = data.page + notesShown();
+                String shown = data.page + shownNow();
                 last = result;
                 statusKnown = result != null;
                 rememberFields();
@@ -298,6 +307,7 @@ public final class MainActivity extends Activity {
                 data.interrupted = result.operation != null;
                 data.paired = result.paired && pending == null;
                 data.hiddenNotebooks = result.hiddenNotebooks;
+                data.missingBooks = result.missingBooks;
                 data.movedNotebooks = result.movedNotebooks;
                 data.uploadedNotebooks = result.uploadedNotebooks;
                 data.unsyncedNotebooks = result.unsyncedNotebooks;
@@ -332,13 +342,17 @@ public final class MainActivity extends Activity {
                     data.error = "The last " + result.operation + " did not finish. Continue, or unpair this tablet.";
                 } else data.page = CompanionScreen.Page.PAIR;
                 // No e-ink flash for a repeated check that found nothing new.
-                if (!quiet || !shown.equals(data.page + notesShown())) render();
+                if (!quiet || !shown.equals(data.page + shownNow())) render();
             });
         });
     }
 
     private String notesShown() {
         return " " + data.hiddenNotebooks + " " + data.movedNotebooks + " " + data.uploadedNotebooks + " " + data.unsyncedNotebooks + " " + data.notesUploaded;
+    }
+
+    private String shownNow() {
+        return notesShown() + " " + data.missingBooks + " " + data.skippedBooks;
     }
 
     private void rememberFields() {
@@ -377,6 +391,8 @@ public final class MainActivity extends Activity {
             }
             public void hideNotes() { startPair(PairingMachine.Answer.HIDE); }
             public void cancel() { MainActivity.this.cancel(); }
+            public void uploadBooks() { MainActivity.this.uploadBooks(); }
+            public void stopBooks() { stopBooks = true; followUpload(); }
             public void check() {
                 data.moving = false;
                 if (last != null && last.operation != null) run(PairingMachine.UNPAIR.equals(last.operation), machine::resume);
@@ -406,6 +422,49 @@ public final class MainActivity extends Activity {
             public void storage() { startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); }
         });
         setContentView(screen);
+    }
+
+    private void uploadBooks() {
+        if (busy || refreshing || preview || uploading) return;
+        uploading = true;
+        stopBooks = false;
+        booksProblem = null;
+        uploadDone = skippedBooks = 0;
+        uploadTotal = data.missingBooks;
+        worker.execute(() -> {
+            try {
+                skippedBooks = machine.uploadBooks((done, total) -> {
+                    uploadDone = done;
+                    uploadTotal = total;
+                    return !stopBooks;
+                });
+            } catch (Exception e) {
+                Log.w(TAG, "book upload failed", e);
+                booksProblem = describe(e);
+            }
+            uploading = false;
+        });
+        followUpload();
+    }
+
+    private void followUpload() {
+        main.removeCallbacks(follow);
+        boolean news = data.uploadingBooks != uploading || data.uploadDone != uploadDone || data.stopping != stopBooks;
+        data.uploadingBooks = uploading;
+        data.uploadDone = uploadDone;
+        data.uploadTotal = uploadTotal;
+        data.skippedBooks = skippedBooks;
+        data.booksProblem = booksProblem;
+        data.stopping = uploading && stopBooks;
+        if (!uploading) {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            refresh();
+            return;
+        }
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        data.page = CompanionScreen.Page.PAIRED;
+        if (news) render();
+        if (resumed) main.postDelayed(follow, 2000);
     }
 
     private void stopNow() {
@@ -454,6 +513,11 @@ public final class MainActivity extends Activity {
         data.notesUploaded = data.movedNotebooks > 0 && data.uploadedNotebooks == data.movedNotebooks;
         data.hiddenNotebooks = intent.getIntExtra("previewHidden", 0);
         data.unsyncedNotebooks = intent.getIntExtra("previewUnsynced", 0);
+        data.missingBooks = intent.getIntExtra("previewMissing", 0);
+        data.uploadingBooks = intent.hasExtra("previewUploadingBooks");
+        data.uploadDone = intent.getIntExtra("previewUploadingBooks", 0);
+        data.uploadTotal = data.missingBooks;
+        data.skippedBooks = intent.getIntExtra("previewSkippedBooks", 0);
         data.notesProblem = intent.getStringExtra("previewProblem");
         data.notesMoved = data.movedNotebooks > 0;
         data.notesToReturn = intent.getBooleanExtra("previewReturn", false);

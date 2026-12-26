@@ -28,6 +28,9 @@ public class HttpFlooxApiTest {
     private Thread loop;
     private String base;
     private final AtomicReference<String> body = new AtomicReference<>(), auth = new AtomicReference<>();
+    private String lastUpload, putAuth;
+    private long putLength = -1;
+    private boolean chunked;
 
     @Before
     public void start() throws Exception {
@@ -68,6 +71,19 @@ public class HttpFlooxApiTest {
         } else if (request[1].equals("/api/v1/boox/device/status")) {
             auth.set(headers.get("authorization"));
             status = "Bearer good".equals(auth.get()) ? 200 : 401;
+        } else if (request[1].equals("/api/v1/boox/device/books") && request[0].equals("POST")) {
+            body.set(new String(content));
+            auth.set(headers.get("authorization"));
+            status = "Bearer good".equals(auth.get()) ? 200 : 401;
+            reply = "{\"books\":[{\"id\":\"b1\",\"path\":\"/storage/emulated/0/Books/x.epub\",\"size\":326222}]}";
+        } else if (request[1].startsWith("/api/v1/boox/device/books/") && request[0].equals("PUT")) {
+            putAuth = headers.get("authorization");
+            putLength = Integer.parseInt(headers.getOrDefault("content-length", "-1"));
+            chunked = headers.containsKey("transfer-encoding");
+            lastUpload = new String(content);
+            status = request[1].endsWith("/gone") ? 404
+                    : request[1].endsWith("/wrong") ? 409
+                    : request[1].endsWith("/toolarge") ? 413 : 204;
         } else status = 404;
         byte[] out = reply.getBytes(StandardCharsets.UTF_8);
         OutputStream o = c.getOutputStream();
@@ -99,6 +115,46 @@ public class HttpFlooxApiTest {
         assertEquals("n1", api.notes(base, "good", new JSONObject().put("finish", true)).getJSONArray("absent").getString(0));
         assertTrue(new JSONObject(body.get()).getBoolean("finish"));
         assertEquals(501, assertThrows(FlooxApi.HttpStatus.class, () -> api.notes(base, "old", new JSONObject())).status);
+    }
+
+    @Test
+    public void booksPostsWithTheCompanionToken() throws Exception {
+        FlooxApi api = new FlooxApi.Http();
+        JSONObject books = api.books(base, "good").getJSONArray("books").getJSONObject(0);
+        assertEquals("b1", books.getString("id"));
+        assertEquals("/storage/emulated/0/Books/x.epub", books.getString("path"));
+        assertEquals(326222, books.getLong("size"));
+        assertEquals("Bearer good", auth.get());
+        assertEquals(401, assertThrows(FlooxApi.HttpStatus.class, () -> api.books(base, "removed")).status);
+    }
+
+    @Test
+    public void putBookStreamsExactlySizeBytes() throws Exception {
+        FlooxApi api = new FlooxApi.Http();
+        byte[] big = new byte[300000]; // larger than the fixed buffer: streamed, not held
+        for (int i = 0; i < big.length; i++) big[i] = (byte) i;
+        java.io.ByteArrayInputStream in = new java.io.ByteArrayInputStream(big);
+        api.putBook(base, "good", "b1", in, 200000); // only the first 200000 bytes
+        assertEquals("Bearer good", putAuth);
+        assertEquals(200000, putLength);
+        assertFalse(chunked); // a fixed length, so the server can size it before reading
+        byte[] sent = lastUpload.getBytes(StandardCharsets.ISO_8859_1);
+        assertEquals(200000, sent.length);
+        assertEquals((byte) 0, sent[0]);
+        assertEquals((byte) 199999, sent[199999]);
+        assertEquals(404, assertThrows(FlooxApi.HttpStatus.class,
+                () -> api.putBook(base, "good", "gone", new java.io.ByteArrayInputStream(new byte[1]), 1)).status);
+        assertEquals(409, assertThrows(FlooxApi.HttpStatus.class,
+                () -> api.putBook(base, "good", "wrong", new java.io.ByteArrayInputStream(new byte[1]), 1)).status);
+        assertEquals(413, assertThrows(FlooxApi.HttpStatus.class,
+                () -> api.putBook(base, "good", "toolarge", new java.io.ByteArrayInputStream(new byte[1]), 1)).status);
+    }
+
+    @Test
+    public void olderServerHasNoBooksListing() throws Exception {
+        // Unknown path: the test server answers 404, an older server's answer to the listing.
+        assertEquals(404, assertThrows(FlooxApi.HttpStatus.class,
+                () -> new FlooxApi.Http().books(base + "/x", "good")).status);
     }
 
     @Test

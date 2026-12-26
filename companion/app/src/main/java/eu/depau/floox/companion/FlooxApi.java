@@ -28,6 +28,19 @@ public interface FlooxApi {
      */
     JSONObject notes(String base, String companionToken, JSONObject body) throws Exception;
 
+    /**
+     * POST /api/v1/boox/device/books with the companion token: the account's books
+     * whose file is not on Floox, as {"books": [{"id", "path", "size"}]}. Throws
+     * {@link HttpStatus} on any other status: a 404 means an older server without the feature.
+     */
+    JSONObject books(String base, String companionToken) throws Exception;
+
+    /**
+     * PUT /api/v1/boox/device/books/&lt;id&gt; with exactly {@code size} bytes of the file, streamed.
+     * Any non-2xx status throws {@link HttpStatus}: 404 gone, 409/422 not this book's file, 413 too large.
+     */
+    void putBook(String base, String companionToken, String id, InputStream in, long size) throws Exception;
+
     final class HttpStatus extends IOException {
         public final int status;
         /** On a 409 from enroll: the server can take the tablet's notes into the account. */
@@ -44,6 +57,7 @@ public interface FlooxApi {
 
     final class Http implements FlooxApi {
         private static final int LIMIT = 262144;
+        private static final int BOOKS_LIMIT = 8 << 20;
 
         @Override
         public JSONObject enroll(String base, JSONObject body) throws Exception {
@@ -55,6 +69,40 @@ public interface FlooxApi {
             return post(base + "/api/v1/boox/device/notes", companionToken, body);
         }
 
+        @Override
+        public JSONObject books(String base, String companionToken) throws Exception {
+            HttpURLConnection c = open(base + "/api/v1/boox/device/books", "POST", companionToken);
+            try {
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "application/json");
+                try (OutputStream out = c.getOutputStream()) { out.write(new JSONObject().toString().getBytes(StandardCharsets.UTF_8)); }
+                int status = c.getResponseCode();
+                if (status < 200 || status >= 300) throw new HttpStatus(status);
+                try (InputStream in = c.getInputStream()) { return new JSONObject(readLimited(in, BOOKS_LIMIT)); }
+            } finally { c.disconnect(); }
+        }
+
+        @Override
+        public void putBook(String base, String companionToken, String id, InputStream in, long size) throws Exception {
+            HttpURLConnection c = open(base + "/api/v1/boox/device/books/" + id, "PUT", companionToken);
+            try {
+                c.setDoOutput(true);
+                c.setFixedLengthStreamingMode(size);
+                c.setReadTimeout(300000); // a big book over slow Wi-Fi takes a while
+                try (OutputStream out = c.getOutputStream()) {
+                    byte[] b = new byte[8192];
+                    for (long left = size; left > 0; ) {
+                        int n = in.read(b, 0, (int) Math.min(b.length, left));
+                        if (n < 0) throw new IOException("the book file ended before its size");
+                        out.write(b, 0, n);
+                        left -= n;
+                    }
+                }
+                int status = c.getResponseCode();
+                if (status < 200 || status >= 300) throw new HttpStatus(status);
+            } finally { c.disconnect(); }
+        }
+
         private static JSONObject post(String url, String token, JSONObject body) throws Exception {
             HttpURLConnection c = open(url, "POST", token);
             try {
@@ -63,7 +111,7 @@ public interface FlooxApi {
                 try (OutputStream out = c.getOutputStream()) { out.write(body.toString().getBytes(StandardCharsets.UTF_8)); }
                 int status = c.getResponseCode();
                 if (status < 200 || status >= 300) throw new HttpStatus(status, status == 409 && canMoveNotes(c));
-                try (InputStream in = c.getInputStream()) { return new JSONObject(readLimited(in)); }
+                try (InputStream in = c.getInputStream()) { return new JSONObject(readLimited(in, LIMIT)); }
             } finally { c.disconnect(); }
         }
 
@@ -74,7 +122,7 @@ public interface FlooxApi {
         }
 
         private static boolean canMoveNotes(HttpURLConnection c) {
-            try (InputStream in = c.getErrorStream()) { return in != null && new JSONObject(readLimited(in)).optBoolean("canMoveNotes"); }
+            try (InputStream in = c.getErrorStream()) { return in != null && new JSONObject(readLimited(in, LIMIT)).optBoolean("canMoveNotes"); }
             catch (IOException | JSONException e) { return false; }
         }
 
@@ -89,12 +137,12 @@ public interface FlooxApi {
             return c;
         }
 
-        private static String readLimited(InputStream in) throws IOException {
+        private static String readLimited(InputStream in, int limit) throws IOException {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] b = new byte[4096];
             int n;
             while ((n = in.read(b)) != -1) {
-                if (out.size() + n > LIMIT) throw new IOException("server reply too large");
+                if (out.size() + n > limit) throw new IOException("server reply too large");
                 out.write(b, 0, n);
             }
             return out.toString(StandardCharsets.UTF_8.name());

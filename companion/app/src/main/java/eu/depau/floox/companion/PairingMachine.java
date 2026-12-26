@@ -5,7 +5,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -17,6 +19,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -145,6 +148,8 @@ public final class PairingMachine {
         public boolean notesUploaded, notesUploading;
         /** Moved notebooks that won't upload because their sync is off. */
         public int unsyncedNotebooks;
+        /** Books the Floox account lacks whose file is on this tablet and passes the size rule. */
+        public int missingBooks;
         /** Unpaired with moved notes still to give back, see {@link NotesNotReturned}. */
         public boolean notesToReturn;
     }
@@ -199,6 +204,8 @@ public final class PairingMachine {
         if (st.paired && !st.removed && !st.serverUnreachable) {
             try { notesStatus(st, s, profile); }
             catch (Exception e) { listener.warning("Could not check the notes: " + e.getMessage(), e); }
+            try { st.missingBooks = missingBooks(st.server, profile.getString("companionToken")).size(); }
+            catch (Exception e) { listener.warning("Could not check the books: " + e.getMessage(), e); }
         }
         return st;
     }
@@ -371,6 +378,60 @@ public final class PairingMachine {
         s.put("move", move).put("op", new JSONObject().put("kind", PAIR).put("step", PairStep.RELEASE_NOTES.ordinal()).put("move", true).put("paired", true));
         store.write(STATE, s);
         runPair(s);
+    }
+
+    /** Called before each file: {@code done} of {@code total} are through; false stops. */
+    public interface BookProgress {
+        boolean next(int done, int total);
+    }
+
+    /**
+     * Uploads the files Floox lacks and this tablet has, and returns how many the server refused or
+     * changed meanwhile. Nothing is stored about it: the next run lists what is still missing.
+     */
+    public int uploadBooks(BookProgress progress) throws Exception {
+        JSONObject s = store.read(STATE);
+        if (s == null || s.has("op") || !s.has("profile")) throw new IOException("Pair this tablet first.");
+        JSONObject profile = s.getJSONObject("profile");
+        String server = profile.getString("serverURL"), token = profile.getString("companionToken");
+        List<NativeBridge.Book> books = missingBooks(server, token);
+        int skipped = 0;
+        for (int i = 0; i < books.size() && progress.next(i, books.size()); i++)
+            if (!storeBook(server, token, books.get(i))) skipped++;
+        return skipped;
+    }
+
+    /** False when this isn't the book's file any more, or the book is gone. */
+    private boolean storeBook(String server, String token, NativeBridge.Book b) throws Exception {
+        if (!onTablet(b)) return false;
+        try (InputStream in = nativeIO.openBook(b.path)) {
+            api.putBook(server, token, b.id, in, b.size);
+            return true;
+        } catch (FlooxApi.HttpStatus e) {
+            if (e.status == 404 || e.status == 409 || e.status == 413 || e.status == 422) return false;
+            throw e;
+        }
+    }
+
+    /** The books whose file Floox lacks and this tablet has; the account's other tablets can have more. */
+    private List<NativeBridge.Book> missingBooks(String server, String token) throws Exception {
+        JSONArray books = api.books(server, token).getJSONArray("books");
+        List<NativeBridge.Book> out = new ArrayList<>();
+        for (int i = 0; i < books.length(); i++) {
+            JSONObject b = books.getJSONObject(i);
+            NativeBridge.Book book = new NativeBridge.Book(b.getString("id"), b.getString("path"), b.getLong("size"));
+            if (onTablet(book)) out.add(book);
+        }
+        return out;
+    }
+
+    /** Only the exact path, canonically under /storage/, whose file is there in the listed size. */
+    private boolean onTablet(NativeBridge.Book b) throws IOException {
+        if (!b.path.equals(new File(b.path).getCanonicalPath())) return false;
+        if (!b.path.startsWith("/storage/")) return false;
+        long length = nativeIO.bookSize(b.path);
+        // A PDF only grows at its end; any other file must be exactly the listed size.
+        return length >= 0 && (b.path.toLowerCase(Locale.ROOT).endsWith(".pdf") ? length >= b.size : length == b.size);
     }
 
     /** Asks BOOX again to upload the moved notes, unless the server has them all. */
