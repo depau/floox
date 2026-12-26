@@ -45,6 +45,8 @@ final class CompanionScreen extends LinearLayout {
         boolean notesMoved, notesUploaded, notesToReturn;
         /** Books the server lacks whose file is on this tablet. */
         int missingBooks;
+        /** BOOX stops this app some minutes after the user leaves it, see {@link FreezeCheck#stopped}. */
+        boolean stoppedInBackground;
         /** A book upload is under way: {uploadDone} of {uploadTotal} so far. */
         boolean uploadingBooks;
         int uploadDone, uploadTotal;
@@ -245,6 +247,10 @@ final class CompanionScreen extends LinearLayout {
                         : "The files of " + data.missingBooks + " books are not on your Floox server, so you can’t download them or read them on another tablet. Don’t delete them here until they are uploaded.")));
                 gap(content, 24);
                 content.addView(button("Upload books", false, 0, actions::uploadBooks));
+            }
+            if (!data.uploadingBooks && data.stoppedInBackground) {
+                gap(content, 32);
+                content.addView(notice("Let this app run in the background", getResources().getString(R.string.background_steps)));
             }
             if (data.hiddenNotebooks > 0) {
                 gap(content, 32);

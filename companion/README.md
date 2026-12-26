@@ -91,6 +91,9 @@ whenever the app is opened. It makes no request when BOOX's reading log has no n
   translation, handwriting and speech to Chinese services. The app reads the log through BOOX's content
   provider and sends the opened, page, annotation, closed and finished rows. The server stores each once.
 
+BOOX stops an app five minutes after the user leaves it, which also cancels its jobs. The status page
+asks to set "Stay active in the background" to Unlimited while that limit is on. Apps can't change it.
+
 Both need BOOX's log: Library → ⋮ → Library Settings → Enable Reading Statistics, on by default.
 
 ## Unpairing

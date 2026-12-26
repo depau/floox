@@ -283,6 +283,7 @@ public final class MainActivity extends Activity {
         data.storageAccess = Environment.isExternalStorageManager();
         worker.execute(() -> {
             Boolean frozen = FreezeCheck.frozen(getPackageName());
+            boolean stopped = Boolean.TRUE.equals(FreezeCheck.stopped(getPackageName()));
             PairingMachine.Status status = null;
             Exception failure = null;
             try { status = machine.status(); }
@@ -308,6 +309,7 @@ public final class MainActivity extends Activity {
                 data.paired = result.paired && pending == null;
                 data.hiddenNotebooks = result.hiddenNotebooks;
                 data.missingBooks = result.missingBooks;
+                data.stoppedInBackground = stopped;
                 data.movedNotebooks = result.movedNotebooks;
                 data.uploadedNotebooks = result.uploadedNotebooks;
                 data.unsyncedNotebooks = result.unsyncedNotebooks;
@@ -515,6 +517,7 @@ public final class MainActivity extends Activity {
         data.hiddenNotebooks = intent.getIntExtra("previewHidden", 0);
         data.unsyncedNotebooks = intent.getIntExtra("previewUnsynced", 0);
         data.missingBooks = intent.getIntExtra("previewMissing", 0);
+        data.stoppedInBackground = intent.getBooleanExtra("previewStopped", false);
         data.uploadingBooks = intent.hasExtra("previewUploadingBooks");
         data.uploadDone = intent.getIntExtra("previewUploadingBooks", 0);
         data.uploadTotal = data.missingBooks;

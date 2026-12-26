@@ -718,6 +718,10 @@ in Alexandria) has never run against a real first tablet, so it needs a device q
   and `extraAttributes`. "Sync all" sends nothing either. Floox can't tell from what it receives.
 - **The companion asks BOOX for a full sync of such books**, in the background every 15 minutes and on
   opening. It uses the reader's exported sync service, so no root and no record written by Floox.
+- **Running in the background needs one BOOX setting.** BOOX force-stops an app five minutes after the user
+  leaves it, which cancels its jobs. The user sets Optimize → Others → "Stay active in the background" to
+  Unlimited, and the companion shows how while the limit is on. Setting it over USB when pairing was
+  tried: the service accepts the call and keeps the old value.
 - **Only this tablet's reading log proves that it read a book last.** A library pull copies another
   tablet's `lastAccess` but keeps the local `progress`, so comparing times alone would push an old
   position over a newer one.

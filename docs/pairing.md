@@ -24,6 +24,10 @@ whenever you open it:
 The statistics include what was read on the tablet before pairing. If the tablet later moves to
 another Floox user, that user only gets what is read from then on.
 
+BOOX stops an app a few minutes after you leave it, so the app asks you to change one setting. On the
+Home screen, open the Apps tab, hold Floox Companion, tap Optimize, and under Others set **Stay active
+in the background** to Unlimited. Without it, both only happen when you open the app.
+
 After updating the app from a version without this, open it once.
 
 ## Floox Companion says it's frozen

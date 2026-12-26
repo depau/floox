@@ -3,4 +3,5 @@
     <string name="app_name">Floox Companion</string>
     <string name="warning_cleartext">This address uses HTTP. Others on the network may be able to read your account details and synced data. Use HTTPS if you can.</string>
     <string name="freeze_steps">1. On the Home screen, open the Apps tab.\n2. Tap the snowflake at the top right.\n3. Take Floox Companion off the freeze list.\n4. Come back here and check again.</string>
+    <string name="background_steps">BOOX stops it a few minutes after you leave it. Your place in books and your reading statistics may then sync only when you open it.\n1. On the Home screen, open the Apps tab.\n2. Hold Floox Companion and tap Optimize.\n3. Under Others, set Stay active in the background to Unlimited.</string>
 </resources>

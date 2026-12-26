@@ -11,9 +11,13 @@ Highlights and bookmarks follow too. Library on the web shows the latest progres
 ## The progress is behind
 
 BOOX sends your place when you close a book with Back. If the tablet went to sleep first, it can miss
-the pages you read before. Floox Companion checks every 15 minutes and sends what is missing.
+the pages you read before. To send them, open Floox Companion on the tablet you read on.
 
-To send it right away, open Floox Companion on the tablet you read on.
+Floox Companion can also do that by itself every 15 minutes, if BOOX lets it run:
+
+1. On the tablet's Home screen, open the Apps tab.
+2. Hold Floox Companion and tap Optimize.
+3. Under Others, set Stay active in the background to Unlimited.
 
 ## Statistics are empty
 
