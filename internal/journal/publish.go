@@ -105,6 +105,23 @@ func (j *Journal) Publish(ctx context.Context, userID, docID string, body map[st
 	return rev, j.putSyncMessage(ctx, userID, uid, scope)
 }
 
+// Commit makes the user's tablets look again at a document's files on the
+// server, without touching its record.
+func (j *Journal) Commit(ctx context.Context, userID, scope, uniqueID string) error {
+	uid, err := j.uidForUser(ctx, userID)
+	if err == nil {
+		commitType := 1
+		if scope == "READER_LIBRARY" {
+			commitType = 4
+		}
+		err = j.putCommit(ctx, userID, uid, scope, commitType, uniqueID)
+	}
+	if err != nil {
+		return err
+	}
+	return j.putSyncMessage(ctx, userID, uid, scope)
+}
+
 // putCommit writes a new commit point for a document.
 func (j *Journal) putCommit(ctx context.Context, userID, uid, scope string, commitType int, parent string) error {
 	id, now := strings.ReplaceAll(uuid.NewString(), "-", ""), time.Now().UnixMilli()

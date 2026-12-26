@@ -25,6 +25,17 @@
 
 {{define "people"}}<label class="sr-only" for="send-to">Person</label><select class="select" id="send-to" name="to" required><option value="">Choose a person</option>{{range .}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}
 
+{{define "download-annotations"}}<a class="button button-secondary" href="{{.}}/annotations.md" download>{{template "icon" "download"}}Download annotations</a>{{end}}
+
+{{define "shelf-dialog"}}{{$d := .}}<dialog class="dialog" id="shelf-dialog" aria-labelledby="shelf-dialog-title"><h2 id="shelf-dialog-title">Move to shelf</h2>
+<div class="choices"><label class="check"><input type="radio" name="shelf" value=""{{if not (or .Any .Current)}} checked{{end}}>No shelf</label>{{range .Shelves}}<label class="check"><input type="radio" name="shelf" value="{{.ID}}"{{if and $d.Current (eq $d.Current .ID)}} checked{{end}}>{{.Name}}</label>{{end}}<label class="check"><input type="radio" name="shelf" value="new">New shelf…</label><input class="input" name="shelf-name" maxlength="100" placeholder="Shelf name" aria-label="Shelf name" autocomplete="off"></div>
+<div class="panel-actions"><button class="button button-secondary" type="submit" name="action" value="move">Move</button><button class="button button-link" type="button" data-close>Cancel</button></div></dialog>{{end}}
+
+{{define "send-dialog"}}<dialog class="dialog" id="send-dialog" aria-labelledby="send-dialog-title"><h2 id="send-dialog-title">Send to…</h2>
+<div class="choices">{{$d := .}}{{range .People}}<label class="check"><input type="radio" name="to" value="{{.ID}}"{{if eq (len $d.People) 1}} checked{{else if $d.Required}} required{{end}}>{{.Name}}</label>{{end}}</div>
+<p class="hint">{{.Note}}</p>
+<div class="panel-actions"><button class="button button-secondary" type="submit" name="action" value="send">Send</button><button class="button button-link" type="button" data-close>Cancel</button></div></dialog>{{end}}
+
 {{define "pager"}}<nav class="pager" aria-label="Pages">{{$p := .}}{{with .PrevURL}}<a class="button button-secondary" rel="prev" href="{{.}}">{{template "icon" "left"}}Previous</a>{{else}}<span class="button button-secondary" aria-disabled="true">{{template "icon" "left"}}Previous</span>{{end}}
 <ol class="pager-pages">{{range .Links}}<li>{{if not .Number}}<span aria-hidden="true">…</span>{{else if .Current}}<a class="button" href="{{.URL}}" aria-current="page" aria-label="Page {{.Number}}">{{.Number}}</a>{{else}}<a class="button button-secondary" href="{{.URL}}" aria-label="Page {{.Number}}">{{.Number}}</a>{{end}}</li>{{end}}</ol>
 {{with .NextURL}}<a class="button button-secondary" rel="next" href="{{.}}">Next{{template "icon" "right"}}</a>{{else}}<span class="button button-secondary" aria-disabled="true">Next{{template "icon" "right"}}</span>{{end}}

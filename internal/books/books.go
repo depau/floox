@@ -42,6 +42,7 @@ var (
 	ErrInvalid     = errors.New("Choose a supported book up to 128 MiB with a plain filename.")
 	ErrConflict    = errors.New("This book is already in the library.")
 	ErrUnavailable = errors.New("Book sync is not configured.")
+	ErrShelfName   = errors.New("Choose a shelf, or give the new one a name.")
 )
 
 type NewBook struct {
@@ -65,6 +66,7 @@ func New(db *bun.DB, j *journal.Journal, devices *device.Service) *Service {
 	s := &Service{db: db, journal: j, device: devices}
 	if devices != nil {
 		devices.OnUpload(s.uploaded)
+		devices.Books = s.deviceBooks
 	}
 	return s
 }
@@ -286,7 +288,7 @@ func bookBody(id, key string, b NewBook) map[string]any {
 	if kind == "" {
 		kind = format(b.Filename)
 	}
-	nativePath := "/storage/emulated/0/.ksync/" + key
+	nativePath := ksyncDir + key
 	body := map[string]any{"uniqueId": id, "modeType": 4, "name": b.Filename, "title": title, "type": kind,
 		"size": b.Size, "fileOriginSize": b.Size, "hashTag": b.Fingerprint, "status": 0, "fetchSource": 0,
 		"fileSyncStatus": 1, "userDataSyncStatus": 1, "nativeAbsolutePath": nativePath, "idString": nativePath,

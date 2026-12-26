@@ -33,6 +33,8 @@ type Service struct {
 	SignedIn func(ctx context.Context, userID string)
 	// Backups lists the user's note backups for the Devices page; nil hides them.
 	Backups func(ctx context.Context, userID string, loc *time.Location) ([]Backup, error)
+	// Books answers the companion's /device/books requests, already authenticated.
+	Books func(w http.ResponseWriter, r *http.Request, userID string)
 	// AttachmentGC sweeps the replicator's per-user attachment blobs
 	// ("replicator/<user>/<digest>"); nil when no replicator runs, so the
 	// sweep skips that prefix.
@@ -191,6 +193,8 @@ func (s *Service) companion(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"deviceId": d.ID, "source": "boox_native_couchbase", "summary": "Native transport is configured.", "application": "verified"})
 	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/boox/device/notes":
 		s.notes(w, r, d.UserID, uid)
+	case s.Books != nil && (r.URL.Path == "/api/v1/boox/device/books" || strings.HasPrefix(r.URL.Path, "/api/v1/boox/device/books/")):
+		s.Books(w, r, d.UserID)
 	default:
 		reply(w, 501, map[string]any{"code": -1, "result_code": -1, "error": "unsupported companion operation"})
 	}

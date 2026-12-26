@@ -307,7 +307,7 @@ func TestSendStoredBook(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := h.get("alice", "/library/"+id)
-	if !strings.Contains(page, "Send to…") || !strings.Contains(page, `<option value="bob">Reader bob</option>`) || strings.Contains(page, `<option value="alice">`) || strings.Contains(page, "@floox.test</option>") {
+	if !strings.Contains(page, "Send to…") || !strings.Contains(page, `name="to" value="bob" required>Reader bob</label>`) || strings.Contains(page, `name="to" value="alice"`) || strings.Contains(page, "@floox.test</label>") {
 		t.Fatal("wrong list of people on the book page")
 	}
 

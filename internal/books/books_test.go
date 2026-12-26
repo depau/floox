@@ -293,7 +293,7 @@ func TestUploadPublishesDownloadsAndIsolates(t *testing.T) {
 	if got := h.get(0, "/library/"+id+"/download"); got.Code != 200 || !bytes.Equal(got.Body.Bytes(), raw) || !strings.Contains(got.Header().Get("Content-Disposition"), "Walden.epub") {
 		t.Fatalf("download = %d", got.Code)
 	}
-	if page := h.get(0, "/library/"+id); page.Code != 200 || !strings.Contains(page.Body.String(), "Download EPUB") {
+	if page := h.get(0, "/library/"+id); page.Code != 200 || !strings.Contains(page.Body.String(), "/library/"+id+"/download") {
 		t.Fatalf("book page = %d", page.Code)
 	}
 	// Bob sees none of it.

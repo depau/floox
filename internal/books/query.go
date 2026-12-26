@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/depau/floox/internal/device"
 	"github.com/depau/floox/internal/web"
@@ -36,6 +38,14 @@ func (b Book) SizeLabel() string {
 	return fmt.Sprintf("%d KB", (b.Size+1023)/1024)
 }
 func (b Book) Downloadable() bool { return b.key != "" }
+
+// Extension is what a file picker accepts for the book, "" for anything.
+func (b Book) Extension() string {
+	if b.Format == "" {
+		return ""
+	}
+	return "." + strings.ToLower(b.Format)
+}
 
 func fromBody(docID string, raw []byte) (Book, error) {
 	m, err := decode(raw)
@@ -206,6 +216,11 @@ type Filter struct {
 	Page                       int
 }
 
+// Fields are the filter as the hidden inputs the Library's forms carry.
+func (f Filter) Fields() map[string]string {
+	return map[string]string{"status": f.Status, "shelf-filter": f.Shelf, "q": f.Query, "sort": f.Sort, "page": strconv.Itoa(f.Page)}
+}
+
 func (f Filter) Link(key, value string) string {
 	q := url.Values{}
 	for k, v := range map[string]string{"status": f.Status, "shelf": f.Shelf, "q": f.Query, "sort": f.Sort} {
@@ -230,6 +245,7 @@ type Listing struct {
 	Shelves []Shelf
 	Counts  map[string]int // by status, "" for all, within the shelf and search
 	Total   int
+	NoFile  int // of Total, those whose file isn't here
 	Filter  Filter
 	Pager   web.Pager
 }
@@ -238,15 +254,14 @@ var sorts = map[string]string{"name": "LOWER(title)", "author": "LOWER(%s)", "ad
 
 const pageSize = 24
 
-// List answers one page of the Library, filtered, searched and sorted in SQL.
-func (s *Service) List(ctx context.Context, userID string, f Filter) (Listing, error) {
-	if f.Page < 1 || f.Page > 1000000 {
-		f.Page = 1
-	}
-	if _, ok := sorts[f.Sort]; !ok {
-		f.Sort = "read"
-	}
-	out := Listing{Filter: f, Counts: map[string]int{}}
+var statusCodes = map[string]string{"unread": "0", "reading": "1", "finished": "2"}
+
+func (s *Service) status() string {
+	return "COALESCE(NULLIF(" + s.field("docs", "readingStatus") + ",''),'0')"
+}
+
+// where selects the books on a shelf that match the search, whatever their status.
+func (s *Service) where(userID string, f Filter) (string, []any) {
 	where, args := "user_id = ? AND "+s.live("docs", "4"), []any{userID}
 	if f.Query != "" {
 		q := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(f.Query)) + "%"
@@ -262,7 +277,34 @@ func (s *Service) List(ctx context.Context, userID string, f Filter) (Listing, e
 			args = append(args, f.Shelf)
 		}
 	}
-	status := "COALESCE(NULLIF(" + s.field("docs", "readingStatus") + ",''),'0')"
+	return where, args
+}
+
+// Matching lists every book the filter shows, over all pages.
+func (s *Service) Matching(ctx context.Context, userID string, f Filter) ([]Book, error) {
+	where, args := s.where(userID, f)
+	if code, ok := statusCodes[f.Status]; ok {
+		where += " AND " + s.status() + " = ?"
+		args = append(args, code)
+	}
+	list, err := s.books(ctx, "SELECT doc_id, body FROM docs WHERE "+where+" ORDER BY LOWER(title), doc_id", args...)
+	if err != nil {
+		return nil, err
+	}
+	return list, s.locate(ctx, userID, list)
+}
+
+// List answers one page of the Library, filtered, searched and sorted in SQL.
+func (s *Service) List(ctx context.Context, userID string, f Filter) (Listing, error) {
+	if f.Page < 1 || f.Page > 1000000 {
+		f.Page = 1
+	}
+	if _, ok := sorts[f.Sort]; !ok {
+		f.Sort = "read"
+	}
+	out := Listing{Filter: f, Counts: map[string]int{}}
+	where, args := s.where(userID, f)
+	status := s.status()
 	rows, err := s.db.QueryContext(ctx, "SELECT "+status+", count(*) FROM docs WHERE "+where+" GROUP BY "+status, args...)
 	if err != nil {
 		return out, err
@@ -284,7 +326,7 @@ func (s *Service) List(ctx context.Context, userID string, f Filter) (Listing, e
 	if err != nil {
 		return out, err
 	}
-	if code, ok := map[string]string{"unread": "0", "reading": "1", "finished": "2"}[f.Status]; ok {
+	if code, ok := statusCodes[f.Status]; ok {
 		where += " AND " + status + " = ?"
 		args = append(args, code)
 		out.Total = out.Counts[f.Status]
@@ -306,6 +348,32 @@ func (s *Service) List(ctx context.Context, userID string, f Filter) (Listing, e
 		order = fmt.Sprintf(order, s.integer("size"))
 	}
 	if out.Books, err = s.books(ctx, "SELECT doc_id, body FROM docs WHERE "+where+" ORDER BY "+order+", LOWER(title), doc_id LIMIT ? OFFSET ?", append(args, pageSize, (f.Page-1)*pageSize)...); err != nil {
+		return out, err
+	}
+	find, err := s.finder(ctx, userID)
+	if err != nil {
+		return out, err
+	}
+	for i, b := range out.Books {
+		out.Books[i].key = find(b.ID, text(b.body, "nativeAbsolutePath"))
+	}
+	if rows, err = s.db.QueryContext(ctx, "SELECT "+s.field("docs", "uniqueId")+", path FROM docs WHERE "+where, args...); err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		var id, file string
+		if err = rows.Scan(&id, &file); err != nil {
+			break
+		}
+		if find(id, file) == "" {
+			out.NoFile++
+		}
+	}
+	if err == nil {
+		err = rows.Err()
+	}
+	rows.Close()
+	if err != nil {
 		return out, err
 	}
 	for i := range out.Books {
@@ -373,22 +441,11 @@ func (s *Service) assets(ctx context.Context, userID string, b *Book) error {
 	if err = s.cover(ctx, userID, b); err != nil {
 		return err
 	}
-	prefix, err := s.prefix(ctx, userID, b, "book")
-	if err != nil {
-		return err
+	one := []Book{*b}
+	if err = s.locate(ctx, userID, one); err == nil {
+		b.key = one[0].key
 	}
-	if key := strings.TrimPrefix(text(b.body, "nativeAbsolutePath"), "/storage/emulated/0/.ksync/"); strings.HasPrefix(key, prefix) {
-		b.key = key
-	} else if s.device != nil {
-		objects, err := s.device.List(ctx, userID, prefix)
-		if err != nil {
-			return err
-		}
-		if len(objects) > 0 {
-			b.key = objects[0].Key
-		}
-	}
-	return nil
+	return err
 }
 
 func (s *Service) validShelf(ctx context.Context, userID, id string) error {
@@ -449,6 +506,64 @@ func (s *Service) move(ctx context.Context, userID, id, shelf string) error {
 	_, err = s.journal.Publish(ctx, userID, uid+"#"+member, map[string]any{"uniqueId": member, "modeType": 5,
 		"documentUniqueId": id, "libraryUniqueId": shelf, "status": 0, "createdAt": now}, "READER_LIBRARY")
 	return err
+}
+
+// NewShelf returns the ID of the shelf with that name, which it creates unless
+// there is one.
+func (s *Service) NewShelf(ctx context.Context, userID, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > 100 || strings.ContainsFunc(name, unicode.IsControl) {
+		return "", ErrShelfName
+	}
+	if s.journal == nil {
+		return "", ErrUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	shelves, err := s.Shelves(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	for _, sh := range shelves {
+		if strings.EqualFold(sh.Name, name) {
+			return sh.ID, nil
+		}
+	}
+	uid, err := device.EnsureUID(ctx, s.db, userID)
+	if err != nil {
+		return "", err
+	}
+	id := newID()
+	_, err = s.journal.Publish(ctx, userID, uid+"#"+id, map[string]any{"uniqueId": id, "modeType": 3, "name": name,
+		"status": 0, "syncStatus": 1, "fetchSource": 0, "createdAt": time.Now().UnixMilli()}, "READER_LIBRARY")
+	return id, err
+}
+
+// Restore puts back the books, and their places on shelves, that were removed
+// between two times (Unix milliseconds), and returns how many books.
+func (s *Service) Restore(ctx context.Context, userID string, from, to int64) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.journal == nil {
+		return 0, ErrUnavailable
+	}
+	n := 0
+	for _, mode := range []string{"4", "5"} {
+		ids, err := s.docIDs(ctx, "SELECT doc_id FROM docs WHERE user_id = ? AND deleted = FALSE AND db_id LIKE '%-READER_LIBRARY' AND status = '1' AND "+
+			s.field("docs", "commitType")+" = '' AND "+s.field("docs", "modeType")+" = ? AND updated_at BETWEEN ? AND ? ORDER BY doc_id", userID, mode, from, to)
+		if err != nil {
+			return n, err
+		}
+		for _, id := range ids {
+			if _, err = s.journal.Publish(ctx, userID, id, map[string]any{"status": 0}, "READER_LIBRARY"); err != nil {
+				return n, err
+			}
+			if mode == "4" {
+				n++
+			}
+		}
+	}
+	return n, nil
 }
 
 // Remove takes the book out of the library as the tablet's Library does: the

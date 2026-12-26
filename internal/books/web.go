@@ -34,17 +34,21 @@ var ReadingSummary func(ctx context.Context, userID, bookID string, loc *time.Lo
 // Register installs the Library as the landing page.
 func Register(srv *web.Server, j *journal.Journal, devices *device.Service) *Service {
 	s := New(srv.DB, j, devices)
-	upload := srv.Require(http.HandlerFunc(s.upload))
+	limited := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			r.Body = http.MaxBytesReader(w, r.Body, maxBook+1<<20)
+			next.ServeHTTP(w, r)
+		})
+	}
 	srv.Register(web.RailItem{Key: "library", Label: "Library", URL: "/library"},
 		web.Route{Pattern: "GET /library", Handler: srv.Require(http.HandlerFunc(s.library))},
-		web.Route{Pattern: "POST /library", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			r.Body = http.MaxBytesReader(w, r.Body, maxBook+1<<20)
-			upload.ServeHTTP(w, r)
-		})},
+		web.Route{Pattern: "POST /library", Handler: limited(srv.Require(http.HandlerFunc(s.upload)))},
+		web.Route{Pattern: "POST /library/selected", Handler: srv.Require(http.HandlerFunc(s.selected))},
+		web.Route{Pattern: "POST /library/{id}/file", Handler: limited(srv.Require(http.HandlerFunc(s.addFile)))},
 		web.Route{Pattern: "GET /library/{id}", Handler: srv.Require(http.HandlerFunc(s.book))},
 		web.Route{Pattern: "POST /library/{id}", Handler: srv.Require(http.HandlerFunc(s.change))},
 		web.Route{Pattern: "GET /library/{id}/download", Handler: srv.Require(http.HandlerFunc(s.download))},
-		web.Route{Pattern: "GET /library/{id}/annotations.md", Handler: srv.Require(http.HandlerFunc(s.annotations))},
+		web.Route{Pattern: "GET /library/{id}/annotations.md", Handler: srv.Require(http.HandlerFunc(s.downloadAnnotations))},
 		web.Route{Pattern: "GET /library/{id}/cover", Handler: srv.Require(http.HandlerFunc(s.coverImage))})
 	s.server = srv
 	return s
@@ -53,10 +57,31 @@ func Register(srv *web.Server, j *journal.Journal, devices *device.Service) *Ser
 type libraryView struct {
 	Listing
 	Statistics, Notice string
+	UndoFrom, UndoTo   string // of a removal just done
 	ManyShelves        bool
+	People             []web.Person
 }
 
-var notices = map[string]string{"invalid": ErrInvalid.Error(), "conflict": ErrConflict.Error(), "unavailable": ErrUnavailable.Error(), "removed": "Removed from your library."}
+// shelfDialog and sendDialog are the "Move to shelf" and "Send to…" dialogs.
+type shelfDialog struct {
+	Shelves []Shelf
+	Current string
+	Any     bool // the books can be on different shelves: none is preselected
+}
+type sendDialog struct {
+	People   []web.Person
+	Note     string
+	Required bool // not in the Library, whose other buttons submit the same form
+}
+
+func (v libraryView) ShelfDialog() shelfDialog { return shelfDialog{v.Shelves, "", true} }
+func (v bookView) ShelfDialog() shelfDialog    { return shelfDialog{v.Shelves, v.Shelf, false} }
+func (v libraryView) SendDialog() sendDialog {
+	return sendDialog{v.People, "They get their own copies. You can't take them back.", false}
+}
+func (v bookView) SendDialog() sendDialog {
+	return sendDialog{v.People, "They get their own copy. You can't take it back.", true}
+}
 
 func (s *Service) library(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -70,7 +95,15 @@ func (s *Service) library(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not load the library.", 500)
 		return
 	}
-	p := s.server.Page(r, "Library", "library", libraryView{Listing: l, Statistics: StatisticsURL, Notice: notices[q.Get("notice")], ManyShelves: len(l.Shelves) > 8})
+	v := libraryView{Listing: l, Statistics: StatisticsURL, Notice: libraryNotice(q), ManyShelves: len(l.Shelves) > 8}
+	if q.Get("notice") == "removed" {
+		v.UndoFrom, v.UndoTo = q.Get("from"), q.Get("to")
+	}
+	if v.People, err = web.People(r.Context(), s.db, web.UserFrom(r.Context()).ID); err != nil {
+		http.Error(w, "Could not load the library.", 500)
+		return
+	}
+	p := s.server.Page(r, "Library", "library", v)
 	p.Crumbs = []web.Crumb{{Label: "Library"}, {Label: "Books"}}
 	web.Render(w, 200, "library", p)
 }
@@ -98,11 +131,45 @@ func (s *Service) upload(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/library?notice="+notice, http.StatusSeeOther)
 }
 
+// addFile stores the file of a book only a tablet had.
+func (s *Service) addFile(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	file, _, err := r.FormFile("book")
+	if err != nil {
+		err = ErrInvalid
+	} else {
+		defer file.Close()
+		var raw []byte
+		if raw, err = io.ReadAll(file); err == nil {
+			var added string
+			if added, err = s.AddFile(r.Context(), web.UserFrom(r.Context()).ID, id, raw); added != "" {
+				id = added
+			}
+		}
+	}
+	notice := "fileadded"
+	switch {
+	case errors.Is(err, ErrOtherFile):
+		notice = "otherfile"
+	case errors.Is(err, ErrInvalid):
+		notice = "invalid"
+	case errors.Is(err, ErrConflict):
+		notice = "conflict"
+	case errors.Is(err, ErrUnavailable):
+		notice = "unavailable"
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, "/library/"+url.PathEscape(id)+"?notice="+notice, http.StatusSeeOther)
+}
+
 type mark struct{ Quote, Note, Title, Meta string }
 type bookView struct {
 	Book
 	Shelves                       []Shelf
 	ShelfName, Reading, Notice    string
+	FileProblem                   string
 	Highlights, Bookmarks         []mark
 	HighlightCount, BookmarkCount int
 	HighlightPager, BookmarkPager web.Pager
@@ -120,7 +187,12 @@ func (s *Service) book(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	notice := r.URL.Query().Get("notice")
-	v := bookView{Book: b, Notice: cmp.Or(sendNotices[notice], map[string]string{"moved": "Moved.", "unavailable": ErrUnavailable.Error()}[notice])}
+	v := bookView{Book: b, Notice: cmp.Or(sendNotices[notice], map[string]string{"moved": "Moved.", "fileadded": "File added.",
+		"shelf": ErrShelfName.Error(), "unavailable": ErrUnavailable.Error()}[notice])}
+	if !b.Downloadable() {
+		v.FileProblem = map[string]string{"otherfile": "This isn't the same file as the one on your tablet. Choose " + b.Filename + ".",
+			"invalid": ErrInvalid.Error(), "conflict": ErrConflict.Error()}[notice]
+	}
 	if v.People, err = web.People(ctx, s.db, user); err == nil {
 		v.SentBy, err = web.SentBy(ctx, s.db, user, b.ID)
 	}
@@ -199,38 +271,50 @@ func (s *Service) marks(ctx context.Context, userID, book, mode string, page int
 	return out, total, rows.Err()
 }
 
-// annotations answers the book's highlights, notes and bookmarks as
-// Markdown, in page order.
-func (s *Service) annotations(w http.ResponseWriter, r *http.Request) {
+func annotationsName(b Book) string {
+	return strings.NewReplacer("/", "_", "\\", "_").Replace(b.Title) + ".md"
+}
+
+func (s *Service) downloadAnnotations(w http.ResponseWriter, r *http.Request) {
 	ctx, user := r.Context(), web.UserFrom(r.Context()).ID
 	b, err := s.get(ctx, user, r.PathValue("id"))
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT body FROM docs WHERE user_id = ? AND parent = ? AND "+s.live("docs", "1", "2"), user, b.ID)
+	text, _, err := s.annotations(ctx, user, b, web.Location(r))
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": annotationsName(b)}))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	io.WriteString(w, text)
+}
+
+// annotations writes the book's highlights, notes and bookmarks as Markdown,
+// in page order, and counts them.
+func (s *Service) annotations(ctx context.Context, user string, b Book, loc *time.Location) (string, int, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT body FROM docs WHERE user_id = ? AND parent = ? AND "+s.live("docs", "1", "2"), user, b.ID)
+	if err != nil {
+		return "", 0, err
 	}
 	defer rows.Close()
 	var marks []map[string]any
 	for rows.Next() {
 		var raw string
 		if err = rows.Scan(&raw); err != nil {
-			s.fail(w, r, err)
-			return
+			return "", 0, err
 		}
 		m, err := decode([]byte(raw))
 		if err != nil {
-			s.fail(w, r, err)
-			return
+			return "", 0, err
 		}
 		marks = append(marks, m)
 	}
 	if err = rows.Err(); err != nil {
-		s.fail(w, r, err)
-		return
+		return "", 0, err
 	}
 	at := func(m map[string]any) int64 {
 		if t := number(m, "createdAt"); t > 0 {
@@ -255,7 +339,7 @@ func (s *Service) annotations(w http.ResponseWriter, r *http.Request) {
 			parts = append(parts, "p. "+p)
 		}
 		if t := at(m); t > 0 {
-			parts = append(parts, time.UnixMilli(t).In(web.Location(r)).Format("2 Jan 2006"))
+			parts = append(parts, time.UnixMilli(t).In(loc).Format("2 Jan 2006"))
 		}
 		return strings.Join(parts, " · ")
 	}
@@ -287,10 +371,7 @@ func (s *Service) annotations(w http.ResponseWriter, r *http.Request) {
 	if bookmarks.Len() > 0 {
 		fmt.Fprintf(&out, "## Bookmarks\n\n%s", bookmarks.String())
 	}
-	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": strings.NewReplacer("/", "_", "\\", "_").Replace(b.Title) + ".md"}))
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	io.WriteString(w, out.String())
+	return out.String(), len(marks), nil
 }
 
 func (s *Service) change(w http.ResponseWriter, r *http.Request) {
@@ -299,10 +380,19 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) {
 	target := "/library/" + url.PathEscape(id) + "?notice=moved"
 	switch r.PostForm.Get("action") {
 	case "move":
-		err = s.MoveToShelf(ctx, user, id, r.PostForm.Get("shelf"))
+		var shelf string
+		if shelf, err = s.chosenShelf(ctx, user, r.PostForm); err == nil {
+			err = s.MoveToShelf(ctx, user, id, shelf)
+		} else if errors.Is(err, ErrShelfName) {
+			target, err = "/library/"+url.PathEscape(id)+"?notice=shelf", nil
+		}
 	case "remove":
-		err = s.Remove(ctx, user, id)
-		target = "/library?notice=removed"
+		var b Book
+		if b, err = s.get(ctx, user, id); err == nil {
+			var undo url.Values
+			undo, err = s.removeAll(ctx, user, []Book{b})
+			target = "/library?notice=removed&" + undo.Encode()
+		}
 	case "send":
 		// A slow source can outlast the browser's patience: the book is sent anyway.
 		err = s.Send(context.WithoutCancel(ctx), user, r.PostForm.Get("to"), id)

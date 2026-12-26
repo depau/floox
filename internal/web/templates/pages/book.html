@@ -4,20 +4,28 @@
 <div class="page book-layout">
 <div class="book-cover">{{if $d.CoverURL}}<img class="cover" src="{{$d.CoverURL}}&amp;size=large" alt="Cover: {{$d.Title}}">{{else}}{{template "cover" $d.Cover}}{{end}}</div>
 <div class="stack book-head"><p class="book-title">{{$d.Title}}</p>{{if $d.Author}}<p class="book-author">{{$d.Author}}</p>{{end}}
-<div class="actions">{{if $d.Format}}<span class="tag">{{$d.Format}}</span>{{end}}<span class="tag">{{$d.SizeLabel}}</span>{{if $d.ShelfName}}<span class="tag">Shelf: {{$d.ShelfName}}</span>{{end}}</div>{{with $d.SentBy}}<p class="meta">Sent by {{.}}</p>{{end}}</div>
-<section class="field book-reading"><h2 class="section-label">Reading progress</h2><p class="actions"><span class="stat-value stat-value-lg">{{$d.Percent}}%</span><strong class="tag tag-solid">{{$d.Status}}</strong></p><div class="book-progress"><progress class="progress" value="{{$d.Percent}}" max="100" aria-label="Reading progress">{{$d.Percent}}%</progress><span class="meta">{{$d.Percent}}%</span></div>
-{{if $d.Reading}}<p class="muted">{{$d.Reading}}</p>{{end}}</section>
-<div class="book-actions">
-{{if $d.Downloadable}}<div class="field"><p class="section-label rule-below">File</p><a class="button button-secondary button-full" href="{{$d.URL}}/download">{{template "icon" "download"}}Download {{$d.Format}}</a></div>{{end}}
-<details class="disclosure"><summary class="button button-link">Move to shelf</summary><form class="actions" method="post" action="{{$d.URL}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="move"><label class="sr-only" for="book-shelf">Shelf</label><select class="select" id="book-shelf" name="shelf"><option value="">No shelf</option>{{range $d.Shelves}}<option value="{{.ID}}"{{if eq .ID $d.Shelf}} selected{{end}}>{{.Name}}</option>{{end}}</select><button class="button button-secondary" type="submit">Move</button></form></details>
-{{if and $d.Downloadable $d.People}}<details class="disclosure"><summary class="button button-link">Send to…</summary><form class="actions" method="post" action="{{$d.URL}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="send">{{template "people" $d.People}}<button class="button button-secondary" type="submit" data-confirm="Send a copy of {{$d.Title}} to {to}? You can't take it back.">Send</button></form></details>{{end}}
-<form method="post" action="{{$d.URL}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="remove"><button class="button button-link" type="submit" data-confirm="Remove {{$d.Title}} from your library, here and on your tablets?">Remove from library</button></form>
+<div class="book-reading"><div class="book-progress"><strong class="tag tag-solid">{{$d.Status}}</strong><progress class="progress" value="{{$d.Percent}}" max="100" aria-label="Reading progress">{{$d.Percent}}%</progress><span class="meta">{{$d.Percent}}%</span></div>
+{{if $d.Reading}}<p class="muted">{{$d.Reading}}</p>{{end}}{{with $d.SentBy}}<p class="muted">Sent by {{.}}</p>{{end}}</div></div>
+<div class="book-rows">
+<div class="field-row"><span class="section-label">File</span>
+{{if $d.Downloadable}}<p>{{with $d.Format}}{{.}} · {{end}}{{$d.SizeLabel}}</p>
+<div class="actions">{{if $d.People}}<button class="button button-secondary" type="button" data-dialog="send-dialog">Send to…</button>{{end}}<a class="button" href="{{$d.URL}}/download">{{template "icon" "download"}}Download book</a></div>
+{{else}}<div><p><strong>No source file</strong></p>{{with $d.FileProblem}}<p class="error" role="alert">{{.}}</p>{{else}}<p>The book can't be downloaded or sent until its file is added.</p>{{end}}
+<p class="muted">{{template "icon" "device"}}Or, on the tablet that has it, open Floox Companion and choose <strong>Upload books</strong>.</p></div>
+<form class="actions" method="post" action="{{$d.URL}}/file" enctype="multipart/form-data" data-upload><input type="hidden" name="csrf" value="{{.CSRF}}"><label class="button file-button">{{template "icon" "upload"}}Add file<input type="file" name="book" required{{with $d.Extension}} accept="{{.}}"{{end}}></label><noscript><button class="button button-secondary" type="submit">Send</button></noscript><progress class="progress" max="100" value="0" hidden aria-label="Upload progress"></progress></form>{{end}}</div>
+<div class="field-row"><span class="section-label">Shelf</span><p>{{or $d.ShelfName "No shelf"}}</p><div class="actions"><button class="button button-secondary" type="button" data-dialog="shelf-dialog">Change</button></div></div>
+<form method="post" action="{{$d.URL}}"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="button button-danger" type="submit" name="action" value="remove">Remove from library</button></form>
 </div>
-<section class="stack book-marks"><div class="section-head"><h2>Highlights &amp; bookmarks</h2><p class="meta">{{$d.HighlightCount}} highlight{{if ne $d.HighlightCount 1}}s{{end}} · {{$d.BookmarkCount}} bookmark{{if ne $d.BookmarkCount 1}}s{{end}}</p></div>
-{{if or $d.HighlightCount $d.BookmarkCount}}<p><a class="button button-secondary" href="{{$d.URL}}/annotations.md" download>{{template "icon" "download"}}Download annotations</a></p>{{end}}
-{{if $d.Highlights}}<div id="highlights"><ul class="list marks">{{range $d.Highlights}}<li class="list-row"><div class="stack"><blockquote>{{if .Quote}}{{.Quote}}{{else}}{{.Title}}{{end}}</blockquote>{{if .Note}}<p class="actions"><span class="tag">Note</span>{{.Note}}</p>{{end}}<p class="meta">{{.Meta}}</p></div></li>{{end}}</ul>
-<div class="list-footer"><p class="meta">Showing {{len $d.Highlights}} of {{$d.HighlightCount}}</p>{{if gt $d.HighlightPager.Pages 1}}{{template "pager" $d.HighlightPager}}{{end}}</div></div>{{end}}
-{{if $d.Bookmarks}}<div id="bookmarks"><h3 class="section-label rule-below">Bookmarks · {{$d.BookmarkCount}}</h3><ul class="list marks">{{range $d.Bookmarks}}<li class="list-row"><div class="actions">{{template "icon" "bookmark"}}<div><strong>{{.Title}}</strong><p class="meta">{{.Meta}}</p></div></div></li>{{end}}</ul>{{if gt $d.BookmarkPager.Pages 1}}<div class="list-footer">{{template "pager" $d.BookmarkPager}}</div>{{end}}</div>{{end}}
-</section>
+<form method="post" action="{{$d.URL}}"><input type="hidden" name="csrf" value="{{.CSRF}}">{{template "shelf-dialog" $d.ShelfDialog}}</form>
+{{if and $d.Downloadable $d.People}}<form method="post" action="{{$d.URL}}"><input type="hidden" name="csrf" value="{{.CSRF}}">{{template "send-dialog" $d.SendDialog}}</form>{{end}}
+<div class="book-marks">
+{{if not (or $d.HighlightCount $d.BookmarkCount)}}<p class="empty-note">Highlights and bookmarks you make on the tablet appear here.</p>{{end}}
+{{if $d.HighlightCount}}<section id="highlights"><div class="section-head"><h2>Highlights <span class="count">{{$d.HighlightCount}}</span></h2>{{template "download-annotations" $d.URL}}</div>
+<ul class="list marks">{{range $d.Highlights}}<li class="list-row"><div class="stack"><blockquote>{{if .Quote}}{{.Quote}}{{else}}{{.Title}}{{end}}</blockquote>{{if .Note}}<p class="actions"><span class="tag">Note</span>{{.Note}}</p>{{end}}<p class="meta">{{.Meta}}</p></div></li>{{end}}</ul>
+{{if gt $d.HighlightPager.Pages 1}}<div class="list-footer">{{template "pager" $d.HighlightPager}}</div>{{end}}</section>{{end}}
+{{if $d.BookmarkCount}}<section id="bookmarks"><div class="section-head"><h2>Bookmarks <span class="count">{{$d.BookmarkCount}}</span></h2>{{if not $d.HighlightCount}}{{template "download-annotations" $d.URL}}{{end}}</div>
+<ul class="list marks">{{range $d.Bookmarks}}<li class="list-row"><div class="actions">{{template "icon" "bookmark"}}<div><strong>{{.Title}}</strong><p class="meta">{{.Meta}}</p></div></div></li>{{end}}</ul>{{if gt $d.BookmarkPager.Pages 1}}<div class="list-footer">{{template "pager" $d.BookmarkPager}}</div>{{end}}</section>{{end}}
 </div>
+</div>
+<script src="{{.Static}}/library.js" defer></script>
 {{end}}

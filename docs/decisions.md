@@ -688,6 +688,28 @@ in Alexandria) has never run against a real first tablet, so it needs a device q
 - The website is published from release tags, because `main` documents unreleased features.
 - Floox stays under Apache-2.0. AGPL was considered and not chosen.
 
+## Books on the web (decided 2026-12-26)
+
+- **The book page** has a File row and a Shelf row under the title. The shelf is plain text with a
+  Change button, and "Send to…" is a button; both open a dialog. No always-open dropdowns. The top bar
+  keeps "Library / title".
+- **A book whose file Floox lacks says "No source file"** and offers Add file, instead of hiding the
+  download. Floox accepts only the file with the book's fingerprint. For a PDF it first cuts off what
+  the tablet appended to it: notes saved into a PDF don't change the fingerprint BOOX keeps.
+- **Adding a file never rewrites the book's record**, only a commit point: the tablet's progress can be
+  newer than the server's, and a rewrite would push the old one back.
+- **Bulk actions on the Library page** are in a select mode, so the grid shows no checkboxes otherwise:
+  download, download annotations, move to shelf, send, remove. "Select all" follows the filter.
+- **Removing books has Undo instead of a question.** Undo restores what was removed between two
+  times, so nothing is stored for it.
+- **Tablets that synced with another server before** (finding): ksync keeps "uploaded" per account in its
+  own database (`KReaderRecordDatabase`, record type 20), never checks it against the server, and refuses
+  to upload such a book again. Floox adopts the account of an Alexandria or Onyx tablet, so the marks
+  survive the move. Deleting such a book on the tablet erases the file, as BOOX counts on the cloud copy.
+  Floox Companion therefore uploads the missing files itself, after asking, with the file access it
+  already has. Clearing the marks would need root.
+- **Catalogue addresses never reach the log**, only their host: some hold a key in the query or the path.
+
 ## Open questions
 
 1. **Answered 2026-12-21: a Floox companion app or PowerSync changes** (a `shopBookUrl` pointing
