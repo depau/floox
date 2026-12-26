@@ -68,7 +68,7 @@ connects the tablet to your server:
 | **Notes** | Sync between tablets | ✓ |
 | | Every page in the browser, and PDF export | ✓ |
 | | Share by QR code, or send a copy to another user of the server | ✓ |
-| **Books** | Upload in the browser | ✓ |
+| **Books** | Upload, download and move to shelves in the browser, also many at once | ✓ |
 | | Progress, highlights and bookmarks | ✓ |
 | | Reading statistics, and highlights as Markdown | ✓ |
 | | Your own OPDS library, with progress synced back | ✓ |
