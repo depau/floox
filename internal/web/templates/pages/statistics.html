@@ -3,6 +3,7 @@
 <nav class="tabs" aria-label="Library view"><a class="chip" href="/library">Books</a><a class="chip" href="/library/statistics" aria-current="page">Statistics</a></nav>
 <section class="stat-strip">{{range $d.Cards}}<div class="stat"><p class="section-label">{{.Label}}</p><p class="stat-value">{{.Value}}</p></div>{{end}}</section>
 <div class="page stack">
+{{if $d.Empty}}<aside class="notice">{{template "icon" "device"}}<div><h3>No reading statistics yet</h3><p>Open Floox Companion on your tablet and it sends them. An older version needs an update first: <a href="/companion.apk">download it</a> on the tablet. <a href="/help/books/reading-progress-on-other-tablets">More help</a></p></div></aside>{{end}}
 <div class="range-bar">
 <div class="filters" aria-label="Range">{{range $d.Ranges}}<a class="chip" href="{{.URL}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
 <h2 class="period">{{$d.Period}}</h2>

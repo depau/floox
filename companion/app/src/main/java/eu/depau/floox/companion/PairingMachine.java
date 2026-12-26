@@ -458,7 +458,7 @@ public final class PairingMachine {
         return v.isEmpty() ? null : v;
     }
 
-    private static boolean live(JSONObject profile, JSONObject map, NativeBridge.Account a) throws Exception {
+    static boolean live(JSONObject profile, JSONObject map, NativeBridge.Account a) throws Exception {
         String id = clusterId(profile);
         return id.equals(map.optString("curClusterId")) && map.getJSONObject("clusterMap").has(id)
                 && accountMatches(profile, a);

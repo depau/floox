@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The background job: a network condition, and staying scheduled after a restart. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- App-op, granted on the All files access settings screen; needed to read and write
          the /sdcard/onyx_test_server marker file that keeps the Floox cluster across
          ksync's periodic cluster refresh. -->
@@ -33,6 +36,10 @@
                 <data android:scheme="flooxcompanion" android:host="pair" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".ReadingJob"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- ADB-only automatic pairing: am start -n eu.depau.floox.companion/.AdbPair
              with server and code extras. DUMP is held by the shell user and cannot be
              granted to ordinary apps, so no other app can start this entry point. -->

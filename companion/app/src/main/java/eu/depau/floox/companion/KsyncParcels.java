@@ -4,8 +4,8 @@ package eu.depau.floox.companion;
 import java.io.IOException;
 
 /**
- * Parcel layouts of the ksync ISyncService transactions the companion uses, kept
- * apart from android.os.Parcel so JVM tests can check them against fixtures.
+ * Parcel layouts of the ksync ISyncService and reader IReaderSyncService transactions
+ * the companion uses, kept apart from android.os.Parcel so JVM tests can check them against fixtures.
  */
 public final class KsyncParcels {
     private KsyncParcels() {}
@@ -13,6 +13,14 @@ public final class KsyncParcels {
     public static final String SERVICE = "com.onyx.android.sdk.sync.ksync.service.ISyncService";
     public static final String CLUSTER_CALLBACK = "com.onyx.android.sdk.sync.ksync.service.SyncClusterCallback";
     public static final String ACCOUNT_CALLBACK = "com.onyx.android.sdk.sync.ksync.service.AccountIntentCallback";
+
+    /** The reader's own sync service, and its callback. */
+    public static final String READER_SERVICE = "com.onyx.android.sdk.sync.ksync.reader.client.service.IReaderSyncService";
+    public static final String READER_CALLBACK = "com.onyx.android.sdk.sync.ksync.reader.client.service.ReaderSyncIntentCallback";
+    /** IReaderSyncService.syncDocument, one-way. */
+    public static final int TXN_SYNC_DOCUMENT = 3;
+    /** ReaderSyncIntentArgs.dataType of a sync the reader asks for, and the results that are no failure. */
+    static final int SYNC_FROM_READER = 10001, SYNC_DONE = 1, SYNC_UNCHANGED = 4;
 
     /** ISyncService transaction codes on ksync 32128. */
     public static final int TXN_LOGIN = 65, TXN_LOGOUT = 66, TXN_CHANGE_CLUSTER = 80, TXN_UPDATE_CLUSTER_LIST = 81;
@@ -71,6 +79,33 @@ public final class KsyncParcels {
         p.writeInterfaceToken(SERVICE);
         p.writeInt(0);
         p.writeStrongBinder(callback);
+    }
+
+    /** syncDocument that pushes without pulling: ReaderSyncIntentArgs in its writeToParcel order, then the callback. */
+    public static void syncDocument(Sink p, String id, String path, Object callback) {
+        p.writeInterfaceToken(READER_SERVICE);
+        p.writeInt(1); // non-null ReaderSyncIntentArgs
+        p.writeString(path);
+        p.writeString(id);
+        p.writeInt(0);                    // needPull
+        p.writeInt(1);                    // needPush
+        p.writeString(null);              // pfd: a null Parcelable
+        p.writeInt(SYNC_FROM_READER);     // dataType
+        p.writeInt(0);                    // result
+        p.writeString(null);              // message
+        p.writeInt(0);                    // newAnnotDataPulled
+        p.writeString(null);              // toDocId
+        p.writeStrongBinder(callback);
+    }
+
+    /** ReaderSyncIntentCallback.read payload (after the interface token): the result. */
+    public static int syncResult(Source p) throws IOException {
+        if (p.readInt() == 0) throw new IOException("empty reader callback");
+        p.readString(); p.readString(); // path, docId
+        p.readInt(); p.readInt();       // needPull, needPush
+        if (p.readString() != null) throw new IOException("unexpected reader callback");
+        p.readInt();                    // dataType
+        return p.readInt();
     }
 
     /** SyncClusterCallback.read payload (after the interface token): the syncStatus. */

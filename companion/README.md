@@ -78,6 +78,21 @@ file". When Floox lacks files this tablet has, the status page says how many and
 **Upload books**. Keep the app open meanwhile. Stopping is fine: the next upload sends only
 what is still missing.
 
+## Reading positions and statistics
+
+While the tablet is paired, `ReadingJob` runs every 15 minutes with a network connection, and once
+whenever the app is opened. It makes no request when BOOX's reading log has no new rows.
+
+- **Positions.** BOOX compares the page at closing with the page when the book last came to the front,
+  so what was read before the tablet slept is not synced. Its library sync then sends the new reading
+  time with the old position. For each book whose position differs from Floox's, and which this
+  tablet's log shows was read here last, the app calls the reader's own `IReaderSyncService.syncDocument`.
+- **Statistics.** BOOX pushes them only to a server whose region is China, which would also switch
+  translation, handwriting and speech to Chinese services. The app reads the log through BOOX's content
+  provider and sends the opened, page, annotation and finished rows. The server stores each once.
+
+Both need BOOX's log: Library → ⋮ → Library Settings → Enable Reading Statistics, on by default.
+
 ## Unpairing
 
 Unpairing returns the tablet to the BOOX server it used before pairing. It removes Floox's

@@ -39,6 +39,11 @@ final class FakeTablet implements NativeBridge {
     final Map<String, List<String>> files = new HashMap<>();
     /** The tablet's book files, by path; paths outside /storage/ never appear here. */
     final Map<String, byte[]> bookFiles = new TreeMap<>();
+    /** id -> progress, and the reading log. */
+    final Map<String, String> readings = new TreeMap<>();
+    final List<JSONObject> readingLog = new ArrayList<>();
+    final List<String> syncedBooks = new ArrayList<>();
+    boolean bookSyncFails;
     /** The firmware doesn't share the note list, or only lets apps read it. */
     boolean notesClosed, notesReadOnly;
     /** Notes of this ID go back to their old owner during the next sign-ins, like an open one that gets saved. */
@@ -120,6 +125,36 @@ final class FakeTablet implements NativeBridge {
     @Override public InputStream openBook(String path) {
         byte[] f = bookFiles.get(path);
         return f == null ? null : new ByteArrayInputStream(f);
+    }
+
+    void read(String book, int type, long at) throws Exception {
+        readingLog.add(new JSONObject().put("id", readingLog.size() + 1).put("docId", book).put("type", type).put("eventTime", at));
+    }
+
+    @Override public List<Reading> readings() {
+        List<Reading> out = new ArrayList<>();
+        readings.forEach((id, progress) -> out.add(new Reading(id, "/storage/emulated/0/Books/" + id, progress)));
+        return out;
+    }
+
+    @Override public long lastRead(String book) throws Exception {
+        long last = 0;
+        for (JSONObject e : readingLog) if (book.equals(e.getString("docId"))) last = Math.max(last, e.getLong("eventTime"));
+        return last;
+    }
+
+    /** Two rows at a time. */
+    @Override public JSONArray readingLog(long after) throws Exception {
+        JSONArray out = new JSONArray();
+        for (JSONObject e : readingLog) if (e.getLong("id") > after && out.length() < 2) out.put(e);
+        return out;
+    }
+
+    @Override public long lastReadingLogId() { return readingLog.size(); }
+
+    @Override public void syncBook(String id, String path) throws Exception {
+        if (bookSyncFails) throw new IOException("BOOX did not sync the book (2)");
+        syncedBooks.add(id);
     }
 
     @Override public void sleep(long ms) {}
@@ -232,6 +267,10 @@ final class FakeTablet implements NativeBridge {
         /** id -> the stored bytes, only when the whole file arrived. */
         final Map<String, byte[]> bookFiles = new TreeMap<>();
         final List<String> bookUploads = new ArrayList<>();
+        /** What the books listing says was read; null like an older server. */
+        JSONArray read;
+        int bookListings, statisticsStatus = 200;
+        final List<Long> events = new ArrayList<>();
 
         Floox(FakeTablet tablet) { this.tablet = tablet; }
 
@@ -256,12 +295,18 @@ final class FakeTablet implements NativeBridge {
         }
 
         @Override public int status(String base, String token) { return status; }
+        @Override public void statistics(String base, String token, JSONArray list) throws Exception {
+            if (statisticsStatus != 200) throw new HttpStatus(statisticsStatus);
+            for (int i = 0; i < list.length(); i++) events.add(list.getJSONObject(i).getLong("id"));
+        }
+
         @Override public JSONObject books(String base, String token) throws Exception {
+            bookListings++;
             if (booksStatus != 200) throw new HttpStatus(booksStatus);
             JSONArray books = new JSONArray();
             for (Map.Entry<String, String[]> b : lacking.entrySet())
                 books.put(new JSONObject().put("id", b.getValue()[0]).put("path", b.getKey()).put("size", Long.parseLong(b.getValue()[1])));
-            return new JSONObject().put("books", books);
+            return new JSONObject().put("books", books).put("read", read);
         }
 
         @Override public void putBook(String base, String token, String id, InputStream in, long size) throws Exception {

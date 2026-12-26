@@ -143,20 +143,43 @@ func (s *Service) missing(ctx context.Context, userID string) ([]missingFile, er
 	return out, err
 }
 
-// deviceBooks lets the companion upload the files Floox lacks: POST lists them,
-// PUT /{id} stores one.
+type position struct {
+	ID       string `json:"id"`
+	Progress string `json:"progress"`
+	// LastAccess is when a tablet last read the book, in epoch milliseconds.
+	LastAccess int64 `json:"lastAccess"`
+}
+
+// positions lists how far every book has been read as far as Floox knows.
+// BOOX often sends a reading's time without its new position, so the companion
+// compares them with the tablet's own.
+func (s *Service) positions(ctx context.Context, userID string) ([]position, error) {
+	list, err := s.books(ctx, "SELECT doc_id, body FROM docs WHERE user_id = ? AND "+s.live("docs", "4")+" ORDER BY doc_id", userID)
+	out := []position{}
+	for _, b := range list {
+		out = append(out, position{b.ID, text(b.body, "progress"), number(b.body, "lastAccess")})
+	}
+	return out, err
+}
+
+// deviceBooks serves the companion: POST lists the files Floox lacks and the
+// reading positions it has, PUT /{id} stores one file.
 func (s *Service) deviceBooks(w http.ResponseWriter, r *http.Request, userID string) {
 	id, one := strings.CutPrefix(r.URL.Path, devicePrefix+"/")
 	switch {
 	case !one && r.Method == http.MethodPost:
 		list, err := s.missing(r.Context(), userID)
+		var read []position
+		if err == nil {
+			read, err = s.positions(r.Context(), userID)
+		}
 		if err != nil {
-			slog.Error("listing missing book files failed", "user", userID, "error", err)
+			slog.Error("listing books for a tablet failed", "user", userID, "error", err)
 			http.Error(w, "unavailable", 503)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"books": list})
+		json.NewEncoder(w).Encode(map[string]any{"books": list, "read": read})
 	case one && r.Method == http.MethodPut:
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBook))
 		if err == nil {

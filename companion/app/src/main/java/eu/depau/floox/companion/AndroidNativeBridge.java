@@ -22,6 +22,7 @@ import android.provider.Settings;
 import android.util.AtomicFile;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -47,7 +48,10 @@ final class AndroidNativeBridge implements NativeBridge {
     static final Uri NOTES = Uri.parse("content://com.onyx.android.sdk.note.ContentProvider/NoteModel"),
             TAGS = Uri.parse("content://com.onyx.android.sdk.note.ContentProvider/TagModel");
     private static final ComponentName KSYNC_SERVICE = new ComponentName(KSYNC, "com.onyx.android.ksync.service.KSyncService"),
-            NOTES_SERVICE = new ComponentName("com.onyx.android.note", "com.onyx.android.note.note.NoteService");
+            NOTES_SERVICE = new ComponentName("com.onyx.android.note", "com.onyx.android.note.note.NoteService"),
+            READER_SERVICE = new ComponentName("com.onyx.kreader", "com.onyx.android.sdk.readerview.service.ReaderSyncService");
+    private static final Uri BOOKS = Uri.parse("content://com.onyx.content.database.ContentProvider/Metadata"),
+            READING_LOG = Uri.parse("content://com.onyx.kreader.statistics.provider/OnyxStatisticsModel");
     private static final String NOTES_DESCRIPTOR = "com.onyx.android.sdk.note.INoteContentService";
     /** INoteContentService.sendMessageAction(Bundle), one-way, on Notes 45508. */
     private static final int TXN_NOTES_MESSAGE = 1;
@@ -118,9 +122,65 @@ final class AndroidNativeBridge implements NativeBridge {
     }
 
     private Cursor query(Uri table, String[] columns, String where, String[] args) throws IOException {
-        Cursor c = context.getContentResolver().query(table, columns, where, args, null);
-        if (c == null) throw new IOException("BOOX Notes does not share its list");
+        return query(table, columns, where, args, null);
+    }
+
+    private Cursor query(Uri table, String[] columns, String where, String[] args, String order) throws IOException {
+        Cursor c = context.getContentResolver().query(table, columns, where, args, order);
+        if (c == null) throw new IOException("BOOX does not share " + table.getLastPathSegment());
         return c;
+    }
+
+    @Override
+    public List<Reading> readings() throws Exception {
+        List<Reading> out = new ArrayList<>();
+        try (Cursor c = query(BOOKS, new String[]{"uuid", "nativeAbsolutePath", "progress"},
+                "status=0 AND userDataSyncStatus=1 AND progress IS NOT NULL AND uuid IS NOT NULL", null)) {
+            while (c.moveToNext()) out.add(new Reading(c.getString(0), c.getString(1), c.getString(2)));
+        }
+        return out;
+    }
+
+    @Override
+    public long lastRead(String book) throws Exception {
+        return firstLong(query(READING_LOG, new String[]{"eventTime"}, "docId=? AND type IN (0,1,5)", new String[]{book}, "eventTime DESC LIMIT 1"));
+    }
+
+    @Override
+    public long lastReadingLogId() throws Exception {
+        return firstLong(query(READING_LOG, new String[]{"id"}, null, null, "id DESC LIMIT 1"));
+    }
+
+    private static long firstLong(Cursor rows) {
+        try (Cursor c = rows) { return c.moveToFirst() ? c.getLong(0) : 0; }
+    }
+
+    @Override
+    public JSONArray readingLog(long after) throws Exception {
+        JSONArray out = new JSONArray();
+        String[] columns = {"id", "type", "eventTime", "durationTime", "readingProgress", "uuid", "action", "docId", "md5", "title", "name",
+                "author", "chapter", "position", "orgText", "note", "hideRecord"};
+        try (Cursor c = query(READING_LOG, columns, "id>?", new String[]{Long.toString(after)}, "id LIMIT 500")) {
+            while (c.moveToNext()) {
+                JSONObject row = new JSONObject();
+                for (int i = 0; i < columns.length; i++) {
+                    if (c.isNull(i)) continue;
+                    if (columns[i].equals("hideRecord")) row.put(columns[i], c.getInt(i) != 0);
+                    else if (columns[i].equals("readingProgress")) row.put(columns[i], c.getDouble(i));
+                    else if (i < 4) row.put(columns[i], c.getLong(i));
+                    else row.put(columns[i], c.getString(i));
+                }
+                out.put(row);
+            }
+        }
+        return out;
+    }
+
+    @Override
+    public void syncBook(String id, String path) throws Exception {
+        int result = transact(READER_SERVICE, KsyncParcels.READER_SERVICE, KsyncParcels.TXN_SYNC_DOCUMENT, KsyncParcels.READER_CALLBACK,
+                KsyncParcels::syncResult, (p, cb) -> KsyncParcels.syncDocument(p, id, path, cb), 60);
+        if (result != KsyncParcels.SYNC_DONE && result != KsyncParcels.SYNC_UNCHANGED) throw new IOException("BOOX did not sync the book (" + result + ")");
     }
 
     @Override
@@ -278,15 +338,19 @@ final class AndroidNativeBridge implements NativeBridge {
     interface Layout { void write(KsyncParcels.Sink p, Object callback); }
 
     private int transact(int code, String descriptor, ResultReader reader, Layout layout, long timeoutSeconds) throws Exception {
+        return transact(KSYNC_SERVICE, KsyncParcels.SERVICE, code, descriptor, reader, layout, timeoutSeconds);
+    }
+
+    private int transact(ComponentName service, String serviceDescriptor, int code, String descriptor, ResultReader reader, Layout layout, long timeoutSeconds) throws Exception {
         requireKsync();
         CompletableFuture<Integer> done = new CompletableFuture<>();
         Binder cb = callback(descriptor, reader, done);
-        try (Binding b = new Binding(KSYNC_SERVICE, KsyncParcels.SERVICE)) {
+        try (Binding b = new Binding(service, serviceDescriptor)) {
             Parcel p = Parcel.obtain();
             try {
                 layout.write(sink(p), cb);
                 if (!b.get().transact(code, p, null, IBinder.FLAG_ONEWAY))
-                    throw new IOException("ksync does not support transaction " + code);
+                    throw new IOException("BOOX does not support transaction " + code);
             } finally { p.recycle(); }
             return done.get(timeoutSeconds, TimeUnit.SECONDS);
         }

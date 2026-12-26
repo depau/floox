@@ -160,6 +160,10 @@ func TestCompanionUploadsMissingFiles(t *testing.T) {
 	if got := list(); !reflect.DeepEqual(got, []missingFile{{"moved", "/storage/emulated/0/Books/Walden.epub", int64(len(raw)), "moved"}}) {
 		t.Fatalf("missing = %+v", got)
 	}
+	var read struct{ Read []position }
+	if err := json.Unmarshal(call("POST", "", []byte("{}"), "token").Body.Bytes(), &read); err != nil || !slices.Contains(read.Read, position{ID: "moved", Progress: "40/100"}) {
+		t.Fatalf("read = %+v, %v", read, err)
+	}
 	for _, step := range []struct {
 		id   string
 		body []byte

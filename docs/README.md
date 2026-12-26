@@ -14,7 +14,8 @@ The same pages are on the [website](https://depau.github.io/floox/docs/install.h
 
 ## Using Floox
 
-- [Pairing](pairing.md): what happens to the notes on the tablet, and when Floox Companion is frozen.
+- [Pairing](pairing.md): what happens to the notes on the tablet, what Floox Companion does after
+  pairing, and when it is frozen.
 - [Store catalogues](store-catalogues.md): addresses of OPDS catalogues that work with Floox.
 - [Sync with Grimmory or BookOrbit](grimmory-and-bookorbit.md): your OPDS library on the tablet, with
   reading progress sent back.

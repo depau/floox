@@ -35,6 +35,9 @@ type Service struct {
 	Backups func(ctx context.Context, userID string, loc *time.Location) ([]Backup, error)
 	// Books answers the companion's /device/books requests, already authenticated.
 	Books func(w http.ResponseWriter, r *http.Request, userID string)
+	// Statistics stores the reading events the companion sends to
+	// /device/statistics, already authenticated; the Mac header is the tablet's.
+	Statistics func(w http.ResponseWriter, r *http.Request, userID, deviceID string)
 	// AttachmentGC sweeps the replicator's per-user attachment blobs
 	// ("replicator/<user>/<digest>"); nil when no replicator runs, so the
 	// sweep skips that prefix.
@@ -195,6 +198,12 @@ func (s *Service) companion(w http.ResponseWriter, r *http.Request) {
 		s.notes(w, r, d.UserID, uid)
 	case s.Books != nil && (r.URL.Path == "/api/v1/boox/device/books" || strings.HasPrefix(r.URL.Path, "/api/v1/boox/device/books/")):
 		s.Books(w, r, d.UserID)
+	case s.Statistics != nil && r.Method == http.MethodPost && r.URL.Path == "/api/v1/boox/device/statistics":
+		// Apps can't read the MAC, but it keeps the events apart by tablet
+		// when the tablet is paired again.
+		r.Header.Set("Mac", d.Mac)
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<20)
+		s.Statistics(w, r, d.UserID, d.ID)
 	default:
 		reply(w, 501, map[string]any{"code": -1, "result_code": -1, "error": "unsupported companion operation"})
 	}

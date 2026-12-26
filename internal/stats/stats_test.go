@@ -163,6 +163,48 @@ func (h *harness) seed() {
 	}
 }
 
+// The companion sends the events with its own token. Pairing a tablet again
+// gives it a new device entry; its MAC keeps the events from doubling.
+func TestCompanionPush(t *testing.T) {
+	h := setup(t)
+	send := func(token, body string) int {
+		r := httptest.NewRequest("POST", "/api/v1/boox/device/statistics", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.s.devices.ServeHTTP(w, r)
+		return w.Code
+	}
+	page := func() string { return h.do("GET", "/library/statistics", "", 0, "").Body.String() }
+	if !strings.Contains(page(), "No reading statistics yet") {
+		t.Fatal("no notice without events")
+	}
+	if _, err := h.db.Exec("UPDATE devices SET companion_hash = ? WHERE id = 'dev-a1'", device.TokenHash("token")); err != nil {
+		t.Fatal(err)
+	}
+	event := `[{"uuid":"u1","action":"add","type":1,"docId":"b1","eventTime":1766000000000,"durationTime":60000,"hideRecord":false}]`
+	for _, step := range []struct {
+		token, body string
+		want        int
+	}{{"wrong", event, 401}, {"token", "{", 400}, {"token", event, 200}} {
+		if got := send(step.token, step.body); got != step.want {
+			t.Fatalf("%s %s = %d, want %d", step.token, step.body, got, step.want)
+		}
+	}
+	if _, err := h.db.Exec("UPDATE devices SET id = 'dev-again' WHERE id = 'dev-a1'"); err != nil {
+		t.Fatal(err)
+	}
+	if got := send("token", event); got != 200 {
+		t.Fatalf("again = %d", got)
+	}
+	var events []Event
+	if err := h.db.NewSelect().Model(&events).Scan(context.Background()); err != nil || len(events) != 1 || events[0].UserID != "alice" || events[0].DurationMS != 60000 || events[0].DeviceID != "dev-again" {
+		t.Fatalf("events = %+v, %v", events, err)
+	}
+	if strings.Contains(page(), "No reading statistics yet") {
+		t.Fatal("notice stays with events")
+	}
+}
+
 func TestPush(t *testing.T) {
 	h := setup(t)
 	ctx := context.Background()

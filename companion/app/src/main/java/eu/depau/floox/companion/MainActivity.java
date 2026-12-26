@@ -324,6 +324,7 @@ public final class MainActivity extends Activity {
                     checked = System.currentTimeMillis();
                     getPreferences(MODE_PRIVATE).edit().putLong("lastCheck", checked).apply();
                 }
+                if (result.paired && !quiet) ReadingJob.start(MainActivity.this);
                 data.checked = checked == 0 ? "Not checked yet" : DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(checked));
                 if (launchWaiting) { confirmOnyx(); return; }
                 if (pending != null && !pending.isAutomatic()) { render(); return; }

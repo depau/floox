@@ -35,6 +35,8 @@ type bookTime struct{ URL, CoverURL, Title, Author, Time string }
 func (b bookTime) Cover() web.Cover { return web.Cover{Title: b.Title, Author: b.Author} }
 
 type view struct {
+	// Empty: no tablet has sent any reading yet.
+	Empty                      bool
 	Cards                      []card
 	Ranges                     []rangeLink
 	Period, ChartLabel         string
@@ -99,6 +101,11 @@ func (s *Service) view(ctx context.Context, user, kind string, date, now time.Ti
 		{"Daily Average (Monthly)", duration(monthMs / int64(today.Day()))},
 		{"Books finished this year", fmt.Sprint(finished)},
 	}, ChartLabel: "Reading time per day"}
+	sent, err := s.db.NewSelect().Model((*Event)(nil)).Where("user_id = ?", user).Exists(ctx)
+	if err != nil {
+		return view{}, err
+	}
+	v.Empty = !sent
 
 	var start, end time.Time
 	var bounds []time.Time

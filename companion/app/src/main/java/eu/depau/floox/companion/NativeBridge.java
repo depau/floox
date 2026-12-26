@@ -1,5 +1,6 @@
 package eu.depau.floox.companion;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -69,6 +70,21 @@ public interface NativeBridge {
     /** ksync restartLibraryReplicator, looked up by name in ksync's own classes. */
     void restartLibraryReplicator() throws Exception;
 
+    /** The library's books that were opened and that the user lets sync. */
+    List<Reading> readings() throws Exception;
+
+    /** When this tablet last read the book, from its own reading log, in epoch milliseconds; 0 when never. */
+    long lastRead(String book) throws Exception;
+
+    /** The next rows of the reading log after this ID, in order, with their columns' names. */
+    JSONArray readingLog(long after) throws Exception;
+
+    /** The ID of the reading log's last row, 0 when it is empty. */
+    long lastReadingLogId() throws Exception;
+
+    /** What closing the book in the reader does: BOOX sends its position, highlights and bookmarks. */
+    void syncBook(String id, String path) throws Exception;
+
     /** The size of the file at this path, or -1 when there is none to read. */
     default long bookSize(String path) {
         File f = new File(path);
@@ -104,6 +120,17 @@ public interface NativeBridge {
         }
 
         boolean isNotebook() { return type == NOTEBOOK && status == LIVE; }
+    }
+
+    /** How far a book was read on this tablet, as BOOX writes it, like 24/300. */
+    final class Reading {
+        public final String id, path, progress;
+
+        Reading(String id, String path, String progress) {
+            this.id = id;
+            this.path = path;
+            this.progress = progress;
+        }
     }
 
     /** One of the account's books whose file Floox lacks, from the books listing. */

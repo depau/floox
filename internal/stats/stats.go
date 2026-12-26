@@ -71,6 +71,7 @@ func Register(srv *web.Server, devices *device.Service) *Service {
 		devices = &device.Service{DB: srv.DB}
 	}
 	s := &Service{db: srv.DB, server: srv, devices: devices}
+	devices.Statistics = s.push
 	ok := func(w http.ResponseWriter, r *http.Request, _, _ string) {
 		reply(w, 200, map[string]any{"result_code": 0, "data": ""})
 	}

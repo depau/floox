@@ -1,6 +1,7 @@
 // Derived from Aragonite PowerSync client/src/main/java/dev/aragonite/powersync/client/ServerClient.java, Apache-2.0.
 package eu.depau.floox.companion;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -30,10 +31,17 @@ public interface FlooxApi {
 
     /**
      * POST /api/v1/boox/device/books with the companion token: the account's books
-     * whose file is not on Floox, as {"books": [{"id", "path", "size"}]}. Throws
+     * whose file is not on Floox, as {"books": [{"id", "path", "size"}]}, and how far it knows each
+     * book was read and when, as {"read": [{"id", "progress", "lastAccess"}]}. Throws
      * {@link HttpStatus} on any other status: a 404 means an older server without the feature.
      */
     JSONObject books(String base, String companionToken) throws Exception;
+
+    /**
+     * POST /api/v1/boox/device/statistics with the companion token: rows of BOOX's reading log, which
+     * the server stores once each. A non-2xx reply throws {@link HttpStatus}: older servers don't have it.
+     */
+    void statistics(String base, String companionToken, JSONArray events) throws Exception;
 
     /**
      * PUT /api/v1/boox/device/books/&lt;id&gt; with exactly {@code size} bytes of the file, streamed.
@@ -70,6 +78,11 @@ public interface FlooxApi {
         }
 
         @Override
+        public void statistics(String base, String companionToken, JSONArray events) throws Exception {
+            post(base + "/api/v1/boox/device/statistics", companionToken, events);
+        }
+
+        @Override
         public JSONObject books(String base, String companionToken) throws Exception {
             HttpURLConnection c = open(base + "/api/v1/boox/device/books", "POST", companionToken);
             try {
@@ -103,7 +116,7 @@ public interface FlooxApi {
             } finally { c.disconnect(); }
         }
 
-        private static JSONObject post(String url, String token, JSONObject body) throws Exception {
+        private static JSONObject post(String url, String token, Object body) throws Exception {
             HttpURLConnection c = open(url, "POST", token);
             try {
                 c.setDoOutput(true);

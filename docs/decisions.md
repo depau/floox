@@ -710,6 +710,23 @@ in Alexandria) has never run against a real first tablet, so it needs a device q
   already has. Clearing the marks would need root.
 - **Catalogue addresses never reach the log**, only their host: some hold a key in the query or the path.
 
+## Reading positions and statistics from Floox Companion (decided 2026-12-26)
+
+- **Finding: BOOX loses positions when a tablet sleeps.** On waking, the reader takes the current page as
+  the synced one (`CheckPullPointAction`), so closing the book finds nothing to send. The library
+  sync (`SYNC_*_LIBRARY_TREE`) then sends the new `lastAccess` and `updatedAt` with the old `progress`
+  and `extraAttributes`. "Sync all" sends nothing either. Floox can't tell from what it receives.
+- **The companion asks BOOX for a full sync of such books**, in the background every 15 minutes and on
+  opening. It uses the reader's exported sync service, so no root and no record written by Floox.
+- **Only this tablet's reading log proves that it read a book last.** A library pull copies another
+  tablet's `lastAccess` but keeps the local `progress`, so comparing times alone would push an old
+  position over a newer one.
+- **Statistics come from the companion too.** BOOX syncs them only when the cluster's region is China.
+  Floox doesn't claim that region: it would send translation, handwriting and speech to Chinese
+  services. There is therefore no sync setting to explain, only a notice on the empty Statistics page.
+- **Another Floox user of the same tablet starts with an empty history.** The log doesn't tell Floox
+  users apart, as all sign in with the same numeric BOOX account ID.
+
 ## Open questions
 
 1. **Answered 2026-12-21: a Floox companion app or PowerSync changes** (a `shopBookUrl` pointing
