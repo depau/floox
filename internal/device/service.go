@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/depau/floox/internal/blob"
+	"github.com/depau/floox/internal/companion"
 	"github.com/depau/floox/internal/web"
 	"github.com/uptrace/bun"
 )
@@ -193,7 +194,8 @@ func (s *Service) companion(w http.ResponseWriter, r *http.Request) {
 			s.failure(w, "status", err)
 			return
 		}
-		reply(w, 200, map[string]any{"deviceId": d.ID, "source": "boox_native_couchbase", "summary": "Native transport is configured.", "application": "verified"})
+		reply(w, 200, map[string]any{"deviceId": d.ID, "source": "boox_native_couchbase", "summary": "Native transport is configured.", "application": "verified",
+			"app": map[string]any{"code": companion.NeededCode()}})
 	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/boox/device/notes":
 		s.notes(w, r, d.UserID, uid)
 	case s.Books != nil && (r.URL.Path == "/api/v1/boox/device/books" || strings.HasPrefix(r.URL.Path, "/api/v1/boox/device/books/")):

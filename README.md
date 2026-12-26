@@ -53,7 +53,8 @@ Filled from OPDS catalogues, such as Project Gutenberg or your own library.
 </table>
 
 **On the tablet**, the Store opens in BOOX's own Store tab, and the small Floox Companion app
-connects the tablet to your server:
+connects the tablet to your server. It updates itself from your server, or through
+[Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22eu.depau.floox.companion%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fdepau%2Ffloox%22%2C%22author%22%3A%22depau%22%2C%22name%22%3A%22Floox%20Companion%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22verifyLatestTag%5C%22%3Afalse%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%2C%5C%22versionDetection%5C%22%3Atrue%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5Efloox-companion%5C%5C%5C%5C.apk%24%5C%22%7D%22%7D):
 
 <p align="center">
   <img src="docs/images/tablet-store.webp" alt="The Store on the tablet" width="40%">

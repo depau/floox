@@ -95,6 +95,7 @@ code { font-size: .9em; }
 .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; margin-top: 32px; }
 .ways > div { border-top: 2px solid var(--ink); padding-top: 16px; }
 .ways h3 { font-size: 28px; line-height: 1.25; margin-bottom: 8px; }
+.ways + p { margin-top: 24px; }
 .matrix { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 32px; align-items: start; margin-top: 48px; }
 .fm { width: 100%; border-collapse: collapse; font-size: 16px; }
 .fm + .fm { margin-top: 48px; }

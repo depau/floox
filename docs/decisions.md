@@ -731,6 +731,16 @@ in Alexandria) has never run against a real first tablet, so it needs a device q
 - **Another Floox user of the same tablet starts with an empty history.** The log doesn't tell Floox
   users apart, as all sign in with the same numeric BOOX account ID.
 
+## Updating Floox Companion (decided 2026-12-26)
+
+- **The app updates itself from its Floox server**, after the user confirms. One notification per version
+  and an Update button on the status page. No silent updates: Android 11 doesn't allow them, and a bad one
+  would stop syncing unseen.
+- **The server names the version its tablets need**, so a tablet is asked only after its server was updated,
+  and only when the app itself changed. Tablets never contact GitHub.
+- **Pairing over USB also grants the permission to install**, as it does file access.
+- Obtainium is documented as an alternative, with a link that adds the app.
+
 ## Open questions
 
 1. **Answered 2026-12-21: a Floox companion app or PowerSync changes** (a `shopBookUrl` pointing

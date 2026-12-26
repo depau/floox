@@ -21,6 +21,7 @@ import (
 
 	"github.com/depau/floox/internal/auth"
 	"github.com/depau/floox/internal/blob"
+	"github.com/depau/floox/internal/companion"
 	"github.com/depau/floox/internal/dbtest"
 	"github.com/google/uuid"
 )
@@ -580,8 +581,7 @@ func TestStatisticsUserLeftAndStorage(t *testing.T) {
 func TestCompanionEndpointsAndRevocation(t *testing.T) {
 	s, userID := newTestService(t)
 	profile := enrollTest(t, s, userID, uuid.NewString())
-	companion := profile["companionToken"].(string)
-	headers := map[string]string{"Authorization": "Bearer " + companion}
+	headers := map[string]string{"Authorization": "Bearer " + profile["companionToken"].(string)}
 	w := request(t, s, "GET", "/api/v1/boox/device/endpoints", nil, headers)
 	if w.Code != 200 {
 		t.Fatalf("endpoints %d: %s", w.Code, w.Body.String())
@@ -598,6 +598,12 @@ func TestCompanionEndpointsAndRevocation(t *testing.T) {
 	current, _ := json.Marshal(endpoints.Cluster)
 	if string(enrolled) != string(current) {
 		t.Fatalf("endpoint cluster differs:\n%s\n%s", enrolled, current)
+	}
+	// The status says which app version the server needs.
+	companion.Code = "226"
+	defer func() { companion.Code = "" }()
+	if w = request(t, s, "GET", "/api/v1/boox/device/status", nil, headers); w.Code != 200 || !strings.Contains(w.Body.String(), `"app":{"code":226}`) {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
 	}
 	// Native bearer tokens cannot reach companion endpoints.
 	bearer := signinTest(t, s, profile, "synthetic-device-1")

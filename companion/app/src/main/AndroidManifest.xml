@@ -5,6 +5,9 @@
     <!-- The background job: a network condition, and staying scheduled after a restart. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Updating this app from the Floox server, and telling the user about it. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- App-op, granted on the All files access settings screen; needed to read and write
          the /sdcard/onyx_test_server marker file that keeps the Floox cluster across
          ksync's periodic cluster refresh. -->
@@ -36,6 +39,11 @@
                 <data android:scheme="flooxcompanion" android:host="pair" />
             </intent-filter>
         </activity>
+        <receiver android:name=".AppUpdate" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <service
             android:name=".ReadingJob"
             android:exported="true"

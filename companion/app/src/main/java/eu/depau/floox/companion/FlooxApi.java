@@ -6,6 +6,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -20,6 +22,12 @@ public interface FlooxApi {
 
     /** GET /api/v1/boox/device/status with the companion token; returns the HTTP status. */
     int status(String base, String companionToken) throws Exception;
+
+    /**
+     * The versionCode this app needs for the server, from the same endpoint's {"app": {"code"}}; 0 when
+     * the server doesn't say. A non-2xx reply throws {@link HttpStatus}.
+     */
+    int appCode(String base, String companionToken) throws Exception;
 
     /**
      * POST /api/v1/boox/device/notes with the companion token: which of {"ids": [...], "files": [...]}
@@ -65,7 +73,7 @@ public interface FlooxApi {
 
     final class Http implements FlooxApi {
         private static final int LIMIT = 262144;
-        private static final int BOOKS_LIMIT = 8 << 20;
+        private static final int BOOKS_LIMIT = 8 << 20, APK_LIMIT = 32 << 20;
 
         @Override
         public JSONObject enroll(String base, JSONObject body) throws Exception {
@@ -132,6 +140,35 @@ public interface FlooxApi {
         public int status(String base, String companionToken) throws Exception {
             HttpURLConnection c = open(base + "/api/v1/boox/device/status", "GET", companionToken);
             try { return c.getResponseCode(); } finally { c.disconnect(); }
+        }
+
+        @Override
+        public int appCode(String base, String companionToken) throws Exception {
+            HttpURLConnection c = open(base + "/api/v1/boox/device/status", "GET", companionToken);
+            try {
+                int status = c.getResponseCode();
+                if (status < 200 || status >= 300) throw new HttpStatus(status);
+                try (InputStream in = c.getInputStream()) {
+                    JSONObject app = new JSONObject(readLimited(in, LIMIT)).optJSONObject("app");
+                    return app == null ? 0 : app.optInt("code");
+                }
+            } finally { c.disconnect(); }
+        }
+
+        /** GET of the app's APK. */
+        void download(String url, File to) throws IOException {
+            HttpURLConnection c = open(url, "GET", null);
+            c.setReadTimeout(90000); // the server may have to fetch it first
+            try {
+                int status = c.getResponseCode();
+                if (status != 200) throw new HttpStatus(status);
+                try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(to)) {
+                    byte[] b = new byte[8192];
+                    long size = 0;
+                    for (int n; (n = in.read(b)) != -1; out.write(b, 0, n))
+                        if ((size += n) > APK_LIMIT) throw new IOException("server reply too large");
+                }
+            } finally { c.disconnect(); }
         }
 
         private static boolean canMoveNotes(HttpURLConnection c) {

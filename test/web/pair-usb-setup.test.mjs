@@ -71,6 +71,7 @@ test("installs, grants, unfreezes and starts pairing", async () => {
       `rm -f ${APK}`,
       `appops set --uid ${PACKAGE} MANAGE_EXTERNAL_STORAGE allow`,
       `appops get ${PACKAGE} MANAGE_EXTERNAL_STORAGE`,
+      `appops set --uid ${PACKAGE} REQUEST_INSTALL_PACKAGES allow`,
       `pm enable ${PACKAGE}`,
       `dumpsys deviceidle whitelist +${PACKAGE}`,
       `am start -n ${PACKAGE}/.AdbPair --es server 'https://floox.test' --es code 'ABCD2345'`,

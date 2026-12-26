@@ -31,6 +31,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       code: ${{ steps.version.outputs.code }}
+      companion: ${{ steps.version.outputs.companion }}
       channel: ${{ steps.version.outputs.channel }}
       app: ${{ steps.version.outputs.app }}
     steps:
@@ -217,6 +218,7 @@ jobs:
       PUSH: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
       CHANNEL: ${{ needs.version.outputs.channel }}
       VERSION: ${{ needs.version.outputs.version }}
+      COMPANION: ${{ needs.version.outputs.companion }}
     steps:
       - uses: actions/checkout@v7
       - name: Image tags and build args
@@ -226,10 +228,10 @@ jobs:
           case "$CHANNEL" in
             nightly)
               tags="$image:edge,$image:nightly" aio="$image:nightly-aio"
-              args="COMPANION_CHANNEL=nightly" ;;
+              args=$'COMPANION_CHANNEL=nightly\nCOMPANION_CODE='"$COMPANION" ;;
             release)
               tags="$image:$VERSION,$image:latest" aio="$image:$VERSION-aio,$image:aio"
-              args=$'COMPANION_CHANNEL=release\nCOMPANION_VERSION='"$VERSION" ;;
+              args=$'COMPANION_CHANNEL=release\nCOMPANION_VERSION='"$VERSION"$'\nCOMPANION_CODE='"$COMPANION" ;;
             *)
               tags="$image:dev" aio="$image:dev-aio"
               args="COMPANION_CHANNEL=release" ;;

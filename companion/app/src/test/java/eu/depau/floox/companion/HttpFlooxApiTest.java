@@ -70,7 +70,11 @@ public class HttpFlooxApiTest {
             reply = "{\"deleted\":[],\"absent\":[\"n1\"],\"missing\":[]}";
         } else if (request[1].equals("/api/v1/boox/device/status")) {
             auth.set(headers.get("authorization"));
-            status = "Bearer good".equals(auth.get()) ? 200 : 401;
+            status = "Bearer removed".equals(auth.get()) ? 401 : 200;
+            reply = "Bearer good".equals(auth.get()) ? "{\"app\":{\"code\":226}}" : "{}";
+        } else if (request[1].equals("/companion.apk")) {
+            status = 200;
+            reply = "the app";
         } else if (request[1].equals("/api/v1/boox/device/books") && request[0].equals("POST")) {
             body.set(new String(content));
             auth.set(headers.get("authorization"));
@@ -163,5 +167,23 @@ public class HttpFlooxApiTest {
         assertEquals(200, api.status(base, "good"));
         assertEquals("Bearer good", auth.get());
         assertEquals(401, api.status(base, "removed"));
+    }
+
+    @Test
+    public void appCodeIsZeroWhenTheServerDoesNotSay() throws Exception {
+        FlooxApi api = new FlooxApi.Http();
+        assertEquals(226, api.appCode(base, "good"));
+        assertEquals(0, api.appCode(base, "older server"));
+        assertThrows(FlooxApi.HttpStatus.class, () -> api.appCode(base, "removed"));
+    }
+
+    @Test
+    public void downloadsTheApp() throws Exception {
+        java.io.File to = java.io.File.createTempFile("app", ".apk");
+        try {
+            new FlooxApi.Http().download(base + "/companion.apk", to);
+            assertEquals("the app", new String(java.nio.file.Files.readAllBytes(to.toPath()), StandardCharsets.UTF_8));
+            assertEquals(404, assertThrows(FlooxApi.HttpStatus.class, () -> new FlooxApi.Http().download(base + "/x", to)).status);
+        } finally { to.delete(); }
     }
 }

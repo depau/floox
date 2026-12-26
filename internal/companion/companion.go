@@ -24,6 +24,10 @@ var (
 	// Version is the companion app version this build ships; empty means
 	// unknown. On tagged release builds it selects the release asset.
 	Version = ""
+	// Code is the versionCode of the last change to the companion app this
+	// build knows; empty means unknown. Tablets with an older app are offered
+	// an update.
+	Code = ""
 	// Repo is the GitHub repository holding the release assets.
 	Repo = "depau/floox"
 )
@@ -45,6 +49,12 @@ func DownloadURL() string {
 // KnownVersion reports the companion app version this build ships, or ""
 // when unknown.
 func KnownVersion() string { return Version }
+
+// NeededCode is the versionCode a tablet's app needs, 0 when unknown.
+func NeededCode() int {
+	n, _ := strconv.Atoi(Code)
+	return n
+}
 
 func resolve(base, repo, channel, version string) string {
 	if channel == "nightly" {

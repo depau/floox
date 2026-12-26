@@ -40,6 +40,7 @@ passwords sign `./gradlew :app:assembleRelease`; without them it builds unsigned
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell pm enable eu.depau.floox.companion   # BOOX may freeze new apps on install
 adb shell appops set --uid eu.depau.floox.companion MANAGE_EXTERNAL_STORAGE allow
+adb shell appops set --uid eu.depau.floox.companion REQUEST_INSTALL_PACKAGES allow   # its own updates
 adb shell am start -n eu.depau.floox.companion/.AdbPair --es server https://floox.example --es code ABCD2345
 ```
 
@@ -95,6 +96,15 @@ BOOX stops an app five minutes after the user leaves it, which also cancels its 
 asks to set "Stay active in the background" to Unlimited while that limit is on. Apps can't change it.
 
 Both need BOOX's log: Library → ⋮ → Library Settings → Enable Reading Statistics, on by default.
+
+## Updates
+
+The device status reply of a Floox server says which versionCode the tablet's app needs: that of the
+last commit that changed the app (`companion` in `.github/scripts/version.sh`), so servers without a
+change to it don't ask for an update. The app checks when it is opened and once a day in the
+background, where it also posts one notification per version. **Update** downloads `/companion.apk` from
+the server and hands it to Android's installer. The user confirms each update, and Android refuses an
+APK with another signature.
 
 ## Unpairing
 

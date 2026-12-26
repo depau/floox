@@ -12,8 +12,9 @@ COPY . .
 # release when empty) or nightly.
 ARG COMPANION_CHANNEL=release
 ARG COMPANION_VERSION=
+ARG COMPANION_CODE=
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
-    -ldflags="-s -w -X github.com/depau/floox/internal/companion.Channel=$COMPANION_CHANNEL -X github.com/depau/floox/internal/companion.Version=$COMPANION_VERSION" \
+    -ldflags="-s -w -X github.com/depau/floox/internal/companion.Channel=$COMPANION_CHANNEL -X github.com/depau/floox/internal/companion.Version=$COMPANION_VERSION -X github.com/depau/floox/internal/companion.Code=$COMPANION_CODE" \
     -o /floox ./cmd/floox \
  && mkdir /data && chown 65532:65532 /data
 # The licences of everything compiled in.

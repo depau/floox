@@ -30,6 +30,21 @@ in the background** to Unlimited. Without it, both only happen when you open the
 
 After updating the app from a version without this, open it once.
 
+## Update Floox Companion
+
+When you update Floox and the app changed, the tablet shows a notification, and Floox Companion an
+**Update** button. The app downloads the update from your server and Android asks you to confirm it.
+Pairing and settings stay. The first time, Android also asks you to allow installs from Floox
+Companion, unless you paired over USB. The notification needs Stay active in the background, as above.
+
+Version 1.4.0 and older can't update themselves. On the tablet, open `/companion.apk` on your server in
+the browser once and install it over the old one.
+
+If you use [Obtainium](https://obtainium.imranr.dev) on the tablet, it can update the app from GitHub
+instead: open this page there and
+[add Floox Companion to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22eu.depau.floox.companion%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fdepau%2Ffloox%22%2C%22author%22%3A%22depau%22%2C%22name%22%3A%22Floox%20Companion%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%2C%5C%22fallbackToOlderReleases%5C%22%3Atrue%2C%5C%22verifyLatestTag%5C%22%3Afalse%2C%5C%22sortMethodChoice%5C%22%3A%5C%22date%5C%22%2C%5C%22versionDetection%5C%22%3Atrue%2C%5C%22apkFilterRegEx%5C%22%3A%5C%22%5Efloox-companion%5C%5C%5C%5C.apk%24%5C%22%7D%22%7D).
+It follows the releases, not the nightly versions.
+
 ## Floox Companion says it's frozen
 
 BOOX freezes apps in the background. Tap the snowflake at the top right of the Apps tab on the home

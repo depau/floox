@@ -295,6 +295,7 @@ final class FakeTablet implements NativeBridge {
         }
 
         @Override public int status(String base, String token) { return status; }
+        @Override public int appCode(String base, String token) { return 0; }
         @Override public void statistics(String base, String token, JSONArray list) throws Exception {
             if (statisticsStatus != 200) throw new HttpStatus(statisticsStatus);
             for (int i = 0; i < list.length(); i++) events.add(list.getJSONObject(i).getLong("id"));

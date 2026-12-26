@@ -47,6 +47,9 @@ final class CompanionScreen extends LinearLayout {
         int missingBooks;
         /** BOOX stops this app some minutes after the user leaves it, see {@link FreezeCheck#stopped}. */
         boolean stoppedInBackground;
+        /** The server has a newer version of this app; whether Android lets this app install it, and its download runs. */
+        boolean updateAvailable, mayInstall, updating;
+        String updateProblem;
         /** A book upload is under way: {uploadDone} of {uploadTotal} so far. */
         boolean uploadingBooks;
         int uploadDone, uploadTotal;
@@ -70,6 +73,7 @@ final class CompanionScreen extends LinearLayout {
         void unpair();
         void stop();
         void storage();
+        void update();
     }
 
     private final Typeface heading, body, mono;
@@ -235,6 +239,16 @@ final class CompanionScreen extends LinearLayout {
                 detail(data.accountName == null ? data.accountEmail : data.accountName, data.accountName == null ? "Account" : data.accountEmail, R.drawable.ic_user);
             detail(data.tablet, "Tablet name", R.drawable.ic_tablet);
             detail(data.checked, "Last check · Connected", 0);
+            if (!data.uploadingBooks && data.updateAvailable) {
+                gap(content, 32);
+                content.addView(notice("Update Floox Companion", data.updateProblem != null ? data.updateProblem
+                        : "Your server has a newer version of this app. Your pairing and settings stay. The app closes when the update is done."
+                        + (data.mayInstall ? "" : " Android first asks you to allow installs from Floox Companion.")));
+                gap(content, 24);
+                Button update = button(data.updating ? "Downloading…" : "Update", false, 0, actions::update);
+                update.setEnabled(!data.updating);
+                content.addView(update);
+            }
             if (!data.uploadingBooks && data.booksProblem != null) {
                 gap(content, 32);
                 content.addView(notice("Needs attention", data.booksProblem));

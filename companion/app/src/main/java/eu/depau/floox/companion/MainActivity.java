@@ -1,9 +1,12 @@
 package eu.depau.floox.companion;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
@@ -31,6 +34,8 @@ public final class MainActivity extends Activity {
     private CompanionScreen screen;
     private PairingRequest pending;
     private boolean busy, refreshing, preview, launchWaiting, statusKnown, resumed, polling;
+    /** Go on with the update when the user comes back from Android's install permission. */
+    private boolean updateNext;
     private final Runnable poll = () -> {
         if (busy || refreshing) return; // that check schedules the next one
         polling = true;
@@ -98,13 +103,49 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
+        AppUpdate.changed = () -> main.post(this::showUpdate);
         if (uploading || data.uploadingBooks) { followUpload(); return; }
+        if (updateNext) {
+            updateNext = false;
+            if (getPackageManager().canRequestPackageInstalls()) { update(); return; }
+        }
         if (!preview) refresh();
+    }
+
+    private void showUpdate() {
+        if (isFinishing() || isDestroyed()) return;
+        data.updating = AppUpdate.running;
+        data.updateProblem = AppUpdate.problem;
+        data.mayInstall = getPackageManager().canRequestPackageInstalls();
+        if (data.page == CompanionScreen.Page.PAIRED) render();
+    }
+
+    private void update() {
+        if (busy || preview || AppUpdate.running) return;
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            updateNext = true;
+            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        AppUpdate.running = true;
+        AppUpdate.problem = null;
+        showUpdate();
+        String server = data.server;
+        worker.execute(() -> {
+            try { AppUpdate.install(getApplicationContext(), server); }
+            catch (Exception e) {
+                Log.w(TAG, "update failed", e);
+                AppUpdate.problem = e instanceof FlooxApi.HttpStatus ? "Your server could not get the update. Try again later." : describe(e);
+            }
+            AppUpdate.running = false;
+            main.post(this::showUpdate);
+        });
     }
 
     @Override protected void onPause() {
         super.onPause();
         resumed = false;
+        AppUpdate.changed = () -> {};
         main.removeCallbacks(poll);
         main.removeCallbacks(follow);
     }
@@ -288,6 +329,11 @@ public final class MainActivity extends Activity {
             Exception failure = null;
             try { status = machine.status(); }
             catch (Exception e) { Log.w(TAG, "status failed", e); failure = e; }
+            if (!quiet && status != null && status.paired && !status.serverUnreachable && !status.removed) {
+                try { AppUpdate.check(this, new StateStore.FileStore(getFilesDir(), StateStore.KeystoreCipher.create())); }
+                catch (Exception e) { Log.w(TAG, "update check failed", e); }
+            }
+            boolean updateAvailable = AppUpdate.available(this);
             PairingMachine.Status result = status;
             Exception error = failure;
             main.post(() -> {
@@ -310,6 +356,10 @@ public final class MainActivity extends Activity {
                 data.hiddenNotebooks = result.hiddenNotebooks;
                 data.missingBooks = result.missingBooks;
                 data.stoppedInBackground = stopped;
+                data.updateAvailable = updateAvailable;
+                data.updating = AppUpdate.running;
+                data.updateProblem = AppUpdate.problem;
+                data.mayInstall = getPackageManager().canRequestPackageInstalls();
                 data.movedNotebooks = result.movedNotebooks;
                 data.uploadedNotebooks = result.uploadedNotebooks;
                 data.unsyncedNotebooks = result.unsyncedNotebooks;
@@ -326,7 +376,10 @@ public final class MainActivity extends Activity {
                     checked = System.currentTimeMillis();
                     getPreferences(MODE_PRIVATE).edit().putLong("lastCheck", checked).apply();
                 }
-                if (result.paired && !quiet) ReadingJob.start(MainActivity.this);
+                if (result.paired && !quiet) {
+                    ReadingJob.start(MainActivity.this);
+                    askNotifications();
+                }
                 data.checked = checked == 0 ? "Not checked yet" : DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(checked));
                 if (launchWaiting) { confirmOnyx(); return; }
                 if (pending != null && !pending.isAutomatic()) { render(); return; }
@@ -348,6 +401,14 @@ public final class MainActivity extends Activity {
                 if (!quiet || !shown.equals(data.page + shownNow())) render();
             });
         });
+    }
+
+    /** Android 13 and later: once, on a paired tablet, for the update notification. */
+    private void askNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || getPreferences(MODE_PRIVATE).getBoolean("askedNotifications", false)
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        getPreferences(MODE_PRIVATE).edit().putBoolean("askedNotifications", true).apply();
+        requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 0);
     }
 
     private String notesShown() {
@@ -422,6 +483,7 @@ public final class MainActivity extends Activity {
                 } else if (busy) stopNow();
                 else if (launchWaiting) cancel();
             }
+            public void update() { MainActivity.this.update(); }
             public void storage() { startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); }
         });
         setContentView(screen);
@@ -518,6 +580,7 @@ public final class MainActivity extends Activity {
         data.unsyncedNotebooks = intent.getIntExtra("previewUnsynced", 0);
         data.missingBooks = intent.getIntExtra("previewMissing", 0);
         data.stoppedInBackground = intent.getBooleanExtra("previewStopped", false);
+        data.updateAvailable = intent.getBooleanExtra("previewUpdate", false);
         data.uploadingBooks = intent.hasExtra("previewUploadingBooks");
         data.uploadDone = intent.getIntExtra("previewUploadingBooks", 0);
         data.uploadTotal = data.missingBooks;

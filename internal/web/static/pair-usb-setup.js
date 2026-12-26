@@ -37,7 +37,11 @@ export function quote(arg) {
 export async function setup(device, { apk, server, code, from = "install", replace = false, onStep = () => {}, sleep }) {
   const run = {
     install: () => install(device, apk, replace),
-    permissions: () => allowFiles(device),
+    permissions: async () => {
+      await allowFiles(device);
+      // For its own updates, each confirmed on the tablet. Without it the app asks for it then.
+      await device.exec(`appops set --uid ${PACKAGE} REQUEST_INSTALL_PACKAGES allow`);
+    },
     // When resuming here the launcher's freeze has already landed.
     unfreeze: () => unfreeze(device, sleep, from === "unfreeze" ? 0 : FREEZE_WAIT),
     // Pairing works without it.
